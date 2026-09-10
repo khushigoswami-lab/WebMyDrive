@@ -129,6 +129,16 @@ $router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'r
 $router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
+$router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $adminOnly);
+$router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $adminOnly);
+$router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $adminOnly);
+$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $adminOnly);
+$router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $adminOnly);
+$router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $adminOnly);
+$router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $adminOnly);
+$router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $adminOnly);
+$router->delete('/api/admin/users/:id/aliases/:aliasId',[AdminController::class, 'deleteUserAlias'],          $adminOnly);
+$router->get('/api/admin/users/:id/aliases/export',     [AdminController::class, 'exportUserAliases'],        $adminOnly);
 $router->post('/api/admin/users/:id/reactivate',              [AdminController::class, 'reactivateUser'],           $adminOnly);
 $router->post('/api/admin/users/:id/send-reactivation-link', [AdminController::class, 'sendReactivationLink'],   $adminOnly);
 // Public reactivation endpoints (no auth)

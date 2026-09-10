@@ -504,4 +504,112 @@ class GoogleWorkspaceService
             return false;
         }
     }
+
+    /**
+     * Rename a user's primary email ID in Google Workspace.
+     * Note: In Google Workspace, renaming primary email automatically preserves
+     * the previous email as an alias.
+     */
+    public static function renameUser(string $oldEmail, string $newEmail): array
+    {
+        if (!self::isProvisioned($oldEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service = self::getService();
+            $userPatch = new Google_Service_Directory_User();
+            $userPatch->setPrimaryEmail($newEmail);
+            $service->users->patch($oldEmail, $userPatch);
+            Logger::info("[GWS] renameUser OK → from $oldEmail to $newEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] renameUser FAILED → $oldEmail to $newEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
+
+    /**
+     * List all aliases for a Google Workspace user.
+     */
+    public static function listUserAliases(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) return [];
+
+        try {
+            $service = self::getService();
+            $result  = $service->users_aliases->listUsersAliases($workspaceEmail);
+            $aliases = [];
+            foreach ($result->getAliases() as $aliasObj) {
+                if (is_object($aliasObj) && method_exists($aliasObj, 'getAlias')) {
+                    $aliases[] = $aliasObj->getAlias();
+                } elseif (is_array($aliasObj) && isset($aliasObj['alias'])) {
+                    $aliases[] = $aliasObj['alias'];
+                }
+            }
+            Logger::info("[GWS] listUserAliases OK → $workspaceEmail (" . count($aliases) . " aliases)");
+            return $aliases;
+        } catch (Throwable $e) {
+            Logger::error("[GWS] listUserAliases FAILED → $workspaceEmail: " . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Add a new alias for a Google Workspace user.
+     */
+    public static function addUserAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service  = self::getService();
+            $aliasObj = new Google_Service_Directory_Alias();
+            $aliasObj->setAlias($aliasEmail);
+            $service->users_aliases->insert($workspaceEmail, $aliasObj);
+            Logger::info("[GWS] addUserAlias OK → $aliasEmail for $workspaceEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] addUserAlias FAILED → $aliasEmail for $workspaceEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
+
+    /**
+     * Delete an alias from a Google Workspace user.
+     */
+    public static function deleteUserAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service = self::getService();
+            $service->users_aliases->delete($workspaceEmail, $aliasEmail);
+            Logger::info("[GWS] deleteUserAlias OK → removed $aliasEmail from $workspaceEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] deleteUserAlias FAILED → $aliasEmail from $workspaceEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
 }
+

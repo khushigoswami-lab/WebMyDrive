@@ -178,6 +178,11 @@ class AdminController
                 'orderPlanId'  => $latestOrder ? (int)$latestOrder['planId'] : null,
                 'planMismatch' => $planMismatch,
                 'status'       => $u['wsStatus'] ?? 'NO_WORKSPACE',
+                'isDisabled'   => (bool) ($u['isDisabled'] ?? false),
+                'deletedAt'    => $u['deletedAt'] ?? null,
+                'phone'        => $u['phone'] ?? null,
+                'recoveryEmail'=> $u['recoveryEmail'] ?? null,
+                'recoveryPhone'=> $u['recoveryPhone'] ?? null,
                 'createdAt'    => $u['createdAt'],
                 'distributorId'=> $u['distributorId'] ?? null,
                 'source'       => ($u['distributorId'] ?? null) ? 'Distributor'
@@ -511,7 +516,516 @@ class AdminController
         ]);
     }
 
+    public function updateUser(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $firstName = trim((string) ($req->body['firstName'] ?? ''));
+        $lastName  = trim((string) ($req->body['lastName']  ?? ''));
+        $fullName  = trim((string) ($req->body['name'] ?? "$firstName $lastName"));
+        $phone     = trim((string) ($req->body['phone'] ?? '')) ?: null;
+        $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? '')) ?: null;
+        $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? '')) ?: null;
+
+        if ($recoveryEmail && !filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Invalid recovery email address format', 400);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "User" SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
+            [
+                ':name'  => $fullName ?: $user['name'],
+                ':phone' => $phone,
+                ':re'    => $recoveryEmail,
+                ':rp'    => $recoveryPhone,
+                ':now'   => $now,
+                ':id'    => $id,
+            ]
+        );
+
+        // Sync to Google Workspace if provisioned
+        $wsEmail = $user['email'];
+        $googleSynced = false;
+        if (GoogleWorkspaceService::isProvisioned($wsEmail)) {
+            if ($firstName || $lastName) {
+                GoogleWorkspaceService::updateName($wsEmail, $firstName ?: explode('@', $wsEmail)[0], $lastName);
+            }
+            if ($phone) {
+                GoogleWorkspaceService::updatePhone($wsEmail, $phone);
+            }
+            if ($recoveryEmail || $recoveryPhone) {
+                GoogleWorkspaceService::updateRecovery($wsEmail, $recoveryEmail, $recoveryPhone);
+            }
+            $googleSynced = true;
+        }
+
+        AuditService::log('ADMIN_USER_UPDATED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'email'        => $user['email'],
+            'name'         => $fullName,
+            'googleSynced' => $googleSynced,
+        ]);
+
+        $updated = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        Response::json([
+            'success'      => true,
+            'user'         => $updated,
+            'googleSynced' => $googleSynced,
+            'message'      => 'User updated successfully',
+        ]);
+    }
+
+    public function renameUser(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+        if ($user['role'] === 'SUPERADMIN') Response::error('Cannot rename a SUPERADMIN account', 403);
+
+        $newEmail = strtolower(trim((string) ($req->body['newEmail'] ?? '')));
+        if (!$newEmail || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid new email address is required', 400);
+        }
+
+        $oldEmail = strtolower(trim($user['email']));
+        if ($newEmail === $oldEmail) {
+            Response::error('New email must be different from current email', 400);
+        }
+
+        // Check if email already in use
+        $conflict = Database::queryOne(
+            'SELECT id FROM "User" WHERE (email = :e1 OR displayEmail = :e2) AND id != :id',
+            [':e1' => $newEmail, ':e2' => $newEmail, ':id' => $id]
+        );
+        if ($conflict) {
+            Response::error('Another user already has this email address', 409);
+        }
+
+        $existingConflict = Database::queryOne(
+            'SELECT id FROM "ExistingUser" WHERE username = :e',
+            [':e' => $newEmail]
+        );
+        if ($existingConflict && (int)($existingConflict['linkedUserId'] ?? 0) !== $id) {
+            Response::error('An imported account with this username already exists', 409);
+        }
+
+        // Attempt Google Workspace rename if provisioned
+        $googleSyncResult = GoogleWorkspaceService::renameUser($oldEmail, $newEmail);
+
+        // Update database records
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "User" SET email = :newEmail, displayEmail = :newEmail, updatedAt = :now WHERE id = :id',
+            [':newEmail' => $newEmail, ':now' => $now, ':id' => $id]
+        );
+
+        // Update ExistingUser if linked
+        Database::execute(
+            'UPDATE "ExistingUser" SET username = :newEmail, updatedAt = :now WHERE linkedUserId = :id OR username = :oldEmail',
+            [':newEmail' => $newEmail, ':oldEmail' => $oldEmail, ':now' => $now, ':id' => $id]
+        );
+
+        // Record old email as an alias in UserAlias if it was provisioned
+        try {
+            $aliasExists = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a', [':a' => $oldEmail]);
+            if (!$aliasExists) {
+                Database::insert(
+                    'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+                    [':uid' => $id, ':a' => $oldEmail, ':now1' => $now, ':now2' => $now]
+                );
+            }
+        } catch (Throwable $ignore) {}
+
+        AuditService::log('ADMIN_USER_RENAMED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'oldEmail'     => $oldEmail,
+            'newEmail'     => $newEmail,
+            'googleStatus' => $googleSyncResult,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'oldEmail'     => $oldEmail,
+            'newEmail'     => $newEmail,
+            'googleSynced' => (bool) ($googleSyncResult['success'] ?? false),
+            'googleNote'   => $googleSyncResult['error'] ?? null,
+            'message'      => "Account ID successfully renamed to $newEmail",
+        ]);
+    }
+
+    public function changeUserPassword(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $newPassword  = (string) ($req->body['password'] ?? '');
+        $requireReset = !empty($req->body['requireReset']);
+
+        if (strlen($newPassword) < 8) {
+            Response::error('Password must be at least 8 characters', 400);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $hash = password_hash($newPassword, PASSWORD_BCRYPT);
+
+        Database::execute(
+            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = :req, first_login = 0, updatedAt = :now WHERE id = :id',
+            [':h' => $hash, ':req' => $requireReset ? 1 : 0, ':now' => $now, ':id' => $id]
+        );
+
+        // Sync to linked distributor row if same email exists
+        self::syncDistributorPassword($user['email'], $hash, $now);
+
+        // Sync to Google Workspace
+        $googleSynced = false;
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            $googleSynced = GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+        }
+
+        AuditService::log('ADMIN_PASSWORD_CHANGED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'email'        => $user['email'],
+            'googleSynced' => $googleSynced,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'googleSynced' => $googleSynced,
+            'message'      => 'Password updated successfully',
+        ]);
+    }
+
+    public function suspendUser(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+        if ($user['role'] === 'SUPERADMIN') Response::error('Cannot suspend a SUPERADMIN account', 403);
+
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "User" SET isDisabled = 1, updatedAt = :now WHERE id = :id',
+            [':now' => $now, ':id' => $id]
+        );
+        Database::execute(
+            "UPDATE \"Workspace\" SET status = 'SUSPENDED' WHERE userId = :id",
+            [':id' => $id]
+        );
+
+        $googleSuspended = false;
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            $googleSuspended = GoogleWorkspaceService::suspendUser($user['email']);
+        }
+
+        AuditService::log('ADMIN_USER_SUSPENDED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId'    => $id,
+            'email'           => $user['email'],
+            'googleSuspended' => $googleSuspended,
+        ]);
+
+        Response::json([
+            'success'         => true,
+            'isDisabled'      => true,
+            'status'          => 'SUSPENDED',
+            'googleSuspended' => $googleSuspended,
+            'message'         => 'Account has been suspended',
+        ]);
+    }
+
+    public function unsuspendUser(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "User" SET isDisabled = 0, updatedAt = :now WHERE id = :id',
+            [':now' => $now, ':id' => $id]
+        );
+        Database::execute(
+            "UPDATE \"Workspace\" SET status = 'ACTIVE' WHERE userId = :id AND status = 'SUSPENDED'",
+            [':id' => $id]
+        );
+
+        $googleUnsuspended = false;
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            $googleUnsuspended = GoogleWorkspaceService::unsuspendUser($user['email']);
+        }
+
+        AuditService::log('ADMIN_USER_UNSUSPENDED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId'      => $id,
+            'email'             => $user['email'],
+            'googleUnsuspended' => $googleUnsuspended,
+        ]);
+
+        Response::json([
+            'success'           => true,
+            'isDisabled'        => false,
+            'status'            => 'ACTIVE',
+            'googleUnsuspended' => $googleUnsuspended,
+            'message'           => 'Account has been restored and unsuspended',
+        ]);
+    }
+
+    public function getUserAliases(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        // Ensure table exists
+        Database::execute(
+            'CREATE TABLE IF NOT EXISTS "UserAlias" (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                userId INT NOT NULL,
+                aliasEmail VARCHAR(255) NOT NULL UNIQUE,
+                createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (userId) REFERENCES "User"(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+        );
+
+        $dbAliases = Database::query(
+            'SELECT * FROM "UserAlias" WHERE userId = :id ORDER BY createdAt DESC',
+            [':id' => $id]
+        );
+
+        // Fetch Google Workspace live aliases if provisioned
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            $googleAliases = GoogleWorkspaceService::listUserAliases($user['email']);
+            $dbSet = array_column($dbAliases, 'aliasEmail');
+            $now = date('Y-m-d H:i:s');
+            foreach ($googleAliases as $gAlias) {
+                if (!in_array($gAlias, $dbSet, true)) {
+                    try {
+                        $aid = Database::insert(
+                            'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+                            [':uid' => $id, ':a' => $gAlias, ':now1' => $now, ':now2' => $now]
+                        );
+                        $dbAliases[] = [
+                            'id'         => $aid,
+                            'userId'     => $id,
+                            'aliasEmail' => $gAlias,
+                            'createdAt'  => $now,
+                            'updatedAt'  => $now,
+                        ];
+                    } catch (Throwable $e) {}
+                }
+            }
+        }
+
+        Response::json([
+            'primaryEmail' => $user['email'],
+            'aliases'      => $dbAliases,
+        ]);
+    }
+
+    public function createUserAlias(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $aliasEmail = strtolower(trim((string) ($req->body['aliasEmail'] ?? '')));
+        if (!$aliasEmail || !filter_var($aliasEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid alias email address is required', 400);
+        }
+
+        if ($aliasEmail === strtolower(trim($user['email']))) {
+            Response::error('Alias cannot be identical to the primary email address', 400);
+        }
+
+        // Check conflicts
+        $existingInAliases = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a', [':a' => $aliasEmail]);
+        if ($existingInAliases) {
+            Response::error('This alias is already registered', 409);
+        }
+
+        $existingInUsers = Database::queryOne('SELECT id FROM "User" WHERE email = :e OR displayEmail = :e', [':e' => $aliasEmail]);
+        if ($existingInUsers) {
+            Response::error('This email is already the primary address of an account', 409);
+        }
+
+        // Add to Google Workspace
+        $googleRes = GoogleWorkspaceService::addUserAlias($user['email'], $aliasEmail);
+
+        $now = date('Y-m-d H:i:s');
+        $aid = Database::insert(
+            'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+            [':uid' => $id, ':a' => $aliasEmail, ':now1' => $now, ':now2' => $now]
+        );
+
+        AuditService::log('ADMIN_USER_ALIAS_CREATED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'primaryEmail' => $user['email'],
+            'aliasEmail'   => $aliasEmail,
+            'googleStatus' => $googleRes,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'alias'        => [
+                'id'         => $aid,
+                'userId'     => $id,
+                'aliasEmail' => $aliasEmail,
+                'createdAt'  => $now,
+            ],
+            'googleSynced' => (bool) ($googleRes['success'] ?? false),
+            'message'      => "Alias $aliasEmail created successfully",
+        ]);
+    }
+
+    public function updateUserAlias(Request $req): void
+    {
+        $id      = (int) ($req->params['id'] ?? 0);
+        $aliasId = (int) ($req->params['aliasId'] ?? 0);
+        if (!$id || !$aliasId) Response::error('User ID and Alias ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $existingAlias = Database::queryOne('SELECT * FROM "UserAlias" WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
+        if (!$existingAlias) Response::error('Alias not found', 404);
+
+        $newAliasEmail = strtolower(trim((string) ($req->body['newAliasEmail'] ?? '')));
+        if (!$newAliasEmail || !filter_var($newAliasEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid new alias email address is required', 400);
+        }
+
+        $oldAliasEmail = $existingAlias['aliasEmail'];
+        if ($newAliasEmail === $oldAliasEmail) {
+            Response::json(['success' => true, 'alias' => $existingAlias, 'message' => 'No change detected']);
+            return;
+        }
+
+        // Check conflict
+        $conflict = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a AND id != :aid', [':a' => $newAliasEmail, ':aid' => $aliasId]);
+        if ($conflict) Response::error('This alias is already taken by another account', 409);
+
+        // Update in Google Workspace (delete old, add new)
+        $googleAddRes = ['success' => false];
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            GoogleWorkspaceService::deleteUserAlias($user['email'], $oldAliasEmail);
+            $googleAddRes = GoogleWorkspaceService::addUserAlias($user['email'], $newAliasEmail);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "UserAlias" SET aliasEmail = :a, updatedAt = :now WHERE id = :aid',
+            [':a' => $newAliasEmail, ':now' => $now, ':aid' => $aliasId]
+        );
+
+        AuditService::log('ADMIN_USER_ALIAS_UPDATED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId'  => $id,
+            'primaryEmail'  => $user['email'],
+            'oldAliasEmail' => $oldAliasEmail,
+            'newAliasEmail' => $newAliasEmail,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'alias'        => [
+                'id'         => $aliasId,
+                'userId'     => $id,
+                'aliasEmail' => $newAliasEmail,
+                'updatedAt'  => $now,
+            ],
+            'googleSynced' => (bool) ($googleAddRes['success'] ?? false),
+            'message'      => "Alias updated to $newAliasEmail",
+        ]);
+    }
+
+    public function deleteUserAlias(Request $req): void
+    {
+        $id      = (int) ($req->params['id'] ?? 0);
+        $aliasId = (int) ($req->params['aliasId'] ?? 0);
+        if (!$id || !$aliasId) Response::error('User ID and Alias ID required', 400);
+
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $alias = Database::queryOne('SELECT * FROM "UserAlias" WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
+        if (!$alias) Response::error('Alias not found', 404);
+
+        // Remove from Google Workspace
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            GoogleWorkspaceService::deleteUserAlias($user['email'], $alias['aliasEmail']);
+        }
+
+        Database::execute('DELETE FROM "UserAlias" WHERE id = :aid', [':aid' => $aliasId]);
+
+        AuditService::log('ADMIN_USER_ALIAS_DELETED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'primaryEmail' => $user['email'],
+            'aliasEmail'   => $alias['aliasEmail'],
+        ]);
+
+        Response::json([
+            'success' => true,
+            'message' => "Alias {$alias['aliasEmail']} deleted successfully",
+        ]);
+    }
+
+    public function exportUserAliases(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        $where = '1=1';
+        $params = [];
+        if ($id) {
+            $where .= ' AND a.userId = :uid';
+            $params[':uid'] = $id;
+        }
+
+        $rows = Database::query(
+            "SELECT a.id, a.userId, u.name, u.email AS primaryEmail, a.aliasEmail, a.createdAt
+             FROM \"UserAlias\" a
+             JOIN \"User\" u ON u.id = a.userId
+             WHERE $where
+             ORDER BY u.email ASC, a.createdAt DESC",
+            $params
+        );
+
+        $filename = $id ? "user_{$id}_aliases.csv" : "all_user_aliases.csv";
+        header('Content-Type: text/csv; charset=utf-8');
+        header("Content-Disposition: attachment; filename=\"$filename\"");
+
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['Alias ID', 'User ID', 'Name', 'Primary Email', 'Alias Email', 'Created At']);
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['id'],
+                $r['userId'],
+                $r['name'] ?? '',
+                $r['primaryEmail'],
+                $r['aliasEmail'],
+                $r['createdAt'],
+            ]);
+        }
+        fclose($out);
+        exit;
+    }
+
     // ── Orders ────────────────────────────────────────────────────────────────
+
 
     public function getOrders(Request $req): void
     {

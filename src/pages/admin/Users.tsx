@@ -5,6 +5,7 @@ import {
   Search, Wallet, UserX, UserCheck, ShieldAlert, RefreshCw,
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
+  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,11 @@ import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
+import EditUserModal from "@/components/admin/EditUserModal";
+import RenameIdModal from "@/components/admin/RenameIdModal";
+import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
+import UserAliasesModal from "@/components/admin/UserAliasesModal";
+import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
 
 interface User {
   id: number;
@@ -33,6 +39,10 @@ interface User {
   referralCode: string | null;
   createdAt: string;
   deletedAt?: string | null;
+  isDisabled?: boolean;
+  phone?: string | null;
+  recoveryEmail?: string | null;
+  recoveryPhone?: string | null;
   source?: string;
   plan?: string;
   planMismatch?: boolean;
@@ -236,6 +246,13 @@ export default function UsersPage() {
   const [passwordReveal, setPasswordReveal] = useState<{ email: string; password: string; label: string } | null>(null);
   const [pendingImports, setPendingImports] = useState<number>(0);
 
+  // New User Management Modal States
+  const [editUserModal, setEditUserModal] = useState<User | null>(null);
+  const [renameIdModal, setRenameIdModal] = useState<User | null>(null);
+  const [changePasswordModal, setChangePasswordModal] = useState<User | null>(null);
+  const [userAliasesModal, setUserAliasesModal] = useState<User | null>(null);
+  const [showProductPresentation, setShowProductPresentation] = useState(false);
+
   useEffect(() => {
     api.get("/admin/users?limit=500&skip=0")
       .then(data => setUsers(data.users || []))
@@ -268,7 +285,27 @@ export default function UsersPage() {
     const { user, action } = confirm;
     setConfirm(null);
     try {
-      if (action === "reset-password") {
+      if (action === "suspend") {
+        let actualId = user.id;
+        let endpoint = `/admin/users/${actualId}/suspend`;
+        if (user.role === "DISTRIBUTOR") {
+          actualId -= 1000000;
+          endpoint = `/admin/distributors/${actualId}/toggle-status`;
+        }
+        await api.post(endpoint, {});
+        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isDisabled: true } : u));
+        toast.success(`Account for ${user.name || user.email} suspended.`);
+      } else if (action === "activate") {
+        let actualId = user.id;
+        let endpoint = `/admin/users/${actualId}/unsuspend`;
+        if (user.role === "DISTRIBUTOR") {
+          actualId -= 1000000;
+          endpoint = `/admin/distributors/${actualId}/toggle-status`;
+        }
+        await api.post(endpoint, {});
+        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isDisabled: false } : u));
+        toast.success(`Account for ${user.name || user.email} restored and unsuspended.`);
+      } else if (action === "reset-password") {
         let actualId = user.id;
         let endpoint = `/admin/users/${actualId}/reset-password`;
         if (user.role === "DISTRIBUTOR") {
@@ -290,7 +327,7 @@ export default function UsersPage() {
         toast.success(`${user.name || user.email} suspended. Google Workspace account will be permanently deleted in 32 days.`, { duration: 6000 });
       } else if (action === "reactivate") {
         await api.post(`/admin/users/${user.id}/reactivate`, {});
-        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, deletedAt: null } : u));
+        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, deletedAt: null, isDisabled: false } : u));
         toast.success(`${user.name || user.email} reactivated successfully.`);
       } else if (action === "send-reactivation-link") {
         await api.post(`/admin/users/${user.id}/send-reactivation-link`, {});
@@ -304,10 +341,12 @@ export default function UsersPage() {
   };
 
   const handleAction = (user: User, action: Action) => {
-    if (["suspend", "force-logout", "delete", "reset-password"].includes(action)) {
+    if (["suspend", "activate", "force-logout", "delete", "reset-password", "reactivate"].includes(action)) {
       setConfirm({ user, action });
     } else if (action === "send-reactivation-link") {
-      executeAction(user, action);
+      api.post(`/admin/users/${user.id}/send-reactivation-link`, {})
+        .then(() => toast.success(`Reactivation link sent to ${user.email}`))
+        .catch((e: any) => toast.error(e.message || "Failed to send reactivation link"));
     } else {
       toast.info(`Action "${action}" noted`);
     }
@@ -324,10 +363,34 @@ export default function UsersPage() {
   };
 
   const confirmConfig: Record<Action, { title: string; desc: React.ReactNode; btnCls: string; btnLabel: string }> = {
-    "suspend":        { title: "Suspend User",    desc: `Suspend ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Suspend" },
-    "activate":       { title: "Activate User",   desc: `Re-activate ${confirm?.user.email}?`, btnCls: "bg-success hover:bg-success/90 text-white", btnLabel: "Yes, Activate" },
-    "force-logout":   { title: "Force Logout",    desc: `Revoke all sessions for ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Force Logout" },
-    "reset-password": { title: "Reset Password",  desc: `Send reset link to ${confirm?.user.email}?`, btnCls: "bg-primary text-white", btnLabel: "Send Reset Email" },
+    "suspend": {
+      title: `Suspend User: ${confirm?.user.name || confirm?.user.email}`,
+      desc: (
+        <div className="space-y-2">
+          <p>This user will be immediately blocked from signing in to WebMyDrive.</p>
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            Their Google Workspace account and mail access will also be suspended. You can unsuspend the account at any time.
+          </p>
+        </div>
+      ),
+      btnCls: "bg-amber-600 hover:bg-amber-700 text-white",
+      btnLabel: "Yes, Suspend Account",
+    },
+    "activate": {
+      title: `Unsuspend / Restore User: ${confirm?.user.name || confirm?.user.email}`,
+      desc: (
+        <div className="space-y-2">
+          <p>This user will be restored and will be able to log in to WebMyDrive again.</p>
+          <p className="text-xs text-emerald-600 dark:text-emerald-400">
+            Their Google Workspace account and email access will be re-enabled immediately.
+          </p>
+        </div>
+      ),
+      btnCls: "bg-emerald-600 hover:bg-emerald-700 text-white",
+      btnLabel: "Yes, Unsuspend User",
+    },
+    "force-logout":   { title: "Force Logout",    desc: `Revoke all active sessions for ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Force Logout" },
+    "reset-password": { title: "Reset Password",  desc: `Generate secure password reset link for ${confirm?.user.email}?`, btnCls: "bg-primary text-white", btnLabel: "Generate Reset Link" },
     "reactivate":     { title: "Reactivate User", desc: `Restore ${confirm?.user.name || confirm?.user.email} and unsuspend their Google Workspace account?`, btnCls: "bg-emerald-600 hover:bg-emerald-700 text-white", btnLabel: "Yes, Reactivate" },
     "delete": {
       title: `Delete User: ${confirm?.user.name || confirm?.user.email}`,
@@ -342,6 +405,12 @@ export default function UsersPage() {
       ),
       btnCls: "bg-red-700 hover:bg-red-800 text-white",
       btnLabel: "Yes, Delete User",
+    },
+    "send-reactivation-link": {
+      title: "Send Reactivation Link",
+      desc: `Send reactivation link to ${confirm?.user.email}?`,
+      btnCls: "bg-primary text-white",
+      btnLabel: "Send Email",
     },
   };
   const cc = confirm ? confirmConfig[confirm.action] : null;
@@ -375,11 +444,20 @@ export default function UsersPage() {
           <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
           <p className="text-muted-foreground text-sm mt-0.5">{users.length} total accounts</p>
         </div>
-        {can("users", "create") && (
-          <Button onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-2 self-start">
-            <UserPlus className="w-4 h-4" /> Add User
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Button
+            variant="outline"
+            onClick={() => setShowProductPresentation(true)}
+            className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Product Presentation
           </Button>
-        )}
+          {can("users", "create") && (
+            <Button onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9">
+              <UserPlus className="w-4 h-4" /> Add User
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Status chips */}
@@ -445,9 +523,17 @@ export default function UsersPage() {
                             {user.role === "ADMIN" && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30 shrink-0">Admin</span>
                             )}
-                            {user.deletedAt && (
+                            {user.deletedAt ? (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30 shrink-0" title={`${daysLeft(user)} days to reactivate`}>
                                 Pending Deletion · {daysLeft(user)}d left
+                              </span>
+                            ) : user.isDisabled ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/15 text-red-600 border border-red-500/30 shrink-0">
+                                Suspended
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 shrink-0">
+                                Active
                               </span>
                             )}
                           </div>
@@ -496,13 +582,46 @@ export default function UsersPage() {
                               <MoreHorizontal className="w-3.5 h-3.5" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="bg-card border-border w-44">
+                          <DropdownMenuContent align="end" className="bg-card border-border w-52">
+                            {user.role !== "DISTRIBUTOR" && (
+                              <>
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setEditUserModal(user)}>
+                                  <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
+                                </DropdownMenuItem>
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setRenameIdModal(user)}>
+                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID / Domain
+                                </DropdownMenuItem>
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setUserAliasesModal(user)}>
+                                  <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setChangePasswordModal(user)}>
+                                  <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
+                                </DropdownMenuItem>
+                              </>
+                            )}
                             <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "reset-password")}>
-                              <ShieldAlert className="w-3 h-3" /> Reset Password
+                              <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
                             </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            {user.isDisabled ? (
+                              <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs"
+                                onClick={() => handleAction(user, "activate")}>
+                                <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs"
+                                onClick={() => handleAction(user, "suspend")}>
+                                <UserX className="w-3.5 h-3.5" /> Suspend User
+                              </DropdownMenuItem>
+                            )}
+
                             <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "force-logout")}>
-                              <LogOut className="w-3 h-3" /> Force Logout
+                              <LogOut className="w-3.5 h-3.5" /> Force Logout
                             </DropdownMenuItem>
+
                             {can("users", "delete") && (
                               <>
                                 <DropdownMenuSeparator />
@@ -511,22 +630,22 @@ export default function UsersPage() {
                                     <>
                                       <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs"
                                         onClick={() => handleAction(user, "reactivate")}>
-                                        <UserCheck className="w-3 h-3" /> Reactivate ({daysLeft(user)}d left)
+                                        <UserCheck className="w-3.5 h-3.5" /> Reactivate ({daysLeft(user)}d left)
                                       </DropdownMenuItem>
                                       <DropdownMenuItem className="gap-2 text-xs"
                                         onClick={() => handleAction(user, "send-reactivation-link")}>
-                                        <Mail className="w-3 h-3" /> Send Reactivation Link
+                                        <Mail className="w-3.5 h-3.5" /> Send Reactivation Link
                                       </DropdownMenuItem>
                                     </>
                                   ) : (
                                     <DropdownMenuItem disabled className="gap-2 text-xs text-muted-foreground">
-                                      <Trash2 className="w-3 h-3" /> Reactivation Expired
+                                      <Trash2 className="w-3.5 h-3.5" /> Reactivation Expired
                                     </DropdownMenuItem>
                                   )
                                 ) : (
                                   <DropdownMenuItem className="text-danger focus:text-red-500 focus:bg-red-50 gap-2 text-xs"
                                     onClick={() => handleAction(user, "delete")}>
-                                    <Trash2 className="w-3 h-3" /> Delete User
+                                    <Trash2 className="w-3.5 h-3.5" /> Delete User
                                   </DropdownMenuItem>
                                 )}
                               </>
@@ -566,6 +685,37 @@ export default function UsersPage() {
           <AddUserModal open={showAddUser} onClose={() => setShowAddUser(false)} onCreated={handleCreated} isSuperAdmin={isSuperAdmin} />
         )}
       </AnimatePresence>
+
+      <EditUserModal
+        open={!!editUserModal}
+        user={editUserModal}
+        onClose={() => setEditUserModal(null)}
+        onUpdated={(updated) => setUsers(prev => prev.map(u => u.id === updated.id ? { ...u, ...updated } : u))}
+      />
+
+      <RenameIdModal
+        open={!!renameIdModal}
+        user={renameIdModal}
+        onClose={() => setRenameIdModal(null)}
+        onRenamed={(oldEmail, newEmail) => setUsers(prev => prev.map(u => u.email === oldEmail ? { ...u, email: newEmail } : u))}
+      />
+
+      <ChangePasswordModal
+        open={!!changePasswordModal}
+        user={changePasswordModal}
+        onClose={() => setChangePasswordModal(null)}
+      />
+
+      <UserAliasesModal
+        open={!!userAliasesModal}
+        user={userAliasesModal}
+        onClose={() => setUserAliasesModal(null)}
+      />
+
+      <ProductPresentationModal
+        open={showProductPresentation}
+        onClose={() => setShowProductPresentation(false)}
+      />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>
         <AlertDialogContent className="bg-card border-border">

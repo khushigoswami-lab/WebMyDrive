@@ -287,3 +287,17 @@ ALTER TABLE `User`
   ADD COLUMN IF NOT EXISTS `recoveryPhone` VARCHAR(50)  NULL AFTER `recoveryEmail`,
   ADD COLUMN IF NOT EXISTS `storageUsed`   BIGINT NOT NULL DEFAULT 0 AFTER `recoveryPhone`,
   ADD COLUMN IF NOT EXISTS `storageLimit`  BIGINT NOT NULL DEFAULT 0 AFTER `storageUsed`;
+
+-- ── v2.1: User Alias Management ──────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS "UserAlias" (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  userId     INT NOT NULL,
+  aliasEmail VARCHAR(255) NOT NULL UNIQUE,
+  createdAt  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (userId) REFERENCES "User"(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE INDEX idx_useralias_userid ON "UserAlias"(userId);
+CREATE INDEX idx_useralias_alias ON "UserAlias"(aliasEmail);
+
