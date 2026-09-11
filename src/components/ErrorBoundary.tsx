@@ -19,6 +19,13 @@ export class ErrorBoundary extends Component<Props, State> {
         <p className="text-slate-500 text-sm text-center max-w-sm">
           An unexpected error occurred. Please refresh the page or contact support if the problem persists.
         </p>
+        {this.state.error && (
+          <pre className="text-left text-xs bg-red-100 text-red-900 p-4 rounded mt-4 max-w-2xl overflow-auto w-full">
+            {this.state.error.message}
+            <br />
+            {this.state.error.stack}
+          </pre>
+        )}
         <button
           type="button"
           onClick={() => window.location.reload()}

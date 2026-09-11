@@ -589,7 +589,7 @@ export default function UsersPage() {
                                   <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
                                 </DropdownMenuItem>
                                 <DropdownMenuItem className="gap-2 text-xs" onClick={() => setRenameIdModal(user)}>
-                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID / Domain
+                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
                                 </DropdownMenuItem>
                                 <DropdownMenuItem className="gap-2 text-xs" onClick={() => setUserAliasesModal(user)}>
                                   <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases

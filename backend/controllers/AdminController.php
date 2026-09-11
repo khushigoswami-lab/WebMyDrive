@@ -85,18 +85,18 @@ class AdminController
 
     public function getKpis(Request $req): void
     {
-        $userCount = Database::count('"User"', 'role != \'SUPERADMIN\'');
+        $userCount = Database::count('`User`', 'role != \'SUPERADMIN\'');
         $distCount = Database::count('"Distributor"', 'status = \'ACTIVE\'');
-        $pendingOrders = Database::count('"Order"', 'status = \'PENDING\'');
+        $pendingOrders = Database::count('`Order`', 'status = \'PENDING\'');
 
         $paidAgg = Database::queryOne(
-            'SELECT SUM(amount) AS total, COUNT(*) AS cnt FROM "Order" WHERE status = \'PAID\''
+            'SELECT SUM(amount) AS total, COUNT(*) AS cnt FROM `Order` WHERE status = \'PAID\''
         );
-        $walletAgg = Database::queryOne('SELECT SUM(walletBalance) AS total FROM "User"');
+        $walletAgg = Database::queryOne('SELECT SUM(walletBalance) AS total FROM `User`');
 
         $startOfMonth = date('Y-m-01 00:00:00');
         $monthAgg = Database::queryOne(
-            'SELECT SUM(amount) AS total FROM "Order" WHERE status = \'PAID\' AND createdAt >= :som',
+            'SELECT SUM(amount) AS total FROM `Order` WHERE status = \'PAID\' AND createdAt >= :som',
             [':som' => $startOfMonth]
         );
 
@@ -219,20 +219,20 @@ class AdminController
     public function getUser(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
 
         $workspaces = Database::query(
-            'SELECT w.*, p.id AS planId, p.name AS planName, p.price AS planPrice FROM "Workspace" w LEFT JOIN "Plan" p ON p.id = w.planId WHERE w.userId = :uid',
+            'SELECT w.*, p.id AS planId, p.name AS planName, p.price AS planPrice FROM `Workspace` w LEFT JOIN "Plan" p ON p.id = w.planId WHERE w.userId = :uid',
             [':uid' => $id]
         );
         $orders = Database::query(
-            'SELECT * FROM "Order" WHERE userId = :uid ORDER BY createdAt DESC LIMIT 10',
+            'SELECT * FROM `Order` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 10',
             [':uid' => $id]
         );
         $referrals = Database::query(
-            'SELECT rl.*, u.email AS refereeEmail FROM "ReferralLog" rl LEFT JOIN "User" u ON u.id = rl.refereeId WHERE rl.referrerId = :uid',
+            'SELECT rl.*, u.email AS refereeEmail FROM `ReferralLog` rl LEFT JOIN `User` u ON u.id = rl.refereeId WHERE rl.referrerId = :uid',
             [':uid' => $id]
         );
 
@@ -265,7 +265,7 @@ class AdminController
         if (!$email)
             Response::error('Email is required', 400);
 
-        $existing = Database::queryOne('SELECT id FROM "User" WHERE email = :e', [':e' => $email]);
+        $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
         if ($existing)
             Response::error('User with this email already exists', 409);
 
@@ -284,7 +284,7 @@ class AdminController
         $now = date('Y-m-d H:i:s');
 
         $id = Database::insert(
-            'INSERT INTO "User" (name, email, passwordHash, role, referralCode, walletBalance, createdAt, updatedAt)
+            'INSERT INTO `User` (name, email, passwordHash, role, referralCode, walletBalance, createdAt, updatedAt)
              VALUES (:name, :email, :hash, :role, :code, 0, :now1, :now2)',
             [
                 ':name' => $name,
@@ -297,7 +297,7 @@ class AdminController
             ]
         );
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         Response::json([
             'user' => $user,
             'plainPassword' => $plainPassword,
@@ -308,7 +308,7 @@ class AdminController
     public function resetUserPassword(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT id FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT id FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
 
@@ -462,7 +462,7 @@ class AdminController
             Response::error('amount must be a number (positive to credit, negative to deduct)', 400);
         $amount = (float) $amount;
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
 
@@ -472,7 +472,7 @@ class AdminController
         }
 
         Database::execute(
-            'UPDATE "User" SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
             [':bal' => $newBalance, ':now' => date('Y-m-d H:i:s'), ':id' => $id]
         );
 
@@ -494,16 +494,33 @@ class AdminController
     public function toggleUserStatus(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN')
             Response::error('Cannot disable a SUPERADMIN account', 403);
 
         $newStatus = !(bool) $user['isDisabled'];
+        
+        $googleNote = null;
+        if ($newStatus) { // Disabling/Suspending
+            $gwsResult = GoogleWorkspaceService::suspendUser($user['email']);
+            if (!$gwsResult) $googleNote = 'Failed to sync suspension to Google Workspace';
+        } else { // Enabling/Unsuspending
+            $gwsResult = GoogleWorkspaceService::unsuspendUser($user['email']);
+            if (!$gwsResult) $googleNote = 'Failed to sync unsuspension to Google Workspace';
+        }
+
         Database::execute(
-            'UPDATE "User" SET isDisabled = :s, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET isDisabled = :s, updatedAt = :now WHERE id = :id',
             [':s' => (int) $newStatus, ':now' => date('Y-m-d H:i:s'), ':id' => $id]
+        );
+        
+        // Also update Workspace status if relevant
+        $wsStatus = $newStatus ? 'SUSPENDED' : 'ACTIVE';
+        Database::execute(
+            'UPDATE `Workspace` SET status = :s WHERE userId = :id',
+            [':s' => $wsStatus, ':id' => $id]
         );
 
         $action = $newStatus ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED';
@@ -512,7 +529,8 @@ class AdminController
         Response::json([
             'success' => true,
             'isDisabled' => $newStatus,
-            'message' => 'Account ' . ($newStatus ? 'disabled' : 'enabled'),
+            'googleNote' => $googleNote,
+            'message' => 'Account ' . ($newStatus ? 'suspended' : 'enabled'),
         ]);
     }
 
@@ -521,7 +539,7 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         $firstName = trim((string) ($req->body['firstName'] ?? ''));
@@ -537,7 +555,7 @@ class AdminController
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "User" SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
             [
                 ':name'  => $fullName ?: $user['name'],
                 ':phone' => $phone,
@@ -571,7 +589,7 @@ class AdminController
             'googleSynced' => $googleSynced,
         ]);
 
-        $updated = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $updated = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         Response::json([
             'success'      => true,
             'user'         => $updated,
@@ -585,7 +603,7 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot rename a SUPERADMIN account', 403);
 
@@ -601,7 +619,7 @@ class AdminController
 
         // Check if email already in use
         $conflict = Database::queryOne(
-            'SELECT id FROM "User" WHERE (email = :e1 OR displayEmail = :e2) AND id != :id',
+            'SELECT id FROM `User` WHERE (email = :e1 OR displayEmail = :e2) AND id != :id',
             [':e1' => $newEmail, ':e2' => $newEmail, ':id' => $id]
         );
         if ($conflict) {
@@ -609,7 +627,7 @@ class AdminController
         }
 
         $existingConflict = Database::queryOne(
-            'SELECT id FROM "ExistingUser" WHERE username = :e',
+            'SELECT id FROM `ExistingUser` WHERE username = :e',
             [':e' => $newEmail]
         );
         if ($existingConflict && (int)($existingConflict['linkedUserId'] ?? 0) !== $id) {
@@ -622,22 +640,22 @@ class AdminController
         // Update database records
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "User" SET email = :newEmail, displayEmail = :newEmail, updatedAt = :now WHERE id = :id',
-            [':newEmail' => $newEmail, ':now' => $now, ':id' => $id]
+            'UPDATE `User` SET email = :newEmail1, displayEmail = :newEmail2, updatedAt = :now WHERE id = :id',
+            [':newEmail1' => $newEmail, ':newEmail2' => $newEmail, ':now' => $now, ':id' => $id]
         );
 
         // Update ExistingUser if linked
         Database::execute(
-            'UPDATE "ExistingUser" SET username = :newEmail, updatedAt = :now WHERE linkedUserId = :id OR username = :oldEmail',
+            'UPDATE `ExistingUser` SET username = :newEmail, updatedAt = :now WHERE linkedUserId = :id OR username = :oldEmail',
             [':newEmail' => $newEmail, ':oldEmail' => $oldEmail, ':now' => $now, ':id' => $id]
         );
 
         // Record old email as an alias in UserAlias if it was provisioned
         try {
-            $aliasExists = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a', [':a' => $oldEmail]);
+            $aliasExists = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :a', [':a' => $oldEmail]);
             if (!$aliasExists) {
                 Database::insert(
-                    'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+                    'INSERT INTO `UserAlias` (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
                     [':uid' => $id, ':a' => $oldEmail, ':now1' => $now, ':now2' => $now]
                 );
             }
@@ -665,7 +683,7 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         $newPassword  = (string) ($req->body['password'] ?? '');
@@ -679,7 +697,7 @@ class AdminController
         $hash = password_hash($newPassword, PASSWORD_BCRYPT);
 
         Database::execute(
-            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = :req, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = :req, first_login = 0, updatedAt = :now WHERE id = :id',
             [':h' => $hash, ':req' => $requireReset ? 1 : 0, ':now' => $now, ':id' => $id]
         );
 
@@ -710,13 +728,13 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot suspend a SUPERADMIN account', 403);
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "User" SET isDisabled = 1, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET isDisabled = 1, updatedAt = :now WHERE id = :id',
             [':now' => $now, ':id' => $id]
         );
         Database::execute(
@@ -749,12 +767,12 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "User" SET isDisabled = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET isDisabled = 0, updatedAt = :now WHERE id = :id',
             [':now' => $now, ':id' => $id]
         );
         Database::execute(
@@ -787,23 +805,23 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         // Ensure table exists
         Database::execute(
-            'CREATE TABLE IF NOT EXISTS "UserAlias" (
+            'CREATE TABLE IF NOT EXISTS `UserAlias` (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 userId INT NOT NULL,
                 aliasEmail VARCHAR(255) NOT NULL UNIQUE,
                 createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                FOREIGN KEY (userId) REFERENCES "User"(id) ON DELETE CASCADE
+                FOREIGN KEY (userId) REFERENCES `User`(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
         );
 
         $dbAliases = Database::query(
-            'SELECT * FROM "UserAlias" WHERE userId = :id ORDER BY createdAt DESC',
+            'SELECT * FROM `UserAlias` WHERE userId = :id ORDER BY createdAt DESC',
             [':id' => $id]
         );
 
@@ -816,7 +834,7 @@ class AdminController
                 if (!in_array($gAlias, $dbSet, true)) {
                     try {
                         $aid = Database::insert(
-                            'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+                            'INSERT INTO `UserAlias` (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
                             [':uid' => $id, ':a' => $gAlias, ':now1' => $now, ':now2' => $now]
                         );
                         $dbAliases[] = [
@@ -842,7 +860,7 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         $aliasEmail = strtolower(trim((string) ($req->body['aliasEmail'] ?? '')));
@@ -855,12 +873,12 @@ class AdminController
         }
 
         // Check conflicts
-        $existingInAliases = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a', [':a' => $aliasEmail]);
+        $existingInAliases = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :a', [':a' => $aliasEmail]);
         if ($existingInAliases) {
             Response::error('This alias is already registered', 409);
         }
 
-        $existingInUsers = Database::queryOne('SELECT id FROM "User" WHERE email = :e OR displayEmail = :e', [':e' => $aliasEmail]);
+        $existingInUsers = Database::queryOne('SELECT id FROM `User` WHERE email = :e OR displayEmail = :e', [':e' => $aliasEmail]);
         if ($existingInUsers) {
             Response::error('This email is already the primary address of an account', 409);
         }
@@ -870,7 +888,7 @@ class AdminController
 
         $now = date('Y-m-d H:i:s');
         $aid = Database::insert(
-            'INSERT INTO "UserAlias" (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+            'INSERT INTO `UserAlias` (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
             [':uid' => $id, ':a' => $aliasEmail, ':now1' => $now, ':now2' => $now]
         );
 
@@ -900,10 +918,10 @@ class AdminController
         $aliasId = (int) ($req->params['aliasId'] ?? 0);
         if (!$id || !$aliasId) Response::error('User ID and Alias ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
-        $existingAlias = Database::queryOne('SELECT * FROM "UserAlias" WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
+        $existingAlias = Database::queryOne('SELECT * FROM `UserAlias` WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
         if (!$existingAlias) Response::error('Alias not found', 404);
 
         $newAliasEmail = strtolower(trim((string) ($req->body['newAliasEmail'] ?? '')));
@@ -918,7 +936,7 @@ class AdminController
         }
 
         // Check conflict
-        $conflict = Database::queryOne('SELECT id FROM "UserAlias" WHERE aliasEmail = :a AND id != :aid', [':a' => $newAliasEmail, ':aid' => $aliasId]);
+        $conflict = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :a AND id != :aid', [':a' => $newAliasEmail, ':aid' => $aliasId]);
         if ($conflict) Response::error('This alias is already taken by another account', 409);
 
         // Update in Google Workspace (delete old, add new)
@@ -930,7 +948,7 @@ class AdminController
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "UserAlias" SET aliasEmail = :a, updatedAt = :now WHERE id = :aid',
+            'UPDATE `UserAlias` SET aliasEmail = :a, updatedAt = :now WHERE id = :aid',
             [':a' => $newAliasEmail, ':now' => $now, ':aid' => $aliasId]
         );
 
@@ -960,10 +978,10 @@ class AdminController
         $aliasId = (int) ($req->params['aliasId'] ?? 0);
         if (!$id || !$aliasId) Response::error('User ID and Alias ID required', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
-        $alias = Database::queryOne('SELECT * FROM "UserAlias" WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
+        $alias = Database::queryOne('SELECT * FROM `UserAlias` WHERE id = :aid AND userId = :uid', [':aid' => $aliasId, ':uid' => $id]);
         if (!$alias) Response::error('Alias not found', 404);
 
         // Remove from Google Workspace
@@ -971,7 +989,7 @@ class AdminController
             GoogleWorkspaceService::deleteUserAlias($user['email'], $alias['aliasEmail']);
         }
 
-        Database::execute('DELETE FROM "UserAlias" WHERE id = :aid', [':aid' => $aliasId]);
+        Database::execute('DELETE FROM `UserAlias` WHERE id = :aid', [':aid' => $aliasId]);
 
         AuditService::log('ADMIN_USER_ALIAS_DELETED', $req->user['userId'] ?? null, $req->ip, [
             'targetUserId' => $id,
@@ -1267,12 +1285,12 @@ class AdminController
         $total = (int) Database::scalar('SELECT COUNT(*) FROM "Distributor"');
         $distributors = Database::query(
             'SELECT d.*,
-                    (SELECT COUNT(*) FROM "User" WHERE distributorId = d.id) AS totalCustomers,
+                    (SELECT COUNT(*) FROM `User` WHERE distributorId = d.id) AS totalCustomers,
                     (SELECT COUNT(*) FROM "DistributorSale" WHERE distributorId = d.id) AS totalSales,
                     (SELECT COALESCE(SUM(commissionEarned),0) FROM "DistributorSale" WHERE distributorId = d.id) AS commissionTotal,
                     (SELECT COALESCE(SUM(ABS(amount)),0) FROM "DistributorWalletTx" WHERE distributorId = d.id AND status = \'PENDING\') AS pendingWithdrawal,
-                    (SELECT pc.code FROM "DistributorPromoCode" dpc
-                     JOIN "PromoCode" pc ON pc.id = dpc.promoCodeId
+                    (SELECT pc.code FROM `DistributorPromoCode` dpc
+                     JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
                      WHERE dpc.distributorId = d.id AND dpc.isActive = 1 LIMIT 1) AS promoCode
              FROM "Distributor" d
              ORDER BY d.createdAt DESC
@@ -1443,16 +1461,16 @@ class AdminController
         $limit = min(100, (int) ($req->query['limit'] ?? 50));
         $skip = ($page - 1) * $limit;
 
-        $total = (int) Database::scalar('SELECT COUNT(*) FROM "ReferralLog"');
+        $total = (int) Database::scalar('SELECT COUNT(*) FROM `ReferralLog`');
         $logs = Database::query(
             'SELECT rl.*,
                     rr.id AS rrId, rr.email AS rrEmail, rr.name AS rrName, rr.walletBalance AS rrWallet,
                     re.id AS reId, re.email AS reEmail,
                     o.id AS orderId, o.amount AS orderAmount, o.status AS orderStatus, p.name AS planName
-             FROM "ReferralLog" rl
-             LEFT JOIN "User" rr ON rr.id = rl.referrerId
-             LEFT JOIN "User" re ON re.id = rl.refereeId
-             LEFT JOIN "Order" o ON o.id = rl.orderId
+             FROM `ReferralLog` rl
+             LEFT JOIN `User` rr ON rr.id = rl.referrerId
+             LEFT JOIN `User` re ON re.id = rl.refereeId
+             LEFT JOIN `Order` o ON o.id = rl.orderId
              LEFT JOIN "Plan" p ON p.id = o.planId
              ORDER BY rl.createdAt DESC
              LIMIT :lim OFFSET :off',
@@ -1487,7 +1505,7 @@ class AdminController
         }
         $newAmount = (float) $newAmount;
 
-        $log = Database::queryOne('SELECT * FROM "ReferralLog" WHERE id = :id', [':id' => $id]);
+        $log = Database::queryOne('SELECT * FROM `ReferralLog` WHERE id = :id', [':id' => $id]);
         if (!$log)
             Response::error('Referral log not found', 404);
 
@@ -1497,12 +1515,12 @@ class AdminController
         Database::beginTransaction();
         try {
             Database::execute(
-                'UPDATE "ReferralLog" SET amount = :amt WHERE id = :id',
+                'UPDATE `ReferralLog` SET amount = :amt WHERE id = :id',
                 [':amt' => $newAmount, ':id' => $id]
             );
             if ($diff !== 0.0) {
                 Database::execute(
-                    'UPDATE "User" SET walletBalance = walletBalance + :diff, updatedAt = :now WHERE id = :uid',
+                    'UPDATE `User` SET walletBalance = walletBalance + :diff, updatedAt = :now WHERE id = :uid',
                     [':diff' => $diff, ':now' => $now, ':uid' => $log['referrerId']]
                 );
             }
@@ -1554,14 +1572,14 @@ class AdminController
 
     public function getReferralAnalytics(Request $req): void
     {
-        $totalReferrals = (int) Database::scalar('SELECT COUNT(*) FROM "ReferralLog"');
-        $totalCommission = (float) (Database::scalar('SELECT COALESCE(SUM(amount),0) FROM "ReferralLog"') ?? 0);
+        $totalReferrals = (int) Database::scalar('SELECT COUNT(*) FROM `ReferralLog`');
+        $totalCommission = (float) (Database::scalar('SELECT COALESCE(SUM(amount),0) FROM `ReferralLog`') ?? 0);
 
         $vestedLogs = Database::query(
             'SELECT rl.*, rr.email AS rrEmail, rr.name AS rrName, re.email AS reEmail
-             FROM "ReferralLog" rl
-             LEFT JOIN "User" rr ON rr.id = rl.referrerId
-             LEFT JOIN "User" re ON re.id = rl.refereeId
+             FROM `ReferralLog` rl
+             LEFT JOIN `User` rr ON rr.id = rl.referrerId
+             LEFT JOIN `User` re ON re.id = rl.refereeId
              WHERE rl.status = \'VESTED\'
              ORDER BY rl.createdAt DESC
              LIMIT 50'
@@ -1586,7 +1604,7 @@ class AdminController
 
     public function getPlans(Request $req): void
     {
-        $plans = Database::query('SELECT * FROM "Plan" ORDER BY sortOrder ASC, price ASC');
+        $plans = Database::query('SELECT * FROM `Plan` ORDER BY price ASC');
         Response::json($plans);
     }
 
@@ -1693,7 +1711,7 @@ class AdminController
             Response::error('Plan not found', 404);
 
         // Unlink workspaces (don't block deletion)
-        Database::execute('UPDATE "Workspace" SET planId = NULL WHERE planId = :id', [':id' => $id]);
+        Database::execute('UPDATE `Workspace` SET planId = NULL WHERE planId = :id', [':id' => $id]);
         Database::execute('DELETE FROM "Plan" WHERE id = :id', [':id' => $id]);
 
         Response::json(['success' => true, 'message' => 'Plan deleted successfully']);
@@ -1730,8 +1748,8 @@ class AdminController
                     dpc.assignedAt, dpc.revokedAt, dpc.note,
                     pc.id AS promoCodeId, pc.code, pc.name, pc.discountPercent,
                     pc.status AS promoStatus, pc.expiresAt
-             FROM "DistributorPromoCode" dpc
-             JOIN "PromoCode" pc ON pc.id = dpc.promoCodeId
+             FROM `DistributorPromoCode` dpc
+             JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
              WHERE dpc.distributorId = :did
              ORDER BY dpc.assignedAt DESC',
             [':did' => $distributorId]
@@ -1759,29 +1777,29 @@ class AdminController
 
         if ($codeStr && !$promoCodeId) {
             // Find or create PromoCode by code string
-            $existing = Database::queryOne('SELECT id FROM "PromoCode" WHERE code = :c', [':c' => $codeStr]);
+            $existing = Database::queryOne('SELECT id FROM `PromoCode` WHERE code = :c', [':c' => $codeStr]);
             if ($existing) {
                 $promoCodeId = (int) $existing['id'];
             } else {
                 $promoCodeId = (int) Database::insert(
-                    'INSERT INTO "PromoCode" (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
+                    'INSERT INTO `PromoCode` (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
                      VALUES (:c, :n, 0, NULL, \'active\', NULL, 0, NULL, :now1, :now2)',
                     [':c' => $codeStr, ':n' => $codeStr, ':now1' => $now, ':now2' => $now]
                 );
             }
         } else {
-            $promo = Database::queryOne('SELECT id FROM "PromoCode" WHERE id = :id', [':id' => $promoCodeId]);
+            $promo = Database::queryOne('SELECT id FROM `PromoCode` WHERE id = :id', [':id' => $promoCodeId]);
             if (!$promo) Response::error('Promo code not found', 404);
         }
 
         Database::execute(
-            'UPDATE "DistributorPromoCode" SET isActive = 0, revokedAt = :now
+            'UPDATE `DistributorPromoCode` SET isActive = 0, revokedAt = :now
              WHERE distributorId = :did AND isActive = 1',
             [':now' => $now, ':did' => $distributorId]
         );
 
         Database::insert(
-            'INSERT INTO "DistributorPromoCode" (distributorId, promoCodeId, isFestive, isActive, assignedAt, assignedBy, note)
+            'INSERT INTO `DistributorPromoCode` (distributorId, promoCodeId, isFestive, isActive, assignedAt, assignedBy, note)
              VALUES (:did, :pcid, :fest, 1, :now, :by, :note)',
             [
                 ':did' => $distributorId, ':pcid' => $promoCodeId,
@@ -1806,13 +1824,13 @@ class AdminController
         if (!$distributorId || !$dpcId) Response::error('IDs required', 400);
 
         $row = Database::queryOne(
-            'SELECT id FROM "DistributorPromoCode" WHERE id = :id AND distributorId = :did',
+            'SELECT id FROM `DistributorPromoCode` WHERE id = :id AND distributorId = :did',
             [':id' => $dpcId, ':did' => $distributorId]
         );
         if (!$row) Response::error('Assignment not found', 404);
 
         Database::execute(
-            'UPDATE "DistributorPromoCode" SET isActive = 0, revokedAt = :now WHERE id = :id',
+            'UPDATE `DistributorPromoCode` SET isActive = 0, revokedAt = :now WHERE id = :id',
             [':now' => date('Y-m-d H:i:s'), ':id' => $dpcId]
         );
 
@@ -1914,17 +1932,17 @@ class AdminController
         $now = date('Y-m-d H:i:s');
 
         if ($id) {
-            $existing = Database::queryOne('SELECT id FROM "PromoCode" WHERE id = :id', [':id' => (int)$id]);
+            $existing = Database::queryOne('SELECT id FROM `PromoCode` WHERE id = :id', [':id' => (int)$id]);
             if (!$existing) Response::error('Promo code not found', 404);
 
             $conflict = Database::queryOne(
-                'SELECT id FROM "PromoCode" WHERE code = :c AND id != :id',
+                'SELECT id FROM `PromoCode` WHERE code = :c AND id != :id',
                 [':c' => $code, ':id' => (int)$id]
             );
             if ($conflict) Response::error('A promo code with this code already exists', 409);
 
             Database::execute(
-                'UPDATE "PromoCode" SET code=:c, name=:n, discountPercent=:dp, applicablePlans=:ap,
+                'UPDATE `PromoCode` SET code=:c, name=:n, discountPercent=:dp, applicablePlans=:ap,
                  status=:s, usesLimit=:ul, expiresAt=:ea, updatedAt=:now WHERE id=:id',
                 [
                     ':c' => $code, ':n' => $name ?: null, ':dp' => $discountFloat,
@@ -1933,13 +1951,13 @@ class AdminController
                     ':now' => $now, ':id' => (int)$id,
                 ]
             );
-            $row = Database::queryOne('SELECT * FROM "PromoCode" WHERE id = :id', [':id' => (int)$id]);
+            $row = Database::queryOne('SELECT * FROM `PromoCode` WHERE id = :id', [':id' => (int)$id]);
         } else {
-            $conflict = Database::queryOne('SELECT id FROM "PromoCode" WHERE code = :c', [':c' => $code]);
+            $conflict = Database::queryOne('SELECT id FROM `PromoCode` WHERE code = :c', [':c' => $code]);
             if ($conflict) Response::error('A promo code with this code already exists', 409);
 
             $newId = Database::insert(
-                'INSERT INTO "PromoCode" (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
+                'INSERT INTO `PromoCode` (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
                  VALUES (:c, :n, :dp, :ap, :s, :ul, 0, :ea, :now1, :now2)',
                 [
                     ':c' => $code, ':n' => $name ?: null, ':dp' => $discountFloat,
@@ -1947,7 +1965,7 @@ class AdminController
                     ':ul' => $usesLimit, ':ea' => $expiresAtVal, ':now1' => $now, ':now2' => $now,
                 ]
             );
-            $row = Database::queryOne('SELECT * FROM "PromoCode" WHERE id = :id', [':id' => $newId]);
+            $row = Database::queryOne('SELECT * FROM `PromoCode` WHERE id = :id', [':id' => $newId]);
         }
 
         Response::json($row);
@@ -1958,10 +1976,10 @@ class AdminController
         $id = (int)($req->params['id'] ?? 0);
         if (!$id) Response::error('Promo code ID required', 400);
 
-        $existing = Database::queryOne('SELECT id FROM "PromoCode" WHERE id = :id', [':id' => $id]);
+        $existing = Database::queryOne('SELECT id FROM `PromoCode` WHERE id = :id', [':id' => $id]);
         if (!$existing) Response::error('Promo code not found', 404);
 
-        Database::execute('DELETE FROM "PromoCode" WHERE id = :id', [':id' => $id]);
+        Database::execute('DELETE FROM `PromoCode` WHERE id = :id', [':id' => $id]);
         Response::json(['success' => true]);
     }
 
@@ -1986,8 +2004,8 @@ class AdminController
         $rows = Database::query(
             'SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
                     w.planId, p.name AS planName, w.billingPeriod, w.renewalDate, w.status AS workspaceStatus
-             FROM "User" u
-             LEFT JOIN "Workspace" w ON w.userId = u.id AND w.status = \'ACTIVE\'
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.userId = u.id AND w.status = \'ACTIVE\'
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE u.role = \'USER\'
                AND (u.email LIKE :s1 OR u.name LIKE :s2)
@@ -2016,7 +2034,7 @@ class AdminController
         if ($paymentRef === '') Response::error('Payment reference is required', 400);
 
         $user = Database::queryOne(
-            'SELECT id, name, email FROM "User" WHERE id = :id AND role = \'USER\'',
+            'SELECT id, name, email FROM `User` WHERE id = :id AND role = \'USER\'',
             [':id' => $userId]
         );
         if (!$user) Response::error('User not found', 404);
@@ -2029,7 +2047,7 @@ class AdminController
 
         // Old plan for audit / email
         $oldWs = Database::queryOne(
-            'SELECT w.planId, p.name AS planName FROM "Workspace" w
+            'SELECT w.planId, p.name AS planName FROM `Workspace` w
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE w.userId = :uid',
             [':uid' => $userId]
@@ -2042,13 +2060,13 @@ class AdminController
         // Upsert Workspace
         if ($oldWs) {
             Database::execute(
-                'UPDATE "Workspace" SET planId=:pid, billingPeriod=:bp, renewalDate=:rd,
+                'UPDATE `Workspace` SET planId=:pid, billingPeriod=:bp, renewalDate=:rd,
                  status=\'ACTIVE\', nextPlanId=NULL, updatedAt=:now WHERE userId=:uid',
                 [':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate, ':now' => $now, ':uid' => $userId]
             );
         } else {
             Database::execute(
-                'INSERT INTO "Workspace" (userId, planId, status, billingPeriod, renewalDate, createdAt, updatedAt)
+                'INSERT INTO `Workspace` (userId, planId, status, billingPeriod, renewalDate, createdAt, updatedAt)
                  VALUES (:uid, :pid, \'ACTIVE\', :bp, :rd, NOW(), NOW())',
                 [':uid' => $userId, ':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate]
             );
@@ -2072,7 +2090,7 @@ class AdminController
 
         // Create Order record
         Database::execute(
-            'INSERT INTO "Order" (userId, planId, amount, currency, status, paymentId, orderType, billingPeriod, fromPlanId, createdAt, updatedAt)
+            'INSERT INTO `Order` (userId, planId, amount, currency, status, paymentId, orderType, billingPeriod, fromPlanId, createdAt, updatedAt)
              VALUES (:uid, :pid, 0, \'INR\', \'COMPLETED\', :pi, \'ADMIN_OVERRIDE\', :bp, :fpid, NOW(), NOW())',
             [
                 ':uid'  => $userId, ':pid'  => $planId, ':pi'   => $paymentRef,
@@ -2082,7 +2100,7 @@ class AdminController
 
         // Audit log
         $actorId = (int)($req->user['userId'] ?? 0);
-        $actor   = Database::queryOne('SELECT email FROM "User" WHERE id=:id', [':id' => $actorId]);
+        $actor   = Database::queryOne('SELECT email FROM `User` WHERE id=:id', [':id' => $actorId]);
         AuditService::log('ADMIN_PLAN_CHANGE', $actorId, $req->ip ?? '', [
             'targetUserId'    => $userId,
             'targetUserEmail' => $user['email'],
@@ -2540,14 +2558,14 @@ class AdminController
         $userId = (int) ($req->params['id'] ?? 0);
         $distributorId = $req->body['distributorId'] ?? null;
 
-        $user = Database::queryOne('SELECT id, email FROM "User" WHERE id = :id', [':id' => $userId]);
+        $user = Database::queryOne('SELECT id, email FROM `User` WHERE id = :id', [':id' => $userId]);
         if (!$user)
             Response::error('User not found', 404);
 
         if ($distributorId === null || $distributorId === '') {
             // Remove distributor assignment
             Database::execute(
-                'UPDATE "User" SET distributorId = NULL, updatedAt = :now WHERE id = :id',
+                'UPDATE `User` SET distributorId = NULL, updatedAt = :now WHERE id = :id',
                 [':now' => date('Y-m-d H:i:s'), ':id' => $userId]
             );
             AuditService::log('UNASSIGN_DISTRIBUTOR', null, null, ['detail' => "Removed distributor from user #{$userId} ({$user['email']})"]);
@@ -2560,7 +2578,7 @@ class AdminController
             Response::error('Distributor not found', 404);
 
         Database::execute(
-            'UPDATE "User" SET distributorId = :did, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET distributorId = :did, updatedAt = :now WHERE id = :id',
             [':did' => $distributorId, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
 
@@ -2919,7 +2937,7 @@ class AdminController
         $tier = (string) ($req->body['tier'] ?? 'Starter');
 
         $user = Database::queryOne(
-            'SELECT id, name, email FROM "User" WHERE id = :id',
+            'SELECT id, name, email FROM `User` WHERE id = :id',
             [':id' => $userId]
         );
         if (!$user)
@@ -2985,24 +3003,24 @@ class AdminController
     {
         $now = date('Y-m-d H:i:s');
 
-        $existing = Database::queryOne('SELECT id FROM "PromoCode" WHERE code = :c', [':c' => $referralCode]);
+        $existing = Database::queryOne('SELECT id FROM `PromoCode` WHERE code = :c', [':c' => $referralCode]);
         if ($existing) {
             $promoCodeId = (int) $existing['id'];
         } else {
             $promoCodeId = (int) Database::insert(
-                'INSERT INTO "PromoCode" (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
+                'INSERT INTO `PromoCode` (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
                  VALUES (:c, :n, 0, NULL, \'active\', NULL, 0, NULL, :now1, :now2)',
                 [':c' => $referralCode, ':n' => $name . "'s Promo Code", ':now1' => $now, ':now2' => $now]
             );
         }
 
         Database::execute(
-            'UPDATE "DistributorPromoCode" SET isActive = 0, revokedAt = :now WHERE distributorId = :did AND isActive = 1',
+            'UPDATE `DistributorPromoCode` SET isActive = 0, revokedAt = :now WHERE distributorId = :did AND isActive = 1',
             [':now' => $now, ':did' => $distributorId]
         );
 
         Database::insert(
-            'INSERT INTO "DistributorPromoCode" (distributorId, promoCodeId, isFestive, isActive, assignedAt, assignedBy, note)
+            'INSERT INTO `DistributorPromoCode` (distributorId, promoCodeId, isFestive, isActive, assignedAt, assignedBy, note)
              VALUES (:did, :pcid, 0, 1, :now, NULL, \'Auto-assigned on account creation\')',
             [':did' => $distributorId, ':pcid' => $promoCodeId, ':now' => $now]
         );

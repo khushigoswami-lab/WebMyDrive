@@ -17,9 +17,19 @@ declare(strict_types=1);
 
 class GoogleWorkspaceService
 {
-    private const GOOGLE_API_BASE  = '/home1/wmdadmin/google_api';
-    private const CREDENTIALS_FILE = self::GOOGLE_API_BASE . '/credentials.json';
-    private const ADMIN_EMAIL      = 'admin@webmydrive.com';
+    private static function getApiBase(): string {
+        return APP_ENV === 'production' 
+            ? '/home1/wmdadmin/google_api' 
+            : '/var/www/html/google_api';
+    }
+
+    private static function getCredentialsFile(): string {
+        return self::getApiBase() . '/credentials.json';
+    }
+
+    private static function getAdminEmail(): string {
+        return env('GOOGLE_ADMIN_EMAIL', 'admin@webmydrive.com');
+    }
     private const SCOPES           = [
         'https://www.googleapis.com/auth/admin.directory.user',
         'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
@@ -33,7 +43,7 @@ class GoogleWorkspaceService
     private static function boot(): void
     {
         if (self::$loaded) return;
-        $autoload = self::GOOGLE_API_BASE . '/vendor/autoload.php';
+        $autoload = self::getApiBase() . '/vendor/autoload.php';
         if (!file_exists($autoload)) {
             throw new RuntimeException('Google API library not found: ' . $autoload);
         }
@@ -46,9 +56,9 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::CREDENTIALS_FILE);
+        $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes(self::SCOPES);
-        $client->setSubject(self::ADMIN_EMAIL);
+        $client->setSubject(self::getAdminEmail());
         return new Google_Service_Directory($client);
     }
 
@@ -57,7 +67,7 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::CREDENTIALS_FILE);
+        $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes([self::DRIVE_SCOPE]);
         $client->setSubject($userEmail);
         return new Google_Service_Drive($client);
@@ -74,7 +84,7 @@ class GoogleWorkspaceService
         return $email !== null
             && $email !== 'PENDING'
             && $email !== 'demo@webmydrive.com'
-            && str_ends_with($email, '@webmydrive.com');
+            && str_contains($email, '@');
     }
 
     // ── Temp password generator ───────────────────────────────────────────────
@@ -389,9 +399,11 @@ class GoogleWorkspaceService
         $users   = [];
         $pageToken = null;
 
+        $domain = 'webmydrive.com';
+
         do {
             $params = [
-                'domain'     => 'webmydrive.com',
+                'domain'     => $domain,
                 'maxResults' => 500,
                 'projection' => 'full',
                 'showDeleted' => 'false',

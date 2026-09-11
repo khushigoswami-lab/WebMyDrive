@@ -21,8 +21,6 @@ interface RenameIdModalProps {
 export default function RenameIdModal({ open, user, onClose, onRenamed }: RenameIdModalProps) {
   const [usernamePart, setUsernamePart] = useState("");
   const [domainPart, setDomainPart] = useState("webmydrive.com");
-  const [isCustomDomain, setIsCustomDomain] = useState(false);
-  const [customDomain, setCustomDomain] = useState("");
   const [confirmUnderstood, setConfirmUnderstood] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -30,32 +28,20 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
     if (user) {
       const parts = user.email.split("@");
       setUsernamePart(parts[0] || "");
-      const d = parts[1] || "webmydrive.com";
-      if (d === "webmydrive.com") {
-        setDomainPart("webmydrive.com");
-        setIsCustomDomain(false);
-      } else {
-        setIsCustomDomain(true);
-        setCustomDomain(d);
-      }
+      setDomainPart(parts[1] || "webmydrive.com");
       setConfirmUnderstood(false);
     }
   }, [user]);
 
   if (!open || !user) return null;
 
-  const resolvedDomain = isCustomDomain ? customDomain.trim() : domainPart;
-  const newEmail = `${usernamePart.trim().toLowerCase()}@${resolvedDomain.toLowerCase()}`;
+  const newEmail = `${usernamePart.trim().toLowerCase()}@${domainPart}`;
   const isChanged = newEmail !== user.email.toLowerCase();
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!usernamePart.trim()) {
       toast.error("Username cannot be empty");
-      return;
-    }
-    if (!resolvedDomain) {
-      toast.error("Domain cannot be empty");
       return;
     }
     if (!isChanged) {
@@ -102,7 +88,7 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
               <ArrowRightLeft className="w-5 h-5 text-amber-500" /> Rename Account ID
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Change primary email address & domain
+              Change primary email address
             </p>
           </div>
           <button
@@ -120,7 +106,7 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs font-semibold">New Username & Domain</Label>
+            <Label className="text-xs font-semibold">New Username</Label>
             <div className="flex items-center gap-2">
               <Input
                 value={usernamePart}
@@ -129,43 +115,7 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
                 className="bg-surface-2 border-border h-9 text-sm flex-1 font-mono"
               />
               <span className="text-muted-foreground font-mono font-bold">@</span>
-              {!isCustomDomain ? (
-                <select
-                  value={domainPart}
-                  onChange={(e) => {
-                    if (e.target.value === "custom") {
-                      setIsCustomDomain(true);
-                    } else {
-                      setDomainPart(e.target.value);
-                    }
-                  }}
-                  className="px-3 h-9 rounded-md bg-surface-2 border border-border text-sm text-foreground focus:outline-none font-mono"
-                >
-                  <option value="webmydrive.com">webmydrive.com</option>
-                  <option value="custom">Custom Domain...</option>
-                </select>
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    value={customDomain}
-                    onChange={(e) => setCustomDomain(e.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, ""))}
-                    placeholder="domain.com"
-                    className="bg-surface-2 border-border h-9 text-sm w-36 font-mono"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      setIsCustomDomain(false);
-                      setDomainPart("webmydrive.com");
-                    }}
-                  >
-                    Reset
-                  </Button>
-                </div>
-              )}
+              <span className="text-foreground font-mono font-bold">{domainPart}</span>
             </div>
             <p className="text-xs text-muted-foreground font-mono">
               Result: <span className="font-semibold text-primary">{newEmail}</span>

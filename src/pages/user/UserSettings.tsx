@@ -5,7 +5,7 @@ import {
     Monitor, Phone, Shield, Briefcase,
     CheckCircle2, AlertCircle, Info, FolderOpen,
     Clock, MapPin, ShieldAlert, ShieldCheck, ExternalLink,
-    RefreshCw, CalendarClock,
+    RefreshCw, CalendarClock, ChevronDown, ArrowRightLeft, AtSign, Trash2, X
 } from "lucide-react";
 import UserLayout from "@/components/user/UserLayout";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,10 @@ import { api } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import {
+    DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+    DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -106,7 +110,219 @@ function TargetPicker({ value, onChange }: { value: PwTarget; onChange: (v: PwTa
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+function UserAccountActionsMenu() {
+    const { user } = useUser();
+    
+    // rename
+    const [renaming, setRenaming] = useState(false);
+    const [showRename, setShowRename] = useState(false);
+    const [newEmail, setNewEmail] = useState("");
+    
+    // aliases
+    const [showAliases, setShowAliases] = useState(false);
+    const [aliases, setAliases] = useState<any[]>([]);
+    const [aliasesLoading, setAliasesLoading] = useState(false);
+    const [addingAlias, setAddingAlias] = useState(false);
+    const [newAlias, setNewAlias] = useState("");
+    
+    // delete
+    const [deleting, setDeleting] = useState(false);
+    const [showDelete, setShowDelete] = useState(false);
+    const [deleteConfirm, setDeleteConfirm] = useState("");
+
+    async function handleRename(e: React.FormEvent) {
+        e.preventDefault();
+        setRenaming(true);
+        try {
+            await api.patch("/user/rename", { newEmail });
+            toast.success("Account renamed successfully. Please log in again.");
+            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
+        } catch (err: any) { toast.error(err.message || "Failed to rename account"); }
+        finally { setRenaming(false); }
+    }
+
+    async function handleDelete(e: React.FormEvent) {
+        e.preventDefault();
+        if (deleteConfirm !== "DELETE") {
+            toast.error("Please type DELETE to confirm");
+            return;
+        }
+        setDeleting(true);
+        try {
+            await api.delete("/user/account");
+            toast.success("Account permanently deleted.");
+            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
+        } catch (err: any) { toast.error(err.message || "Failed to delete account"); }
+        finally { setDeleting(false); }
+    }
+
+    async function addAlias(e: React.FormEvent) {
+        e.preventDefault();
+        setAddingAlias(true);
+        try {
+            const res = await api.post("/user/aliases", { aliasEmail: newAlias });
+            setAliases([res.alias, ...aliases]);
+            setNewAlias("");
+            toast.success("Alias added successfully");
+        } catch (err: any) { toast.error(err.message || "Failed to add alias"); }
+        finally { setAddingAlias(false); }
+    }
+
+    async function removeAlias(id: number) {
+        if (!confirm("Are you sure you want to remove this alias?")) return;
+        try {
+            await api.delete(`/user/aliases/${id}`);
+            setAliases(aliases.filter(a => a.id !== id));
+            toast.success("Alias removed");
+        } catch (err: any) { toast.error(err.message || "Failed to remove alias"); }
+    }
+
+    return (
+        <>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="gap-2 h-9 border-border bg-card">
+                        Account Actions <ChevronDown className="w-3.5 h-3.5" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="bg-card border-border w-52">
+                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setShowRename(true)}>
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => {
+                        setShowAliases(true);
+                        setAliasesLoading(true);
+                        api.get("/user/aliases")
+                            .then(d => setAliases(d.aliases || []))
+                            .catch(() => setAliases([]))
+                            .finally(() => setAliasesLoading(false));
+                    }}>
+                        <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="gap-2 text-xs text-red-600 focus:text-red-600 focus:bg-red-50 cursor-pointer" onClick={() => setShowDelete(true)}>
+                        <Trash2 className="w-3.5 h-3.5" /> Delete Account
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Rename Modal */}
+            {showRename && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+                    <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-lg overflow-hidden relative">
+                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowRename(false)}>
+                            <X className="w-4 h-4" />
+                        </Button>
+                        <div className="p-4 border-b border-border bg-muted/30">
+                            <h3 className="font-semibold text-lg flex items-center gap-2">Rename Account ID</h3>
+                        </div>
+                        <form onSubmit={handleRename} className="p-4 space-y-4">
+                            <div>
+                                <Label>Current ID</Label>
+                                <Input value={user.email} disabled className="mt-1 bg-muted/50" />
+                            </div>
+                            <div>
+                                <Label>New ID</Label>
+                                <Input value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="new-id@webmydrive.com" className="mt-1" required />
+                            </div>
+                            <div className="bg-amber-50 dark:bg-amber-900/20 p-3 rounded text-sm text-amber-800 dark:text-amber-300">
+                                <AlertCircle className="w-4 h-4 inline mr-1 mb-0.5" />
+                                Renaming will update your login for both WebMyDrive and Google Workspace. You will be logged out immediately.
+                            </div>
+                            <div className="flex gap-2 justify-end pt-2">
+                                <Button type="button" variant="outline" onClick={() => setShowRename(false)} disabled={renaming}>Cancel</Button>
+                                <Button type="submit" disabled={renaming || !newEmail || newEmail === user.email} className="bg-amber-600 hover:bg-amber-700 text-white">
+                                    {renaming ? <Loader2 className="w-4 h-4 animate-spin" /> : "Confirm Rename"}
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Aliases Modal */}
+            {showAliases && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+                    <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-lg overflow-hidden relative">
+                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowAliases(false)}>
+                            <X className="w-4 h-4" />
+                        </Button>
+                        <div className="p-4 border-b border-border bg-muted/30">
+                            <h3 className="font-semibold text-lg flex items-center gap-2"><AtSign className="w-4 h-4 text-blue-500" /> Manage Email Aliases</h3>
+                        </div>
+                        <div className="p-4 space-y-4">
+                            <p className="text-sm text-muted-foreground">Alternative email addresses that deliver to your inbox.</p>
+                            <form onSubmit={addAlias} className="flex gap-2">
+                                <Input 
+                                    placeholder="new-alias@webmydrive.com" 
+                                    value={newAlias} 
+                                    onChange={(e) => setNewAlias(e.target.value)} 
+                                    disabled={addingAlias}
+                                    className="text-sm"
+                                    required
+                                />
+                                <Button type="submit" disabled={addingAlias || !newAlias}>
+                                    {addingAlias ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
+                                </Button>
+                            </form>
+                            {aliasesLoading ? (
+                                <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                            ) : aliases.length === 0 ? (
+                                <p className="text-sm text-muted-foreground text-center py-4 bg-muted/20 rounded border border-dashed border-border">No aliases found.</p>
+                            ) : (
+                                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                                    {aliases.map(a => (
+                                        <div key={a.id} className="flex items-center justify-between border rounded p-2 px-3">
+                                            <span className="text-sm font-medium truncate pr-2">{a.aliasEmail}</span>
+                                            <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 h-7 shrink-0" onClick={() => removeAlias(a.id)}>Remove</Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Delete Modal */}
+            {showDelete && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+                    <div className="bg-card w-full max-w-md rounded-xl border border-red-500/20 shadow-lg overflow-hidden relative">
+                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowDelete(false)}>
+                            <X className="w-4 h-4" />
+                        </Button>
+                        <div className="p-4 border-b border-border bg-red-500/10">
+                            <h3 className="font-semibold text-lg text-red-600 flex items-center gap-2">
+                                <AlertCircle className="w-5 h-5" /> Delete Account
+                            </h3>
+                        </div>
+                        <form onSubmit={handleDelete} className="p-4 space-y-4">
+                            <p className="text-sm text-foreground">
+                                This action is <span className="font-bold">permanent and irreversible</span>. 
+                                Your account, files, and workspace will be completely wiped.
+                            </p>
+                            <div>
+                                <Label>To confirm, type <b>DELETE</b> below</Label>
+                                <Input value={deleteConfirm} onChange={e => setDeleteConfirm(e.target.value)} placeholder="DELETE" className="mt-1" required />
+                            </div>
+                            <div className="flex gap-2 justify-end pt-2">
+                                <Button type="button" variant="outline" onClick={() => setShowDelete(false)} disabled={deleting}>Cancel</Button>
+                                <Button type="submit" disabled={deleting || deleteConfirm !== "DELETE"} variant="destructive">
+                                    {deleting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                                    Permanently Delete
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+}
+
+
 export default function UserSettings() {
+
     const { user, updateUser } = useUser();
 
     // ── Profile tab ───────────────────────────────────────────────────────────
@@ -376,9 +592,11 @@ export default function UserSettings() {
     // ── Render ────────────────────────────────────────────────────────────────
     return (
         <UserLayout>
-            <div className="space-y-6 max-w-4xl mx-auto">
-                <h1 className="text-2xl font-bold text-foreground">Account Settings</h1>
-
+            <div className="space-y-6 max-w-4xl mx-auto relative">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <h1 className="text-2xl font-bold text-foreground">Account Settings</h1>
+                    <UserAccountActionsMenu />
+                </div>
                 <Tabs defaultValue="profile" className="w-full">
                     <TabsList className="mb-4 bg-surface-3 p-1 rounded-lg flex-wrap h-auto gap-1">
                         <TabsTrigger value="profile"       className="gap-1.5 px-4 py-2"><User      className="w-4 h-4" /> Profile</TabsTrigger>
@@ -463,6 +681,8 @@ export default function UserSettings() {
                                 </form>
                             </CardContent>
                         </Card>
+
+
                     </TabsContent>
 
                     {/* ── Security ────────────────────────────────────────── */}
@@ -682,6 +902,8 @@ export default function UserSettings() {
                                 ))}
                             </CardContent>
                         </Card>
+
+
                     </TabsContent>
 
                     {/* ── Storage ─────────────────────────────────────────── */}

@@ -38,7 +38,7 @@ class DistributorApplicationController
         }
 
         $user = Database::queryOne(
-            'SELECT id FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+            'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
             [':e1' => $email, ':e2' => $email]
         );
         if (!$user) {
@@ -48,7 +48,7 @@ class DistributorApplicationController
         // Qualifying plan via Workspace
         $row = Database::queryOne(
             'SELECT p.name AS planName, p.storage AS storage
-             FROM "Workspace" w
+             FROM `Workspace` w
              JOIN "Plan" p ON p.id = w.planId
              WHERE w.userId = :uid AND (w.status IS NULL OR w.status <> :cancel)
              ORDER BY p.storage DESC
@@ -96,14 +96,14 @@ class DistributorApplicationController
 
         // Re-check eligibility server-side
         $user = Database::queryOne(
-            'SELECT id FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+            'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
             [':e1' => $email, ':e2' => $email]
         );
         if (!$user) Response::error('Account not found. Please subscribe to a qualifying plan first.', 400);
 
         $plan = Database::queryOne(
             'SELECT MAX(p.storage) AS storage
-             FROM "Workspace" w JOIN "Plan" p ON p.id = w.planId
+             FROM `Workspace` w JOIN "Plan" p ON p.id = w.planId
              WHERE w.userId = :uid AND (w.status IS NULL OR w.status <> :cancel)',
             [':uid' => $user['id'], ':cancel' => 'CANCELLED']
         );
@@ -280,7 +280,7 @@ class DistributorApplicationController
             $linkedUserId = (int) ($app['linkedUserId'] ?? 0);
 
             if ($linkedUserId) {
-                $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $linkedUserId]);
+                $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $linkedUserId]);
                 if ($user) {
                     // Check if Distributor record already exists for this email or linkedUserId
                     $existing = Database::queryOne('SELECT id FROM "Distributor" WHERE email = :e OR linkedUserId = :uid',

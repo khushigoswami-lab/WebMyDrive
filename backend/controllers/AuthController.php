@@ -40,7 +40,7 @@ class AuthController
         $code = $base;
         for ($attempt = 1; $attempt <= 10; $attempt++) {
             $conflict = Database::queryOne(
-                'SELECT id FROM "User" WHERE referralCode = :code',
+                'SELECT id FROM `User` WHERE referralCode = :code',
                 [':code' => $code]
             );
             if (!$conflict)
@@ -68,7 +68,7 @@ class AuthController
         if (!filter_var($email, FILTER_VALIDATE_EMAIL))
             Response::error('Invalid email address', 400);
 
-        $existing = Database::queryOne('SELECT id FROM "User" WHERE email = :e', [':e' => $email]);
+        $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
         if ($existing)
             Response::error('Email already registered', 400);
 
@@ -78,7 +78,7 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         $id = Database::insert(
-            'INSERT INTO "User"
+            'INSERT INTO `User`
              (name, email, passwordHash, role, referralCode, walletBalance,
               passwordResetRequired, first_login, distributorId, createdAt, updatedAt)
              VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, 1, :dist, :now1, :now2)',
@@ -148,7 +148,7 @@ class AuthController
         }
 
         // ── Regular user login ────────────────────────────────────────────────
-        $user = Database::queryOne('SELECT * FROM "User" WHERE email = :e', [':e' => $email]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
         if (!$user || !$user['passwordHash']) {
             AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'status' => 'failed']);
             Response::error('Invalid credentials', 401);
@@ -225,7 +225,7 @@ class AuthController
 
             // Admin check
             $adminUser = Database::queryOne(
-                'SELECT * FROM "User" WHERE email = :e AND role IN (\'ADMIN\', \'SUPERADMIN\')',
+                'SELECT * FROM `User` WHERE email = :e AND role IN (\'ADMIN\', \'SUPERADMIN\')',
                 [':e' => $email]
             );
             if ($adminUser) {
@@ -267,7 +267,7 @@ class AuthController
 
             // Regular user: find or create
             $user = Database::queryOne(
-                'SELECT * FROM "User" WHERE email = :e OR displayEmail = :e',
+                'SELECT * FROM `User` WHERE email = :e OR displayEmail = :e',
                 [':e' => $email]
             );
 
@@ -277,7 +277,7 @@ class AuthController
                 $now = date('Y-m-d H:i:s');
 
                 $id = Database::insert(
-                    'INSERT INTO "User"
+                    'INSERT INTO `User`
                      (name, email, passwordHash, role, referralCode, walletBalance,
                       passwordResetRequired, first_login, distributorId, createdAt, updatedAt)
                      VALUES (:name, :email, :hash, \'USER\', :code, 0, 0, 0, :dist, :now1, :now2)',
@@ -290,7 +290,7 @@ class AuthController
                         ':now1' => $now, ':now2' => $now,
                     ]
                 );
-                $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+                $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
                 AuditService::log('GOOGLE_REGISTER', (int) $user['id'], $req->ip, ['email' => $email]);
             }
 
@@ -327,7 +327,7 @@ class AuthController
             Response::error('Email is required', 400);
 
         $name = explode('@', $email)[0];
-        $user = Database::queryOne('SELECT * FROM "User" WHERE email = :e', [':e' => $email]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
 
         if (!$user) {
             $tempPassword = bin2hex(random_bytes(8)) . 'Aa1!';
@@ -336,7 +336,7 @@ class AuthController
             $now = date('Y-m-d H:i:s');
 
             $id = Database::insert(
-                'INSERT INTO "User"
+                'INSERT INTO `User`
                  (name, email, passwordHash, role, referralCode, walletBalance, first_login, distributorId, createdAt, updatedAt)
                  VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, :dist, :now1, :now2)',
                 [
@@ -348,7 +348,7 @@ class AuthController
                     ':now1' => $now, ':now2' => $now,
                 ]
             );
-            $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
+            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
             AuditService::log('TEMP_REGISTER', (int) $user['id'], $req->ip, ['email' => $email]);
         }
 
@@ -400,8 +400,8 @@ class AuthController
 
         $user = Database::queryOne(
             'SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, w.metadata AS wsMeta, p.name AS planName
-             FROM "User" u
-             LEFT JOIN "Workspace" w ON w.userId = u.id
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.userId = u.id
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE u.id = :id
              ORDER BY w.createdAt DESC
@@ -464,10 +464,10 @@ class AuthController
 
             if ($link['role'] === 'USER') {
                 Database::execute(
-                    'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+                    'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                     [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
                 );
-                $u = Database::queryOne('SELECT email FROM "User" WHERE id = :id', [':id' => $link['userId']]);
+                $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
                 if ($u) self::syncDistributorPassword($u['email'], $newHash, $now);
             } else {
                 Database::execute(
@@ -487,10 +487,10 @@ class AuthController
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
         $now = date('Y-m-d H:i:s');
 
-        $user = Database::queryOne('SELECT id FROM "User" WHERE email = :e', [':e' => $email]);
+        $user = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
         if ($user) {
             Database::execute(
-                'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+                'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                 [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
             );
             self::syncDistributorPassword($email, $newHash, $now);
@@ -542,7 +542,7 @@ class AuthController
             Response::json(['success' => true, 'portalUpdated' => true, 'googleUpdated' => false]);
         }
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
         if (!$user || !$user['passwordHash']) Response::error('User not found', 404);
 
         if (!password_verify($currentPassword, $user['passwordHash'])) {
@@ -556,7 +556,7 @@ class AuthController
             $now = date('Y-m-d H:i:s');
             $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
             Database::execute(
-                'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+                'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                 [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
             );
             self::syncDistributorPassword($user['email'], $newHash, $now);
@@ -565,7 +565,7 @@ class AuthController
 
         if ($target === 'google' || $target === 'both') {
             $ws = Database::queryOne(
-                'SELECT googleCustomerId, metadata FROM "Workspace"
+                'SELECT googleCustomerId, metadata FROM `Workspace`
                  WHERE userId = :uid AND status = \'ACTIVE\'
                  ORDER BY createdAt DESC LIMIT 1',
                 [':uid' => $user['id']]
@@ -597,12 +597,12 @@ class AuthController
             Response::error('Password must be at least 8 characters long.', 400);
         }
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
         if (!$user)
             Response::error('User not found', 404);
 
         $workspace = Database::queryOne(
-            'SELECT * FROM "Workspace" WHERE userId = :uid AND status = \'ACTIVE\' ORDER BY createdAt DESC LIMIT 1',
+            'SELECT * FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\' ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $user['id']]
         );
 
@@ -624,7 +624,7 @@ class AuthController
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
         );
         self::syncDistributorPassword($user['email'], $newHash, $now);
@@ -632,7 +632,7 @@ class AuthController
         // Clear temp password from metadata
         $updatedMeta = json_encode(array_merge($wsMeta, ['tempPassword' => null, 'passwordSet' => true]));
         Database::execute(
-            'UPDATE "Workspace" SET metadata = :meta, updatedAt = :now WHERE id = :id',
+            'UPDATE `Workspace` SET metadata = :meta, updatedAt = :now WHERE id = :id',
             [':meta' => $updatedMeta, ':now' => $now, ':id' => $workspace['id']]
         );
 
@@ -664,7 +664,7 @@ class AuthController
 
         // Find user by email (must exist - created during checkout)
         $user = Database::queryOne(
-            'SELECT * FROM "User" WHERE email = :e',
+            'SELECT * FROM `User` WHERE email = :e',
             [':e' => $email]
         );
 
@@ -682,7 +682,7 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         Database::execute(
-            'UPDATE "User" SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [
                 ':email' => $email,
                 ':hash' => $passwordHash,
@@ -727,20 +727,20 @@ class AuthController
 
         // Check availability
         $existing = Database::queryOne(
-            'SELECT id FROM "User" WHERE email = :e OR displayEmail = :e',
+            'SELECT id FROM `User` WHERE email = :e OR displayEmail = :e',
             [':e' => $email]
         );
         if ($existing) {
             Response::error('Username is already taken', 400);
         }
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
         if (!$user) {
             Response::error('User not found', 404);
         }
 
         $workspace = Database::queryOne(
-            'SELECT * FROM "Workspace" WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            'SELECT * FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $user['id']]
         );
 
@@ -755,7 +755,7 @@ class AuthController
         try {
             // Update User table
             Database::execute(
-                'UPDATE "User" SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
+                'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
                 [
                     ':email' => $email,
                     ':hash' => $passwordHash,
@@ -770,7 +770,7 @@ class AuthController
                 $meta['email'] = $email;
                 $metaJson = json_encode($meta);
                 Database::execute(
-                    'UPDATE "Workspace" SET googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
+                    'UPDATE `Workspace` SET googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
                     [
                         ':email' => $email,
                         ':meta' => $metaJson,
@@ -801,7 +801,7 @@ class AuthController
         $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@webmydrive.com';
 
         $user = Database::queryOne(
-            'SELECT * FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+            'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
             [':e1' => $email, ':e2' => $email]
         );
         if (!$user) Response::error('Account not found', 404);
@@ -860,7 +860,7 @@ class AuthController
         $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@webmydrive.com';
 
         $user = Database::queryOne(
-            'SELECT * FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+            'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
             [':e1' => $email, ':e2' => $email]
         );
         if (!$user) Response::error('Account not found', 404);
@@ -878,7 +878,7 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         Database::execute(
-            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
         );
         self::syncDistributorPassword($user['email'], $newHash, $now);
@@ -905,7 +905,7 @@ class AuthController
             [':h' => $newHash, ':now' => $now, ':e' => $email]
         );
         Database::execute(
-            'UPDATE "User" SET passwordHash = :h, updatedAt = :now WHERE email = :e',
+            'UPDATE `User` SET passwordHash = :h, updatedAt = :now WHERE email = :e',
             [':h' => $newHash, ':now' => $now, ':e' => $email]
         );
     }
@@ -987,7 +987,7 @@ class AuthController
 
         // 1. Look up user by email
         $user = Database::queryOne(
-            'SELECT * FROM "User" WHERE email = :email',
+            'SELECT * FROM `User` WHERE email = :email',
             [':email' => $email]
         );
 
@@ -1003,7 +1003,7 @@ class AuthController
             }
 
             // User should have been created by processPayment — re-check
-            $user = Database::queryOne('SELECT * FROM "User" WHERE email = :email', [':email' => $email]);
+            $user = Database::queryOne('SELECT * FROM `User` WHERE email = :email', [':email' => $email]);
             if (!$user) {
                 Response::error('Account setup incomplete. Please contact support@webmydrive.com.', 404);
             }
@@ -1011,7 +1011,7 @@ class AuthController
 
         // 3. Check they have an active subscription or completed order
         $hasOrder = Database::queryOne(
-            'SELECT id FROM "Order" WHERE userId = :uid AND status IN (\'COMPLETED\', \'PAID\') LIMIT 1',
+            'SELECT id FROM `Order` WHERE userId = :uid AND status IN (\'COMPLETED\', \'PAID\') LIMIT 1',
             [':uid' => $user['id']]
         );
         $hasSubscription = Database::queryOne(

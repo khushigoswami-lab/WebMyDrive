@@ -53,7 +53,7 @@ class DistributorController
             Response::error('Distributor not found', 404);
 
         $salesCount = Database::count('"DistributorSale"', 'distributorId = :id', [':id' => $distributorId]);
-        $custCount = Database::count('"User"', 'distributorId = :id', [':id' => $distributorId]);
+        $custCount = Database::count('`User`', 'distributorId = :id', [':id' => $distributorId]);
         $commission = (float) (Database::scalar(
             'SELECT COALESCE(SUM(commissionEarned), 0) FROM "DistributorSale" WHERE distributorId = :id',
             [':id' => $distributorId]
@@ -63,8 +63,8 @@ class DistributorController
         $config = ConfigService::getDistributorConfig();
 
         $promoRow = Database::queryOne(
-            'SELECT pc.code FROM "DistributorPromoCode" dpc
-             JOIN "PromoCode" pc ON pc.id = dpc.promoCodeId
+            'SELECT pc.code FROM `DistributorPromoCode` dpc
+             JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
              WHERE dpc.distributorId = :id AND dpc.isActive = 1 LIMIT 1',
             [':id' => $distributorId]
         );
@@ -111,8 +111,8 @@ class DistributorController
         $rows = Database::query(
             'SELECT dpc.id, dpc.isActive, dpc.isFestive, dpc.assignedAt, dpc.revokedAt, dpc.note,
                     pc.code, pc.name, pc.discountPercent, pc.status AS promoStatus, pc.expiresAt
-             FROM "DistributorPromoCode" dpc
-             JOIN "PromoCode" pc ON pc.id = dpc.promoCodeId
+             FROM `DistributorPromoCode` dpc
+             JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
              WHERE dpc.distributorId = :id
              ORDER BY dpc.assignedAt DESC',
             [':id' => $distributorId]
@@ -249,8 +249,8 @@ class DistributorController
         $distributorId = $this->requireDistributor($req);
         $customers = Database::query(
             'SELECT u.id, u.name, u.email, u.walletBalance, u.createdAt, w.status AS wsStatus, p.name AS planName
-             FROM "User" u
-             LEFT JOIN "Workspace" w ON w.id = (SELECT id FROM "Workspace" WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE u.distributorId = :id
              ORDER BY u.createdAt DESC',

@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: true,
     port: 6173,
+    watch: {
+      ignored: ['**/backend/**'],
+    },
     hmr: {
       overlay: false,
     },

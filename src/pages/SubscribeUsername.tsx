@@ -174,15 +174,20 @@ export default function SubscribeUsernamePage() {
       const existingScript = document.getElementById("zpay-sdk");
       const loadWidget = async () => {
         try {
+          const wsEmail = availability.status === "available" ? availability.email : "";
+          const ref = sessionData.referenceNumber;
+          const successUrl = `${import.meta.env.BASE_URL}payment/success?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(state?.email || "")}&name=${encodeURIComponent(state?.firstName || "")}&ws=${encodeURIComponent(wsEmail)}`;
+
+          if (sessionData.payments_session_id === "mock_session") {
+            window.location.href = successUrl;
+            return;
+          }
+
           const zpay = new (window as any).ZPayments({
             account_id: sessionData.account_id,
             domain: "IN",
             otherOptions: { api_key: sessionData.api_key },
           });
-
-          const wsEmail = availability.status === "available" ? availability.email : "";
-          const ref = sessionData.referenceNumber;
-          const successUrl = `${import.meta.env.BASE_URL}payment/success?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(state?.email || "")}&name=${encodeURIComponent(state?.firstName || "")}&ws=${encodeURIComponent(wsEmail)}`;
 
           // Poll backend every 2s while widget is open — redirect as soon as COMPLETED
           let pollStopped = false;

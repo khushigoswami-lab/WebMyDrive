@@ -20,7 +20,7 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         $workspace = Database::queryOne(
             'SELECT w.*, p.id AS planId, p.name AS planName, p.price AS planPrice
-             FROM "Workspace" w
+             FROM `Workspace` w
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE w.userId = :uid
              ORDER BY w.createdAt DESC
@@ -40,7 +40,7 @@ class UserController
         $base = strtolower(preg_replace('/[^a-z0-9._-]/', '', explode('@', $emailToSearch)[0]));
 
         $existing = Database::queryOne(
-            'SELECT id FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+            'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
             [':e1' => $emailToSearch, ':e2' => $emailToSearch]
         );
 
@@ -67,7 +67,7 @@ class UserController
                     break;
                 $candidateEmail = "$candidate@webmydrive.com";
                 $conflict = Database::queryOne(
-                    'SELECT id FROM "User" WHERE email = :e1 OR displayEmail = :e2',
+                    'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
                     [':e1' => $candidateEmail, ':e2' => $candidateEmail]
                 ) ?? Database::queryOne(
                     'SELECT id FROM "ExistingUser" WHERE username = :e',
@@ -89,7 +89,7 @@ class UserController
 
     public function getPlans(Request $req): void
     {
-        $plans = Database::query('SELECT * FROM "Plan" WHERE isActive = 1 ORDER BY sortOrder ASC, price ASC');
+        $plans = Database::query('SELECT * FROM "Plan" WHERE isActive = 1 ORDER BY price ASC');
         $globalConfig = ConfigService::getGlobalPlanConfig();
 
         $finalPlans = array_map(function (array $p) use ($globalConfig): array {
@@ -118,7 +118,7 @@ class UserController
 
         $now = date('Y-m-d H:i:s');
         $orderId = Database::insert(
-            'INSERT INTO "Order" (userId, planId, amount, currency, status, createdAt, updatedAt)
+            'INSERT INTO `Order` (userId, planId, amount, currency, status, createdAt, updatedAt)
              VALUES (:uid, :pid, :amt, \'INR\', \'PENDING\', :now1, :now2)',
             [':uid' => $userId, ':pid' => $planId, ':amt' => (float) $plan['price'], ':now1' => $now, ':now2' => $now]
         );
@@ -130,7 +130,7 @@ class UserController
             'orderId' => $orderId,
         ]);
 
-        $order = Database::queryOne('SELECT * FROM "Order" WHERE id = :id', [':id' => $orderId]);
+        $order = Database::queryOne('SELECT * FROM `Order` WHERE id = :id', [':id' => $orderId]);
         Response::json([
             'order' => $order,
             'message' => "Purchase request for \"{$plan['name']}\" created. Pending payment.",
@@ -141,7 +141,7 @@ class UserController
     {
         $userId = $req->user['userId'] ?? null;
         $orders = Database::query(
-            'SELECT o.*, p.name AS planName FROM "Order" o LEFT JOIN "Plan" p ON p.id = o.planId WHERE o.userId = :uid ORDER BY o.createdAt DESC LIMIT 20',
+            'SELECT o.*, p.name AS planName FROM `Order` o LEFT JOIN "Plan" p ON p.id = o.planId WHERE o.userId = :uid ORDER BY o.createdAt DESC LIMIT 20',
             [':uid' => $userId]
         );
         Response::json(['orders' => $orders]);
@@ -156,7 +156,7 @@ class UserController
     private static function getWorkspaceEmail(int $userId): ?string
     {
         $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM "Workspace"
+            'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
@@ -179,7 +179,7 @@ class UserController
         $fullName  = trim("$firstName $lastName");
 
         Database::execute(
-            'UPDATE "User" SET name = :name, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET name = :name, updatedAt = :now WHERE id = :id',
             [':name' => $fullName ?: null, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
 
@@ -200,7 +200,7 @@ class UserController
         $timezone = trim((string) ($req->body['timezone'] ?? '')) ?: null;
 
         Database::execute(
-            'UPDATE "User" SET phone = :phone, country = :country, timezone = :tz, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET phone = :phone, country = :country, timezone = :tz, updatedAt = :now WHERE id = :id',
             [':phone' => $phone, ':country' => $country, ':tz' => $timezone, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
 
@@ -226,7 +226,7 @@ class UserController
         }
 
         Database::execute(
-            'UPDATE "User" SET recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
             [':re' => $recoveryEmail, ':rp' => $recoveryPhone, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
 
@@ -244,7 +244,7 @@ class UserController
 
         // Try Google Drive API first
         $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM "Workspace"
+            'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
@@ -272,7 +272,7 @@ class UserController
 
         // Fallback: DB-stored values
         $user = Database::queryOne(
-            'SELECT storageUsed, storageLimit FROM "User" WHERE id = :id',
+            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
             [':id' => $userId]
         );
         Response::json([
@@ -289,7 +289,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $logs = Database::query(
-            'SELECT ip, details, createdAt FROM "AuditLog"
+            'SELECT ip, details, createdAt FROM `AuditLog`
              WHERE userId = :uid AND action = \'LOGIN\'
              ORDER BY createdAt DESC LIMIT 20',
             [':uid' => $userId]
@@ -352,7 +352,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM "Workspace"
+            'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
@@ -382,7 +382,7 @@ class UserController
 
         $limit = 3;
         $refreshCount = Database::count(
-            '"AuditLog"',
+            '`AuditLog`',
             "userId = :uid AND action = 'WORKSPACE_REFRESH' AND createdAt > DATE_SUB(NOW(), INTERVAL 24 HOUR)",
             [':uid' => $userId]
         );
@@ -398,7 +398,7 @@ class UserController
         }
 
         $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM "Workspace"
+            'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
@@ -430,7 +430,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM "Workspace"
+            'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
@@ -463,9 +463,9 @@ class UserController
     {
         $ws = Database::queryOne(
             'SELECT w.*, p.name AS planName, p.monthlyPrice, p.yearlyPrice,
-                    p.storageGB, p.features, p.googleOrgUnit, p.sortOrder,
-                    np.name AS nextPlanName, np.googleOrgUnit AS nextOrgUnit
-             FROM "Workspace" w
+                    p.storageGB, p.features,
+                    np.name AS nextPlanName
+             FROM `Workspace` w
              LEFT JOIN "Plan" p  ON p.id  = w.planId
              LEFT JOIN "Plan" np ON np.id = w.nextPlanId
              WHERE w.userId = :uid AND w.status = \'ACTIVE\'
@@ -492,7 +492,7 @@ class UserController
                     : (float)($nextPlan['yearlyPrice'] ?? 0) * 12;
 
                 Database::execute(
-                    'UPDATE "Workspace" SET planId = :pid, nextPlanId = NULL, renewalDate = :rd,
+                    'UPDATE `Workspace` SET planId = :pid, nextPlanId = NULL, renewalDate = :rd,
                      baseAmountPaid = :base, updatedAt = NOW() WHERE id = :id',
                     [':pid' => $ws['nextPlanId'], ':rd' => $newRenewal,
                      ':base' => round($newBase, 2), ':id' => $ws['id']]
@@ -516,7 +516,7 @@ class UserController
     {
         if (!$code) return 0.0;
         $row = Database::queryOne(
-            'SELECT discountPercent, applicablePlans FROM "PromoCode"
+            'SELECT discountPercent, applicablePlans FROM `PromoCode`
              WHERE code = :c AND status = \'ACTIVE\'
              AND (expiresAt IS NULL OR expiresAt > NOW())
              AND (usesLimit IS NULL OR usesCount < usesLimit)
@@ -710,7 +710,7 @@ class UserController
 
         // Load order
         $order = Database::queryOne(
-            'SELECT * FROM "Order" WHERE id = :id AND userId = :uid AND status = \'PENDING\' AND orderType = \'UPGRADE\'',
+            'SELECT * FROM `Order` WHERE id = :id AND userId = :uid AND status = \'PENDING\' AND orderType = \'UPGRADE\'',
             [':id' => $orderId, ':uid' => $userId]
         );
         if (!$order) Response::error('Order not found or already processed', 404);
@@ -731,14 +731,14 @@ class UserController
 
         // Mark order complete
         Database::execute(
-            'UPDATE "Order" SET status = \'COMPLETED\', paymentId = :pid, updatedAt = NOW() WHERE id = :id',
+            'UPDATE `Order` SET status = \'COMPLETED\', paymentId = :pid, updatedAt = NOW() WHERE id = :id',
             [':pid' => $paymentId, ':id' => $orderId]
         );
 
         // Increment promo code usage counter if one was used
         if (!empty($order['promoCode'])) {
             Database::execute(
-                'UPDATE "PromoCode" SET usesCount = usesCount + 1, updatedAt = NOW() WHERE code = :c',
+                'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = NOW() WHERE code = :c',
                 [':c' => $order['promoCode']]
             );
         }
@@ -809,7 +809,7 @@ class UserController
         }
 
         Database::execute(
-            'UPDATE "Workspace" SET nextPlanId = :nid, updatedAt = NOW() WHERE userId = :uid AND status = \'ACTIVE\'',
+            'UPDATE `Workspace` SET nextPlanId = :nid, updatedAt = NOW() WHERE userId = :uid AND status = \'ACTIVE\'',
             [':nid' => $targetPlanId, ':uid' => $userId]
         );
 
@@ -829,7 +829,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         Database::execute(
-            'UPDATE "Workspace" SET nextPlanId = NULL, updatedAt = NOW() WHERE userId = :uid AND status = \'ACTIVE\'',
+            'UPDATE `Workspace` SET nextPlanId = NULL, updatedAt = NOW() WHERE userId = :uid AND status = \'ACTIVE\'',
             [':uid' => $userId]
         );
 
@@ -845,7 +845,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $ws = Database::queryOne(
-            'SELECT autoRenew, mandateId FROM "Workspace" WHERE userId = :uid AND status = \'ACTIVE\'',
+            'SELECT autoRenew, mandateId FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\'',
             [':uid' => $userId]
         );
         if (!$ws) Response::error('No active workspace', 404);
@@ -874,7 +874,7 @@ class UserController
 
         $ws = Database::queryOne(
             'SELECT w.id, w.mandateId, p.price, p.monthlyPrice, w.billingPeriod
-               FROM "Workspace" w JOIN "Plan" p ON p.id = w.planId
+               FROM `Workspace` w JOIN "Plan" p ON p.id = w.planId
               WHERE w.userId = :uid AND w.status = \'ACTIVE\'',
             [':uid' => $userId]
         );
@@ -898,7 +898,7 @@ class UserController
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "Workspace" SET autoRenew=1, mandateId=:mid, updatedAt=:now WHERE id=:id',
+            'UPDATE `Workspace` SET autoRenew=1, mandateId=:mid, updatedAt=:now WHERE id=:id',
             [':mid' => 'SESSION:' . $sessionId, ':now' => $now, ':id' => (int)$ws['id']]
         );
 
@@ -921,7 +921,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $ws = Database::queryOne(
-            'SELECT id, mandateId FROM "Workspace" WHERE userId = :uid AND status = \'ACTIVE\'',
+            'SELECT id, mandateId FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\'',
             [':uid' => $userId]
         );
         if (!$ws) Response::error('No active workspace', 404);
@@ -942,7 +942,7 @@ class UserController
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "Workspace" SET mandateId=:mid, updatedAt=:now WHERE id=:id',
+            'UPDATE `Workspace` SET mandateId=:mid, updatedAt=:now WHERE id=:id',
             [':mid' => $mandateId, ':now' => $now, ':id' => (int)$ws['id']]
         );
 
@@ -958,7 +958,7 @@ class UserController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $ws = Database::queryOne(
-            'SELECT id, mandateId FROM "Workspace" WHERE userId = :uid AND status = \'ACTIVE\'',
+            'SELECT id, mandateId FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\'',
             [':uid' => $userId]
         );
         if (!$ws) Response::error('No active workspace', 404);
@@ -971,7 +971,7 @@ class UserController
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE "Workspace" SET autoRenew=0, mandateId=NULL, graceExpiry=NULL, updatedAt=:now WHERE id=:id',
+            'UPDATE `Workspace` SET autoRenew=0, mandateId=NULL, graceExpiry=NULL, updatedAt=:now WHERE id=:id',
             [':now' => $now, ':id' => (int)$ws['id']]
         );
 
@@ -1162,13 +1162,13 @@ class UserController
 
         // Check for conflict
         $conflict = Database::queryOne(
-            'SELECT id FROM "User" WHERE id != :uid AND (email = :e OR displayEmail = :e)',
+            'SELECT id FROM `User` WHERE id != :uid AND (email = :e OR displayEmail = :e)',
             [':uid' => $userId, ':e' => $webMyDriveId]
         );
         if ($conflict)
             Response::error('That ID is no longer available', 400);
 
-        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $userId]);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
         $now = date('Y-m-d H:i:s');
 
         $updateDisplay = null;
@@ -1191,10 +1191,212 @@ class UserController
             $params[':hash'] = password_hash($password, PASSWORD_BCRYPT);
         }
 
-        $sql = 'UPDATE "User" SET ' . implode(', ', $setClauses) . ' WHERE id = :id';
+        $sql = 'UPDATE `User` SET ' . implode(', ', $setClauses) . ' WHERE id = :id';
         Database::execute($sql, $params);
 
-        $updated = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $userId]);
+        $updated = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
         Response::json(['success' => true, 'user' => $updated]);
+    }
+
+    public function renameAccount(Request $req): void
+    {
+        $id = $req->user['userId'] ?? 0;
+        if (!$id) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+        if ($user['role'] === 'SUPERADMIN') Response::error('Cannot rename a SUPERADMIN account', 403);
+
+        $newEmail = strtolower(trim((string) ($req->body['newEmail'] ?? '')));
+        if (!$newEmail || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid new email address is required', 400);
+        }
+
+        $oldEmail = strtolower(trim($user['email']));
+        if ($newEmail === $oldEmail) {
+            Response::error('New email must be different from current email', 400);
+        }
+
+        // Check if email already in use
+        $conflict = Database::queryOne(
+            'SELECT id FROM `User` WHERE (email = :e1 OR displayEmail = :e2) AND id != :id',
+            [':e1' => $newEmail, ':e2' => $newEmail, ':id' => $id]
+        );
+        if ($conflict) {
+            Response::error('Another user already has this email address', 409);
+        }
+
+        $existingConflict = Database::queryOne(
+            'SELECT id FROM `ExistingUser` WHERE username = :e',
+            [':e' => $newEmail]
+        );
+        if ($existingConflict && (int)($existingConflict['linkedUserId'] ?? 0) !== $id) {
+            Response::error('An imported account with this username already exists', 409);
+        }
+
+        // Attempt Google Workspace rename if provisioned
+        $googleSyncResult = GoogleWorkspaceService::renameUser($oldEmail, $newEmail);
+
+        // Update database records
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE `User` SET email = :newEmail1, displayEmail = :newEmail2, updatedAt = :now WHERE id = :id',
+            [':newEmail1' => $newEmail, ':newEmail2' => $newEmail, ':now' => $now, ':id' => $id]
+        );
+
+        // Update ExistingUser if linked
+        Database::execute(
+            'UPDATE `ExistingUser` SET username = :newEmail, updatedAt = :now WHERE linkedUserId = :id OR username = :oldEmail',
+            [':newEmail' => $newEmail, ':oldEmail' => $oldEmail, ':now' => $now, ':id' => $id]
+        );
+
+        // Record old email as an alias in UserAlias if it was provisioned
+        try {
+            $aliasExists = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :a', [':a' => $oldEmail]);
+            if (!$aliasExists) {
+                Database::insert(
+                    'INSERT INTO `UserAlias` (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :a, :now1, :now2)',
+                    [':uid' => $id, ':a' => $oldEmail, ':now1' => $now, ':now2' => $now]
+                );
+            }
+        } catch (Throwable $ignore) {}
+
+        AuditService::log('USER_RENAMED_SELF', $id, $req->ip, [
+            'oldEmail'     => $oldEmail,
+            'newEmail'     => $newEmail,
+            'googleStatus' => $googleSyncResult,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'oldEmail'     => $oldEmail,
+            'newEmail'     => $newEmail,
+            'googleSynced' => (bool) ($googleSyncResult['success'] ?? false),
+            'googleNote'   => $googleSyncResult['error'] ?? null,
+            'message'      => "Account ID successfully renamed to $newEmail",
+        ]);
+    }
+
+    public function deleteAccount(Request $req): void
+    {
+        $id = $req->user['userId'] ?? 0;
+        if (!$id) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+        if ($user['role'] === 'SUPERADMIN') Response::error('Cannot delete a SUPERADMIN account', 403);
+        if (!empty($user['deletedAt'])) Response::error('User is already pending deletion', 409);
+
+        // Suspend Google Workspace account immediately (non-fatal)
+        GoogleWorkspaceService::suspendUser($user['email']);
+
+        // Soft-delete: disable portal account + schedule GWS hard-delete in 32 days
+        $schedDate = date('Y-m-d H:i:s', strtotime('+32 days'));
+        Database::execute(
+            'UPDATE `User` SET isDisabled = 1, deletedAt = NOW(), scheduledGwsDeleteAt = :sd WHERE id = :id',
+            [':sd' => $schedDate, ':id' => $id]
+        );
+        Database::execute(
+            "UPDATE `Workspace` SET status = 'SUSPENDED' WHERE userId = :id",
+            [':id' => $id]
+        );
+
+        AuditService::log('USER_DELETED_SELF', $id, $req->ip, [
+            'email'              => $user['email'],
+            'scheduledGwsDelete' => $schedDate,
+        ]);
+        Response::json(['success' => true, 'scheduledDeleteAt' => $schedDate]);
+    }
+
+    public function getAliases(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        try {
+            Database::execute(
+                'CREATE TABLE IF NOT EXISTS `UserAlias` (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    userId INT NOT NULL,
+                    aliasEmail VARCHAR(255) NOT NULL,
+                    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY unique_alias_email (aliasEmail),
+                    FOREIGN KEY (userId) REFERENCES `User`(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
+        } catch (Throwable $e) {
+            Logger::error("Failed to ensure UserAlias table: " . $e->getMessage());
+        }
+
+        $aliases = Database::query('SELECT * FROM `UserAlias` WHERE userId = :uid ORDER BY createdAt DESC', [':uid' => $userId]);
+        Response::json(['aliases' => $aliases]);
+    }
+
+    public function createAlias(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $aliasEmail = strtolower(trim((string)($req->body['aliasEmail'] ?? '')));
+        if (!$aliasEmail || !filter_var($aliasEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid alias email is required', 400);
+        }
+
+        $existing = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :e', [':e' => $aliasEmail]);
+        if ($existing) Response::error('This alias is already assigned', 409);
+
+        $existingInUsers = Database::queryOne('SELECT id FROM `User` WHERE email = :e OR displayEmail = :e', [':e' => $aliasEmail]);
+        if ($existingInUsers) Response::error('This email is already in use as a primary ID', 409);
+
+        $googleSyncResult = GoogleWorkspaceService::addAlias($user['email'], $aliasEmail);
+        
+        $aliasId = Database::insert(
+            'INSERT INTO `UserAlias` (userId, aliasEmail, createdAt, updatedAt) VALUES (:uid, :e, NOW(), NOW())',
+            [':uid' => $userId, ':e' => $aliasEmail]
+        );
+
+        AuditService::log('USER_ADDED_ALIAS', $userId, $req->ip, [
+            'aliasEmail' => $aliasEmail,
+            'googleStatus' => $googleSyncResult
+        ]);
+
+        Response::json([
+            'success' => true,
+            'alias' => [
+                'id' => $aliasId,
+                'userId' => $userId,
+                'aliasEmail' => $aliasEmail,
+                'googleSynced' => (bool)($googleSyncResult['success'] ?? false)
+            ]
+        ], 201);
+    }
+
+    public function deleteAlias(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        $aliasId = (int)($req->params['id'] ?? 0);
+        if (!$userId || !$aliasId) Response::error('Invalid request', 400);
+
+        $user = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $userId]);
+        $alias = Database::queryOne('SELECT * FROM `UserAlias` WHERE id = :aid AND userId = :uid', [
+            ':aid' => $aliasId,
+            ':uid' => $userId
+        ]);
+
+        if (!$alias) Response::error('Alias not found', 404);
+
+        $googleSyncResult = GoogleWorkspaceService::removeAlias($user['email'], $alias['aliasEmail']);
+        Database::execute('DELETE FROM `UserAlias` WHERE id = :id', [':id' => $aliasId]);
+
+        AuditService::log('USER_REMOVED_ALIAS', $userId, $req->ip, [
+            'aliasEmail' => $alias['aliasEmail'],
+            'googleStatus' => $googleSyncResult
+        ]);
+
+        Response::json(['success' => true]);
     }
 }

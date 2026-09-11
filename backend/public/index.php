@@ -228,6 +228,11 @@ $router->post('/api/user/disable-autorenewal',   [UserController::class, 'disabl
 $router->patch('/api/user/referral-code',        [UserController::class, 'updateReferralCode'],   $auth);
 $router->post('/api/user/redeem-voucher',        [UserController::class, 'redeemVoucher'],         $auth);
 $router->get('/api/user/wallet-transactions',    [UserController::class, 'getWalletTransactions'], $auth);
+$router->patch('/api/user/rename',               [UserController::class, 'renameAccount'],         $auth);
+$router->delete('/api/user/account',             [UserController::class, 'deleteAccount'],         $auth);
+$router->get('/api/user/aliases',                [UserController::class, 'getAliases'],            $auth);
+$router->post('/api/user/aliases',               [UserController::class, 'createAlias'],           $auth);
+$router->delete('/api/user/aliases/:id',         [UserController::class, 'deleteAlias'],           $auth);
 
 // ── Referral ──────────────────────────────────────────────────────────────────
 $router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);

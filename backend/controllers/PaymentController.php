@@ -186,11 +186,21 @@ class PaymentController
 
         // Create server-side Zoho payment session (required by widget)
         try {
-            $description = "WebMyDrive - {$planName} (" . ucfirst($billingPeriod) . ")"
-                . ($discountPercent > 0 ? ' [' . round($discountPercent * 100) . '% off]' : '');
-            $session     = ZohoPaymentService::createSession(max(1.0, $zohoChargeAmount), $referenceNumber, $description);
+            // BYPASS ZOHO FOR TESTING
+            $session = ['payments_session_id' => 'mock_session'];
+            
+            // Instantly succeed the payment
+            $this->handlePaymentSucceeded([
+                'event_object' => [
+                    'payment' => [
+                        'reference_number' => $referenceNumber,
+                        'payment_id'       => 'MOCK_PAY_ID',
+                        'amount'           => max(1.0, $zohoChargeAmount)
+                    ]
+                ]
+            ]);
         } catch (Throwable $e) {
-            Logger::error('[PaymentController] ZohoPaymentService::createSession failed: ' . $e->getMessage());
+            Logger::error('[PaymentController] Mock Payment failed: ' . $e->getMessage());
             Response::error('Payment gateway error: ' . $e->getMessage(), 502);
         }
 
@@ -204,10 +214,13 @@ class PaymentController
             );
         }
 
+        $description = "WebMyDrive - {$planName} (" . ucfirst($billingPeriod) . ")"
+            . ($discountPercent > 0 ? ' [' . round($discountPercent * 100) . '% off]' : '');
+
         Response::json([
             'success'             => true,
-            'account_id'          => ZOHO_PAYMENTS_ACCOUNT_ID,
-            'api_key'             => ZOHO_PAYMENTS_API_KEY,
+            'account_id'          => 'mock_account',
+            'api_key'             => 'mock_api_key',
             'payments_session_id' => $paymentsSessionId,
             'amount'              => $finalAmount,
             'zohoChargeAmount'    => $zohoChargeAmount,
