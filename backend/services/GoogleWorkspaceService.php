@@ -440,8 +440,13 @@ class GoogleWorkspaceService
                 $lastLogin = $u->getLastLoginTime();
                 $createdAt = $u->getCreationTime();
 
+                $username = strtolower($u->getPrimaryEmail());
+                if (!str_ends_with($username, '@' . APP_DOMAIN)) {
+                    continue; // Hide users from other domains (e.g. webmydrive.com) while testing
+                }
+
                 $users[] = [
-                    'username'        => strtolower($u->getPrimaryEmail()),
+                    'username'        => $username,
                     'firstName'       => $name ? $name->getGivenName() : null,
                     'lastName'        => $name ? $name->getFamilyName() : null,
                     'status'          => $u->getSuspended() ? 'SUSPENDED' : 'ACTIVE',
