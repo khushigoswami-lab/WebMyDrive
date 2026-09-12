@@ -298,17 +298,26 @@ class AdminController
         );
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+
+        // Dispatch welcome email with login credentials
+        EmailService::sendAccountCreatedEmail(
+            $email,
+            $name,
+            $plainPassword,
+            $user['recoveryEmail'] ?? null
+        );
+
         Response::json([
             'user' => $user,
             'plainPassword' => $plainPassword,
-            'message' => 'User created. Save this password — it will not be shown again.',
+            'message' => 'User created. Credentials saved and emailed to user.',
         ]);
     }
 
     public function resetUserPassword(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT id FROM `User` WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT id, email, name, recoveryEmail FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
 
@@ -323,9 +332,18 @@ class AdminController
         );
 
         $resetLink = SITE_URL . '/reset-password?token=' . $token;
+
+        // Dispatch reset link email
+        EmailService::sendPasswordResetLinkEmail(
+            $user['email'],
+            $user['name'] ?? '',
+            $resetLink,
+            $user['recoveryEmail'] ?? null
+        );
+
         Response::json([
             'plainPassword' => $resetLink,
-            'message' => 'Security link generated. It will expire in 24 hours.',
+            'message' => 'Security link generated and emailed to user. Valid for 24 hours.',
         ]);
     }
 
@@ -716,10 +734,18 @@ class AdminController
             'googleSynced' => $googleSynced,
         ]);
 
+        // Send email notification to user
+        EmailService::sendPasswordChangedEmail(
+            $user['email'],
+            $user['name'] ?? '',
+            $newPassword,
+            $user['recoveryEmail'] ?? null
+        );
+
         Response::json([
             'success'      => true,
             'googleSynced' => $googleSynced,
-            'message'      => 'Password updated successfully',
+            'message'      => 'Password updated successfully and notification sent to user',
         ]);
     }
 
@@ -1398,9 +1424,19 @@ class AdminController
         );
 
         $resetLink = SITE_URL . '/reset-password?token=' . $token;
+
+        $dist = Database::queryOne('SELECT id, email, name FROM "Distributor" WHERE id = :id', [':id' => $id]);
+        if ($dist) {
+            EmailService::sendPasswordResetLinkEmail(
+                $dist['email'],
+                $dist['name'] ?? '',
+                $resetLink
+            );
+        }
+
         Response::json([
             'plainPassword' => $resetLink,
-            'message' => 'Security link generated. It will expire in 24 hours.',
+            'message' => 'Security link generated and emailed to distributor. Valid for 24 hours.',
         ]);
     }
 

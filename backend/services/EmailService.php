@@ -1,0 +1,279 @@
+<?php
+/**
+ * EmailService — Centralized email dispatch for WebMyDrive.
+ * Handles account creation, credentials delivery, and password reset notifications.
+ */
+
+declare(strict_types=1);
+
+class EmailService
+{
+    private static function getFromEmail(): string
+    {
+        return 'noreply@' . APP_DOMAIN;
+    }
+
+    private static function getReplyToEmail(): string
+    {
+        return 'support@' . APP_DOMAIN;
+    }
+
+    private static function send(string $toEmail, string $subject, string $htmlContent, string $plainContent): bool
+    {
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        $from = self::getFromEmail();
+        $replyTo = self::getReplyToEmail();
+        $boundary = 'bnd_' . md5(uniqid((string) time(), true));
+
+        $headers  = "From: WebMyDrive <{$from}>\r\n";
+        $headers .= "Reply-To: {$replyTo}\r\n";
+        $headers .= "X-Mailer: WebMyDrive Portal\r\n";
+        $headers .= "MIME-Version: 1.0\r\n";
+        $headers .= "Content-Type: multipart/alternative; boundary=\"{$boundary}\"\r\n";
+
+        $body  = "--{$boundary}\r\n";
+        $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+        $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+        $body .= $plainContent . "\r\n\r\n";
+
+        $body .= "--{$boundary}\r\n";
+        $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+        $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+        $body .= $htmlContent . "\r\n\r\n";
+
+        $body .= "--{$boundary}--";
+
+        $result = @mail($toEmail, $subject, $body, $headers);
+        if ($result) {
+            Logger::info("[EmailService] Sent '{$subject}' to {$toEmail}");
+        } else {
+            Logger::error("[EmailService] Failed to send '{$subject}' to {$toEmail}");
+        }
+        return (bool) $result;
+    }
+
+    private static function wrapTemplate(string $title, string $contentHtml): string
+    {
+        $domain = htmlspecialchars(APP_DOMAIN);
+        $siteUrl = htmlspecialchars(SITE_URL);
+        $year = date('Y');
+
+        return <<<HTML
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{$title}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; color: #1e293b;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" style="max-width: 580px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;" cellpadding="0" cellspacing="0">
+          <!-- Header -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #2563eb, #1d4ed8); padding: 28px 32px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">WebMyDrive</h1>
+              <p style="margin: 4px 0 0; color: #bfdbfe; font-size: 13px;">Cloud Storage Portal &bull; @{$domain}</p>
+            </td>
+          </tr>
+          <!-- Body Content -->
+          <tr>
+            <td style="padding: 32px;">
+              {$contentHtml}
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 20px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
+              <p style="margin: 0; font-size: 12px; color: #64748b;">
+                This is an automated notification from <a href="{$siteUrl}" style="color: #2563eb; text-decoration: none; font-weight: 500;">{$domain}</a>.<br>
+                &copy; {$year} {$domain}. All rights reserved.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+HTML;
+    }
+
+    /**
+     * Send Account Created Email with Temporary Credentials
+     */
+    public static function sendAccountCreatedEmail(string $toEmail, string $name, string $tempPassword, ?string $recoveryEmail = null): void
+    {
+        $displayName = htmlspecialchars($name ?: explode('@', $toEmail)[0]);
+        $safeEmail = htmlspecialchars($toEmail);
+        $safePass = htmlspecialchars($tempPassword);
+        $loginUrl = SITE_URL . '/login';
+        $domain = htmlspecialchars(APP_DOMAIN);
+
+        $subject = "Your {$domain} Account Details & Login Credentials";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Welcome, {$displayName}!</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  An account has been created for you on <strong>{$domain}</strong>. You can now log in using the credentials below:
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="130" style="color: #64748b; font-weight: 500;">Login Email:</td>
+      <td style="font-weight: 600; color: #0f172a; font-family: monospace; font-size: 14px;">{$safeEmail}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Temporary Password:</td>
+      <td style="font-weight: 700; color: #2563eb; font-family: monospace; font-size: 16px; letter-spacing: 1px;">{$safePass}</td>
+    </tr>
+  </table>
+</div>
+
+<p style="margin: 0 0 24px; font-size: 13px; color: #64748b; line-height: 1.5;">
+  &bull; For your security, please log in and update your password upon your first sign in.<br>
+  &bull; Your storage and workspace features are ready to use.
+</p>
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$loginUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05);">
+    Log in to Your Account &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "Hello {$displayName},\n\n"
+            . "An account has been created for you on " . APP_DOMAIN . ".\n\n"
+            . "YOUR LOGIN DETAILS:\n"
+            . "Login Email:        {$toEmail}\n"
+            . "Temporary Password: {$tempPassword}\n"
+            . "Login URL:          {$loginUrl}\n\n"
+            . "Please sign in and update your password.\n\n"
+            . "Team " . APP_DOMAIN;
+
+        $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
+
+        // Send to primary email
+        self::send($toEmail, $subject, $wrappedHtml, $plainContent);
+
+        // Also send copy to recovery email if provided
+        if ($recoveryEmail && filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL) && strtolower($recoveryEmail) !== strtolower($toEmail)) {
+            self::send($recoveryEmail, $subject, $wrappedHtml, $plainContent);
+        }
+    }
+
+    /**
+     * Send Password Reset Link Email
+     */
+    public static function sendPasswordResetLinkEmail(string $toEmail, string $name, string $resetLink, ?string $recoveryEmail = null): void
+    {
+        $displayName = htmlspecialchars($name ?: explode('@', $toEmail)[0]);
+        $safeEmail = htmlspecialchars($toEmail);
+        $safeLink = htmlspecialchars($resetLink);
+        $domain = htmlspecialchars(APP_DOMAIN);
+
+        $subject = "Password Reset Link for your {$domain} Account";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Password Reset Request</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  A password reset request has been initiated for <strong>{$safeEmail}</strong>. Click the button below to choose a new password:
+</p>
+
+<div style="text-align: center; margin: 28px 0;">
+  <a href="{$safeLink}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 32px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05);">
+    Reset Your Password &rarr;
+  </a>
+</div>
+
+<p style="margin: 0 0 16px; font-size: 12px; color: #64748b; line-height: 1.5;">
+  This link is valid for <strong>24 hours</strong> and can only be used once.<br>
+  If the button does not work, copy and paste the following URL into your browser:
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 11px; word-break: break-all; color: #334155; margin-bottom: 20px;">
+  {$safeLink}
+</div>
+
+<p style="margin: 0; font-size: 12px; color: #94a3b8;">
+  If you did not request this password reset, you can safely ignore this email.
+</p>
+HTML;
+
+        $plainContent = "Hello {$displayName},\n\n"
+            . "A password reset request has been initiated for {$toEmail}.\n\n"
+            . "To reset your password, visit the following link (valid for 24 hours):\n"
+            . "{$resetLink}\n\n"
+            . "If you did not request this, you can safely ignore this email.\n\n"
+            . "Team " . APP_DOMAIN;
+
+        $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
+
+        // Send to primary email
+        self::send($toEmail, $subject, $wrappedHtml, $plainContent);
+
+        // Also send copy to recovery email if provided
+        if ($recoveryEmail && filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL) && strtolower($recoveryEmail) !== strtolower($toEmail)) {
+            self::send($recoveryEmail, $subject, $wrappedHtml, $plainContent);
+        }
+    }
+
+    /**
+     * Send Password Changed Notification
+     */
+    public static function sendPasswordChangedEmail(string $toEmail, string $name, string $newPassword, ?string $recoveryEmail = null): void
+    {
+        $displayName = htmlspecialchars($name ?: explode('@', $toEmail)[0]);
+        $safeEmail = htmlspecialchars($toEmail);
+        $safePass = htmlspecialchars($newPassword);
+        $loginUrl = SITE_URL . '/login';
+        $domain = htmlspecialchars(APP_DOMAIN);
+
+        $subject = "Your {$domain} Password Has Been Updated";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Password Updated</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  The password for your account <strong>{$safeEmail}</strong> has been updated by an administrator.
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="130" style="color: #64748b; font-weight: 500;">Account:</td>
+      <td style="font-weight: 600; color: #0f172a; font-family: monospace; font-size: 14px;">{$safeEmail}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">New Password:</td>
+      <td style="font-weight: 700; color: #2563eb; font-family: monospace; font-size: 16px; letter-spacing: 1px;">{$safePass}</td>
+    </tr>
+  </table>
+</div>
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$loginUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05);">
+    Log in Now &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "Hello {$displayName},\n\n"
+            . "The password for your account {$toEmail} has been updated by an administrator.\n\n"
+            . "NEW PASSWORD: {$newPassword}\n"
+            . "LOGIN URL:    {$loginUrl}\n\n"
+            . "Team " . APP_DOMAIN;
+
+        $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
+
+        self::send($toEmail, $subject, $wrappedHtml, $plainContent);
+        if ($recoveryEmail && filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL) && strtolower($recoveryEmail) !== strtolower($toEmail)) {
+            self::send($recoveryEmail, $subject, $wrappedHtml, $plainContent);
+        }
+    }
+}

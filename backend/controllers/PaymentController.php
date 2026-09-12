@@ -688,13 +688,16 @@ class PaymentController
         $firstName    = explode(' ', trim($toName))[0] ?: 'there';
         $renewalLabel = $billingPeriod === 'MONTHLY' ? 'Monthly' : 'Annual';
         $renewalShow  = date('d M Y', strtotime($renewalDate . ' -1 day'));
-        $subject      = "Your WebMyDrive account is ready - Login Details Inside";
-        $messageId    = '<wmd-' . time() . '-' . bin2hex(random_bytes(4)) . '@webmydrive.com>';
+        $domain       = APP_DOMAIN;
+        $siteUrl      = SITE_URL;
+        $dashUrl      = SITE_URL . '/user/dashboard';
+        $subject      = "Your {$domain} account is ready - Login Details Inside";
+        $messageId    = '<wmd-' . time() . '-' . bin2hex(random_bytes(4)) . '@' . $domain . '>';
 
         $htmlBody = "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333;'>
 <div style='background:#4a90e2;padding:24px 32px;border-radius:8px 8px 0 0;'>
   <h1 style='color:#fff;margin:0;font-size:22px;'>Congratulations, {$firstName}!</h1>
-  <p style='color:#dbeafe;margin:6px 0 0;font-size:14px;'>Your WebMyDrive account is now active.</p>
+  <p style='color:#dbeafe;margin:6px 0 0;font-size:14px;'>Your {$domain} account is now active.</p>
 </div>
 <div style='background:#fff;border:1px solid #e2e8f0;border-top:none;padding:32px;border-radius:0 0 8px 8px;'>
 
@@ -710,7 +713,7 @@ class PaymentController
     <tr><td><a href='https://mail.google.com' style='display:block;padding:12px 16px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;text-decoration:none;color:#dc2626;font-size:13px;font-weight:600;'>Gmail &rarr;</a></td></tr>
     <tr><td><a href='https://drive.google.com' style='display:block;padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;text-decoration:none;color:#2563eb;font-size:13px;font-weight:600;'>Google Drive &rarr;</a></td></tr>
     <tr><td><a href='https://photos.google.com' style='display:block;padding:12px 16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;text-decoration:none;color:#16a34a;font-size:13px;font-weight:600;'>Google Photos &rarr;</a></td></tr>
-    <tr><td><a href='https://webmydrive.com/user/dashboard' style='display:block;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;text-decoration:none;color:#475569;font-size:13px;font-weight:600;'>WebMyDrive Portal &rarr;</a></td></tr>
+    <tr><td><a href='{$dashUrl}' style='display:block;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;text-decoration:none;color:#475569;font-size:13px;font-weight:600;'>Portal Dashboard &rarr;</a></td></tr>
   </table>
 
   <h2 style='font-size:15px;color:#1e293b;margin:0 0 12px;'>Subscription Details</h2>
@@ -720,12 +723,12 @@ class PaymentController
     <tr><td style='padding:6px 12px;color:#64748b;font-size:13px;'>Next Renewal</td><td style='padding:6px 12px;font-size:13px;color:#0f172a;'>{$renewalShow}</td></tr>
   </table>
 
-  <p style='font-size:12px;color:#94a3b8;text-align:center;margin:0;'>Need help? Reply to this email or visit <a href='https://webmydrive.com' style='color:#4a90e2;'>webmydrive.com</a><br>Team WebMyDrive</p>
+  <p style='font-size:12px;color:#94a3b8;text-align:center;margin:0;'>Need help? Reply to this email or visit <a href='{$siteUrl}' style='color:#4a90e2;'>{$domain}</a><br>Team {$domain}</p>
 </div>
 </body></html>";
 
         $boundary = md5(uniqid());
-        $plainBody = "Hi {$firstName},\n\nCongratulations! Your WebMyDrive account is now active.\n\n"
+        $plainBody = "Hi {$firstName},\n\nCongratulations! Your {$domain} account is now active.\n\n"
             . "LOGIN EMAIL:        {$wsEmail}\n"
             . "TEMP PASSWORD:      {$tempPassword}\n\n"
             . "You will be asked to set a new password on your first login.\n\n"
@@ -733,12 +736,12 @@ class PaymentController
             . "  Gmail:         https://mail.google.com\n"
             . "  Google Drive:  https://drive.google.com\n"
             . "  Google Photos: https://photos.google.com\n"
-            . "  Portal:        https://webmydrive.com/user/dashboard\n\n"
+            . "  Portal:        {$dashUrl}\n\n"
             . "PLAN: {$planName} | {$renewalLabel} | Renewal: {$renewalShow}\n\n"
-            . "Team WebMyDrive | support@webmydrive.com";
+            . "Team {$domain} | support@{$domain}";
 
-        $headers  = "From: WebMyDrive <support@webmydrive.com>\r\n";
-        $headers .= "Reply-To: support@webmydrive.com\r\n";
+        $headers  = "From: WebMyDrive <support@{$domain}>\r\n";
+        $headers .= "Reply-To: support@{$domain}\r\n";
         $headers .= "Message-ID: {$messageId}\r\n";
         $headers .= "MIME-Version: 1.0\r\n";
         $headers .= "Content-Type: multipart/alternative; boundary=\"{$boundary}\"\r\n";

@@ -56,6 +56,7 @@ require BASE_PATH . '/services/ZohoBooksService.php';
 require BASE_PATH . '/services/ZohoMandateService.php';
 require BASE_PATH . '/services/SubscriptionService.php';
 require BASE_PATH . '/services/GoogleWorkspaceService.php';
+require BASE_PATH . '/services/EmailService.php';
 
 // Middleware
 require BASE_PATH . '/middleware/AuthMiddleware.php';
