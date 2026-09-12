@@ -14,6 +14,8 @@ import {
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 interface PortalUser {
   id: number;
@@ -36,7 +38,7 @@ function AddAdminModal({ open, onClose, onCreated }: {
 
   if (!open) return null;
 
-  const email = username.trim().toLowerCase() + "@webmydrive.com";
+  const email = username.trim().toLowerCase() + "@" + APP_DOMAIN;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,7 +91,7 @@ function AddAdminModal({ open, onClose, onCreated }: {
                 required
               />
               <span className="flex items-center px-3 bg-muted border border-l-0 border-input rounded-r-md text-sm text-muted-foreground select-none">
-                @webmydrive.com
+                @{APP_DOMAIN}
               </span>
             </div>
           </div>

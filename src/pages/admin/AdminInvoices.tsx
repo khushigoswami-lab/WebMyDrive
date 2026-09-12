@@ -12,6 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, getApiUrl } from "@/lib/api";
 import { format } from "date-fns";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 interface Invoice {
     id: number;
@@ -77,8 +79,8 @@ export default function AdminInvoices() {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const searchUser = async () => {
-        const q = (searchUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") + "@webmydrive.com");
-        if (q === "@webmydrive.com") return;
+        const q = (searchUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") + "@" + APP_DOMAIN);
+        if (q === "@" + APP_DOMAIN) return;
         setSearching(true);
         try {
             const data = await api.get("/admin/users", { search: q, limit: 5 });
@@ -259,7 +261,7 @@ export default function AdminInvoices() {
                                     className="rounded-r-none"
                                 />
                                 <div className="h-10 flex items-center px-3 rounded-r border border-l-0 border-input bg-muted text-muted-foreground text-sm shrink-0">
-                                    @webmydrive.com
+                                    @{APP_DOMAIN}
                                 </div>
                             </div>
                             <Button onClick={searchUser} disabled={searching} className="shrink-0">

@@ -17,6 +17,8 @@ import { api } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem,
     DropdownMenuSeparator, DropdownMenuTrigger,
@@ -83,7 +85,7 @@ type PwTarget = "portal" | "google" | "both";
 function TargetPicker({ value, onChange }: { value: PwTarget; onChange: (v: PwTarget) => void }) {
     const opts: { v: PwTarget; label: string; desc: string }[] = [
         { v: "portal", label: "Portal only",    desc: "WebMyDrive login password" },
-        { v: "google", label: "Google only",    desc: "@webmydrive.com account" },
+        { v: "google", label: "Google only",    desc: "@{APP_DOMAIN} account" },
         { v: "both",   label: "Both (keep same)", desc: "Sync both to same password" },
     ];
     return (
@@ -223,7 +225,7 @@ function UserAccountActionsMenu() {
                             </div>
                             <div>
                                 <Label>New ID</Label>
-                                <Input value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="new-id@webmydrive.com" className="mt-1" required />
+                                <Input value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder={`new-id@${APP_DOMAIN}`} className="mt-1" required />
                             </div>
                             <div className="bg-amber-50 dark:bg-amber-900/20 p-3 rounded text-sm text-amber-800 dark:text-amber-300">
                                 <AlertCircle className="w-4 h-4 inline mr-1 mb-0.5" />
@@ -254,7 +256,7 @@ function UserAccountActionsMenu() {
                             <p className="text-sm text-muted-foreground">Alternative email addresses that deliver to your inbox.</p>
                             <form onSubmit={addAlias} className="flex gap-2">
                                 <Input 
-                                    placeholder="new-alias@webmydrive.com" 
+                                    placeholder={`new-alias@${APP_DOMAIN}`} 
                                     value={newAlias} 
                                     onChange={(e) => setNewAlias(e.target.value)} 
                                     disabled={addingAlias}
@@ -965,7 +967,7 @@ export default function UserSettings() {
                                     <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
                                         <div className="w-12 h-12 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-xl">🔗</div>
                                         <p className="text-sm font-medium text-foreground">Workspace not provisioned</p>
-                                        <p className="text-xs text-muted-foreground max-w-xs">Your @webmydrive.com Google account needs to be active to view shared drives.</p>
+                                        <p className="text-xs text-muted-foreground max-w-xs">Your @{APP_DOMAIN} Google account needs to be active to view shared drives.</p>
                                     </div>
                                 ) : sharedDrives.length === 0 ? (
                                     <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">

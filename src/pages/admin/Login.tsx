@@ -9,6 +9,8 @@ import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { api } from "@/lib/api";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 export default function AdminLogin() {
   const navigate = useNavigate();
@@ -136,7 +138,7 @@ export default function AdminLogin() {
                 <Input
                   id="admin-email"
                   type="email"
-                  placeholder="admin@webmydrive.com"
+                  placeholder={`admin@${APP_DOMAIN}`}
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   autoComplete="username"

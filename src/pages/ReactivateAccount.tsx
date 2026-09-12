@@ -3,6 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 
@@ -185,7 +187,7 @@ export default function ReactivateAccount() {
 
         <p className="text-center text-xs text-slate-400 mt-6">
           Need help? Contact{" "}
-          <a href="mailto:support@webmydrive.com" className="underline hover:text-slate-600">support@webmydrive.com</a>
+          <a href="mailto:support@{APP_DOMAIN}" className="underline hover:text-slate-600">support@{APP_DOMAIN}</a>
         </p>
       </div>
     </div>

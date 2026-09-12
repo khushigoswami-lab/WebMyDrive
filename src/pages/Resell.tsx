@@ -8,6 +8,8 @@ import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { cn } from "@/lib/utils";
 import { getApiUrl } from "@/lib/api";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 type Eligibility =
   | { status: "idle" }
@@ -136,7 +138,7 @@ export default function ResellPage() {
           <Card title="1. Your WebMyDrive account">
             <div className="flex gap-2">
               <Input
-                type="email" placeholder="you@webmydrive.com"
+                type="email" placeholder={`you@${APP_DOMAIN}`}
                 value={accountEmail}
                 onChange={(e) => { setAccountEmail(e.target.value); setElig({ status: "idle" }); }}
                 onBlur={checkEligibility}

@@ -11,6 +11,8 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 export default function Login() {
     const navigate = useNavigate();
@@ -19,7 +21,7 @@ export default function Login() {
     const { isDark, toggleTheme } = useTheme();
 
     // ── Login state ────────────────────────────────────────────────────────────
-    const [username, setUsername] = useState(""); // local part only, @webmydrive.com appended on submit
+    const [username, setUsername] = useState(""); // local part only, @{APP_DOMAIN} appended on submit
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -61,7 +63,7 @@ export default function Login() {
 
     const getLoginEmail = () => {
         const u = username.trim().toLowerCase();
-        return u.includes("@") ? u : u + "@webmydrive.com";
+        return u.includes("@") ? u : u + "@" + APP_DOMAIN;
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
@@ -279,7 +281,7 @@ export default function Login() {
                             {mode === "login"
                                 ? "Sign in to portal to manage your account"
                                 : mode === "force_change"
-                                    ? (isFirstLogin ? "Set a secure password for your new @webmydrive.com account." : "Please set a new secure password to continue.")
+                                    ? (isFirstLogin ? "Set a secure password for your new @{APP_DOMAIN} account." : "Please set a new secure password to continue.")
                                     : forgotStep === 1
                                         ? "We'll send a one-time code to your recovery email."
                                         : `Enter the OTP sent to ${forgotMaskedEmail}`}
@@ -307,7 +309,7 @@ export default function Login() {
                                 <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Secure Access</span>
                             </div>
 
-                            {/* Username + @webmydrive.com suffix */}
+                            {/* Username + @{APP_DOMAIN} suffix */}
                             <div className="space-y-1.5">
                                 <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">User ID</Label>
                                 <div className="flex rounded-lg border border-border bg-card overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all h-11">
@@ -322,7 +324,7 @@ export default function Login() {
                                         style={{ fontFamily: "monospace" }}
                                     />
                                     <span className="px-3 flex items-center text-sm text-muted-foreground bg-muted border-l border-border whitespace-nowrap select-none shrink-0">
-                                        @webmydrive.com
+                                        @{APP_DOMAIN}
                                     </span>
                                 </div>
                             </div>
@@ -373,7 +375,7 @@ export default function Login() {
                                         style={{ fontFamily: "monospace" }}
                                     />
                                     <span className="px-3 flex items-center text-sm text-muted-foreground bg-muted border-l border-border whitespace-nowrap select-none shrink-0">
-                                        @webmydrive.com
+                                        @{APP_DOMAIN}
                                     </span>
                                 </div>
                             </div>

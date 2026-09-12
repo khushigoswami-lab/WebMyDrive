@@ -9,8 +9,10 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { APP_DOMAIN } from "@/lib/api-config";
 
-const DOMAIN = "@webmydrive.com";
+
+const DOMAIN = "@" + APP_DOMAIN;
 
 type CheckoutState = {
   planId: number | string;

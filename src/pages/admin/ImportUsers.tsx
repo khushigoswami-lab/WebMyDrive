@@ -14,6 +14,8 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -318,7 +320,7 @@ export default function ImportUsersPage() {
 
   const handleSync = async () => {
     if (!window.confirm(
-      "Sync will fetch all webmydrive.com accounts from Google Admin and update this list.\n\nExisting billing/plan data will NOT be overwritten.\n\nProceed?"
+      "Sync will fetch all {APP_DOMAIN} accounts from Google Admin and update this list.\n\nExisting billing/plan data will NOT be overwritten.\n\nProceed?"
     )) return;
     setSyncing(true);
     setSyncResult(null);

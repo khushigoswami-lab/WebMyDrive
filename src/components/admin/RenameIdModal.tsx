@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 interface RenameIdModalProps {
   open: boolean;
@@ -28,7 +30,7 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
     if (user) {
       const parts = user.email.split("@");
       setUsernamePart(parts[0] || "");
-      setDomainPart(parts[1] || "webmydrive.com");
+      setDomainPart(parts[1] || APP_DOMAIN);
       setConfirmUnderstood(false);
     }
   }, [user]);

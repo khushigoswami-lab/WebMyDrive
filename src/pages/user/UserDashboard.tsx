@@ -40,6 +40,8 @@ import UserLayout from "@/components/user/UserLayout";
 import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -91,7 +93,7 @@ export default function UserDashboard() {
     const [submittingId, setSubmittingId] = useState(false);
     const idCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const needsWmdId = user.workspace?.status === "ACTIVE" && user.email && !user.email.endsWith("@webmydrive.com");
+    const needsWmdId = user.workspace?.status === "ACTIVE" && user.email && !user.email.endsWith("@" + APP_DOMAIN);
 
     const normalizeIdInput = (raw: string) =>
         raw.includes("@") ? raw.split("@")[0].toLowerCase().trim() : raw.toLowerCase().trim();
@@ -520,13 +522,13 @@ export default function UserDashboard() {
                                 <AtSign className="w-6 h-6 text-white" />
                             </div>
                             <DialogTitle className="text-center text-xl text-gray-900">
-                                Choose your @webmydrive.com ID
+                                Choose your @{APP_DOMAIN} ID
                             </DialogTitle>
                             <DialogDescription className="text-center text-gray-500">
                                 Pick your unique WebMyDrive account ID.
                                 <br />
                                 <span className="text-xs mt-2 block text-gray-400">
-                                    This will be your <code className="text-[#1fb6ff]">username@webmydrive.com</code> address.
+                                    This will be your <code className="text-[#1fb6ff]">username@{APP_DOMAIN}</code> address.
                                 </span>
                             </DialogDescription>
                         </DialogHeader>
@@ -541,7 +543,7 @@ export default function UserDashboard() {
                                     className="flex-1 min-w-0 h-11 px-3 py-2 outline-none text-gray-900 placeholder:text-gray-400 border-none bg-transparent"
                                 />
                                 <div className="flex items-center px-3 bg-gray-50 text-gray-500 text-sm border-l border-gray-200">
-                                    @webmydrive.com
+                                    @{APP_DOMAIN}
                                 </div>
                                 <div className="flex items-center pr-3 bg-gray-50">
                                     {idCheckStatus === "checking"  && <Loader2      className="w-4 h-4 animate-spin text-gray-400" />}
@@ -560,7 +562,7 @@ export default function UserDashboard() {
                                 <div className="space-y-2">
                                     <p className="text-red-500 text-xs flex items-center gap-1">
                                         <XCircle className="w-3.5 h-3.5" />
-                                        <strong className="font-semibold">{wmdIdInput}@webmydrive.com</strong> is taken.
+                                        <strong className="font-semibold">{wmdIdInput}@{APP_DOMAIN}</strong> is taken.
                                     </p>
                                     {idSuggestions.length > 0 && (
                                         <div className="flex flex-wrap gap-1.5">

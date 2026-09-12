@@ -1,6 +1,8 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 export interface UserFile {
     id: number;
@@ -105,7 +107,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             .then(applyMeResponse)
             .catch(() => {
                 if (token.startsWith("DEMO_")) {
-                    const demoEmail = localStorage.getItem("wmd_demo_email") || sessionStorage.getItem("wmd_demo_email") || "demo@webmydrive.com";
+                    const demoEmail = localStorage.getItem("wmd_demo_email") || sessionStorage.getItem("wmd_demo_email") || `demo@${APP_DOMAIN}`;
                     applyMeResponse({
                         user: { id: 999999, email: demoEmail, name: demoEmail.split("@")[0], role: "USER", walletBalance: 0, referralCode: "DEMO123", workspace: { status: "ACTIVE", plan: { name: "Pro" } } }
                     });

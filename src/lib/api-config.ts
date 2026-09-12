@@ -3,6 +3,8 @@
  * Adjust these URLs based on your deployment environment
  */
 
+export const APP_DOMAIN = import.meta.env.VITE_APP_DOMAIN || "webmydrive.com";
+
 export const API_CONFIG = {
   // Admin Console Backend
   ADMIN_API_URL: (() => {

@@ -109,6 +109,57 @@ class AuthController
         ], 201);
     }
 
+    public function registerAdmin(Request $req): void
+    {
+        $firstName = trim((string) ($req->body['firstName'] ?? ''));
+        $lastName  = trim((string) ($req->body['lastName'] ?? ''));
+        $username  = trim((string) ($req->body['username'] ?? ''));
+        $password  = (string) ($req->body['password'] ?? '');
+
+        if (!$firstName || !$lastName || !$username || !$password) {
+            Response::error('First name, last name, username, and password are required', 400);
+        }
+
+        $email = strtolower($username . '@' . APP_DOMAIN);
+
+        $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
+        if ($existing)
+            Response::error('Email already registered', 400);
+
+        $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]);
+        $displayName = $firstName . ' ' . $lastName;
+        $referralCode = self::uniqueReferralCode($displayName, $email);
+        $now = date('Y-m-d H:i:s');
+
+        $id = Database::insert(
+            'INSERT INTO `User`
+             (name, email, passwordHash, role, referralCode, walletBalance,
+              passwordResetRequired, first_login, createdAt, updatedAt)
+             VALUES (:name, :email, :hash, \'ADMIN\', :code, 0, 0, 0, :now1, :now2)',
+            [
+                ':name' => $displayName,
+                ':email' => $email,
+                ':hash' => $passwordHash,
+                ':code' => $referralCode,
+                ':now1' => $now, ':now2' => $now,
+            ]
+        );
+
+        AuditService::log('REGISTER_ADMIN', $id, $req->ip, ['email' => $email]);
+
+        $token = JwtHelper::generateToken($id, 'ADMIN');
+        Response::json([
+            'token' => $token,
+            'user' => [
+                'id' => $id,
+                'name' => $displayName,
+                'email' => $email,
+                'role' => 'ADMIN',
+                'referralCode' => $referralCode,
+            ],
+        ], 201);
+    }
+
     public function login(Request $req): void
     {
         $email = strtolower(trim((string) ($req->body['email'] ?? '')));
@@ -614,7 +665,7 @@ class AuthController
         $workspaceEmail = $wsMeta['email'] ?? $workspace['googleCustomerId'] ?? null;
 
         if (!$workspaceEmail || $workspaceEmail === 'PENDING' || !str_contains($workspaceEmail, '@')) {
-            if ($workspaceEmail === 'demo@webmydrive.com' || !$workspaceEmail) {
+            if ($workspaceEmail === 'demo@' . APP_DOMAIN || !$workspaceEmail) {
                 Response::json(['success' => true, 'message' => 'Demo Workspace password successfully configured.']);
             }
             Response::error('Could not find a valid Workspace email to update.', 400);
@@ -723,7 +774,7 @@ class AuthController
             Response::error('Username is required', 400);
         }
 
-        $email = strtolower($username . '@webmydrive.com');
+        $email = strtolower($username . '@' . APP_DOMAIN);
 
         // Check availability
         $existing = Database::queryOne(
@@ -798,7 +849,7 @@ class AuthController
         $wmdId = strtolower(trim((string)($req->body['wmdId'] ?? '')));
         if (!$wmdId) Response::error('WebMyDrive ID required', 400);
 
-        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@webmydrive.com';
+        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@' . APP_DOMAIN;
 
         $user = Database::queryOne(
             'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
@@ -837,8 +888,8 @@ class AuthController
         $body .= "If you did not request this, please ignore this email.\r\n\r\n";
         $body .= "— WebMyDrive Team";
         $headers = implode("\r\n", [
-            'From: WebMyDrive <noreply@webmydrive.com>',
-            'Reply-To: support@webmydrive.com',
+            'From: WebMyDrive <noreply@' . APP_DOMAIN . '>',
+            'Reply-To: support@' . APP_DOMAIN,
             'X-Mailer: PHP/' . phpversion(),
             'Content-Type: text/plain; charset=UTF-8',
         ]);
@@ -857,7 +908,7 @@ class AuthController
         if (!$wmdId || !$otp || !$newPassword) Response::error('All fields are required', 400);
         if (strlen($newPassword) < 8) Response::error('Password must be at least 8 characters', 400);
 
-        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@webmydrive.com';
+        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@' . APP_DOMAIN;
 
         $user = Database::queryOne(
             'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
@@ -1005,7 +1056,7 @@ class AuthController
             // User should have been created by processPayment — re-check
             $user = Database::queryOne('SELECT * FROM `User` WHERE email = :email', [':email' => $email]);
             if (!$user) {
-                Response::error('Account setup incomplete. Please contact support@webmydrive.com.', 404);
+                Response::error('Account setup incomplete. Please contact support@' . APP_DOMAIN . '.', 404);
             }
         }
 

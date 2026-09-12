@@ -6,6 +6,8 @@ import {
   CreditCard, Award, ExternalLink, ChevronRight, CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 interface ProductPresentationModalProps {
   open: boolean;
@@ -202,7 +204,7 @@ export default function ProductPresentationModal({ open, onClose }: ProductPrese
                   {
                     step: "1",
                     title: "Plan Selection & ID Choice",
-                    desc: "Customer selects storage tier (e.g. 500GB Basic, 2TB Pro, 5TB Enterprise) and inputs desired @webmydrive.com or custom domain username.",
+                    desc: "Customer selects storage tier (e.g. 500GB Basic, 2TB Pro, 5TB Enterprise) and inputs desired @{APP_DOMAIN} or custom domain username.",
                   },
                   {
                     step: "2",

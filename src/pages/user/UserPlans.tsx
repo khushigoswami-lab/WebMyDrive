@@ -17,6 +17,8 @@ import { useUser } from "@/contexts/UserContext";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { MONTHLY_BASE_PRICES, roundDiscountedPrice, getShortPlanName } from "@/lib/pricing";
 import "./plans-light.css";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 interface Plan {
     id: number;
@@ -415,7 +417,7 @@ export default function UserPlans() {
             setTimeout(() => { window.location.href = "/user/dashboard"; }, 1000);
             return;
         }
-        const targetEmail = emailInput && emailInput.includes("@") ? emailInput : "demo@webmydrive.com";
+        const targetEmail = emailInput && emailInput.includes("@") ? emailInput : "demo@" + APP_DOMAIN;
         setProvisionedWorkspace({ email: targetEmail });
     };
 
@@ -518,7 +520,7 @@ export default function UserPlans() {
     };
 
     const handleConfirmId = async () => {
-        if (!chosenWmdEmail || idCheckStatus !== "available") return toast.error("Please choose an available @webmydrive.com ID.");
+        if (!chosenWmdEmail || idCheckStatus !== "available") return toast.error(`Please choose an available @${APP_DOMAIN} ID.`);
         setEmailAuthLoading(true);
         try {
             await api.put("/user/profile", { webMyDriveId: chosenWmdEmail });
@@ -1012,14 +1014,14 @@ export default function UserPlans() {
                         {authStep === 1 ? <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-6 h-6 object-contain" /> : <AtSign className="w-6 h-6 text-white" />}
                     </div>
                     <DialogTitle className="text-center text-xl text-gray-900">
-                        {authStep === 1 ? "Sign in to continue" : "Choose your @webmydrive.com ID"}
+                        {authStep === 1 ? "Sign in to continue" : "Choose your @{APP_DOMAIN} ID"}
                     </DialogTitle>
                     <DialogDescription className="text-center text-gray-500">
                         {authStep === 1 ? (
                             <>Sign in with Google to purchase <strong className="text-gray-900">{authRequiredForPlan?.name}</strong>. No passwords needed.</>
                         ) : (
                             <>Pick your unique WebMyDrive account ID.<br />
-                                <span className="text-xs mt-2 block text-gray-400">This will be your <code className="text-[#1fb6ff]">username@webmydrive.com</code> address.</span></>
+                                <span className="text-xs mt-2 block text-gray-400">This will be your <code className="text-[#1fb6ff]">username@{APP_DOMAIN}</code> address.</span></>
                         )}
                     </DialogDescription>
                 </DialogHeader>
@@ -1068,7 +1070,7 @@ export default function UserPlans() {
                         <motion.div key="step2" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} className="flex flex-col gap-4 py-4 w-full">
                             <div className="flex rounded-lg border border-gray-300 overflow-hidden focus-within:ring-2 focus-within:ring-[#1fb6ff]/50 focus-within:border-[#1fb6ff] transition-all">
                                 <input autoFocus value={wmdIdInput} onChange={(e) => handleWmdIdChange(e.target.value)} placeholder="yourname" className="flex-1 px-4 py-3 text-gray-900 bg-white text-sm outline-none min-w-0" style={{ fontFamily: "monospace" }} />
-                                <span className="px-3 py-3 text-sm text-gray-400 bg-gray-50 border-l border-gray-200 whitespace-nowrap select-none">@webmydrive.com</span>
+                                <span className="px-3 py-3 text-sm text-gray-400 bg-gray-50 border-l border-gray-200 whitespace-nowrap select-none">@{APP_DOMAIN}</span>
                             </div>
                             <AnimatePresence>
                                 {idCheckStatus === "checking" && (
@@ -1084,7 +1086,7 @@ export default function UserPlans() {
                                 {idCheckStatus === "taken" && (
                                     <motion.div key="taken" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="space-y-2">
                                         <div className="flex items-center gap-2 text-xs text-red-500 font-semibold">
-                                            <XCircle className="w-4 h-4" /><span><strong>{wmdIdInput}@webmydrive.com</strong> is already taken.</span>
+                                            <XCircle className="w-4 h-4" /><span><strong>{wmdIdInput}@{APP_DOMAIN}</strong> is already taken.</span>
                                         </div>
                                         {idSuggestions.length > 0 && (
                                             <div className="space-y-1">

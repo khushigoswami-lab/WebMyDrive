@@ -8,6 +8,8 @@ import { useNavigate } from "react-router-dom";
 import { getApiUrl } from "@/lib/api";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
+import { APP_DOMAIN } from "@/lib/api-config";
+
 
 type Step = "find" | "setup" | "done";
 
@@ -97,7 +99,7 @@ export default function AccountActivatePage() {
     // ── Step 2: Save ID + password ────────────────────────────────────────────
     const handleSaveCredentials = async () => {
         if (!chosenWmdEmail || idCheckStatus !== "available") {
-            return toast.error("Please choose an available @webmydrive.com ID.");
+            return toast.error(`Please choose an available @${APP_DOMAIN} ID.`);
         }
         if (!password || password.length < 8) {
             return toast.error("Password must be at least 8 characters.");
@@ -205,8 +207,8 @@ export default function AccountActivatePage() {
                                     </Button>
                                     <p className="text-xs text-gray-400 pt-2">
                                         Need help? Email{" "}
-                                        <a href="mailto:support@webmydrive.com" className="text-[#1fb6ff] hover:underline">
-                                            support@webmydrive.com
+                                        <a href="mailto:support@{APP_DOMAIN}" className="text-[#1fb6ff] hover:underline">
+                                            support@{APP_DOMAIN}
                                         </a>
                                     </p>
                                 </div>
@@ -228,7 +230,7 @@ export default function AccountActivatePage() {
                                             className="flex-1 px-4 py-3 text-gray-900 bg-white text-sm outline-none min-w-0 font-mono"
                                         />
                                         <span className="px-3 py-3 text-sm text-gray-400 bg-gray-50 border-l border-gray-200 whitespace-nowrap select-none">
-                                            @webmydrive.com
+                                            @{APP_DOMAIN}
                                         </span>
                                     </div>
                                     <div className="mt-2 min-h-[20px]">

@@ -28,7 +28,7 @@ class GoogleWorkspaceService
     }
 
     private static function getAdminEmail(): string {
-        return env('GOOGLE_ADMIN_EMAIL', 'admin@webmydrive.com');
+        return env('GOOGLE_ADMIN_EMAIL', 'admin@' . APP_DOMAIN);
     }
     private const SCOPES           = [
         'https://www.googleapis.com/auth/admin.directory.user',
@@ -399,11 +399,9 @@ class GoogleWorkspaceService
         $users   = [];
         $pageToken = null;
 
-        $domain = 'webmydrive.com';
-
         do {
             $params = [
-                'domain'     => $domain,
+                'customer'   => 'my_customer',
                 'maxResults' => 500,
                 'projection' => 'full',
                 'showDeleted' => 'false',
@@ -427,12 +425,13 @@ class GoogleWorkspaceService
                     }
                 }
 
-                // Recovery email: non-webmydrive.com address
+                // Recovery email: any address that is not the primary email
                 $recoveryEmail = null;
+                $primaryEmail = strtolower($u->getPrimaryEmail());
                 foreach ($emails as $em) {
                     $emArr = is_array($em) ? $em : (array) $em;
-                    $addr  = $emArr['address'] ?? '';
-                    if ($addr && !str_ends_with($addr, '@webmydrive.com')) {
+                    $addr  = strtolower($emArr['address'] ?? '');
+                    if ($addr && $addr !== $primaryEmail) {
                         $recoveryEmail = $addr;
                         break;
                     }
@@ -457,7 +456,7 @@ class GoogleWorkspaceService
             }
         } while ($pageToken);
 
-        Logger::info('[GWS] listAllDomainUsers: fetched ' . count($users) . ' users from webmydrive.com');
+        Logger::info('[GWS] listAllDomainUsers: fetched ' . count($users) . ' users from Google Workspace');
         return $users;
     }
 
