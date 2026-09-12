@@ -109,7 +109,8 @@ $router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter:
 $router->post('/api/auth/google-login', [AuthController::class, 'googleLogin']);
 $router->post('/api/auth/temp-login', [AuthController::class, 'tempLogin']);
 $router->get('/api/auth/me', [AuthController::class, 'me'], $auth);
-$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 3, 900)]);
+$router->get('/api/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
+$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 900)]);
 $router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 5, 900)]);
 $router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 10, 900)]);
 $router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], $auth);

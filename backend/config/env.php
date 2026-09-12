@@ -75,7 +75,14 @@ define('ZOHO_BOOKS_REFRESH_TOKEN', env('ZOHO_BOOKS_REFRESH_TOKEN', '1000.9ae9c9d
 define('ZOHO_BOOKS_INVOICE_PREFIX',env('ZOHO_BOOKS_INVOICE_PREFIX','WMD'));  // configurable prefix
 
 // ── Site URLs ─────────────────────────────────────────────────────────────────
-define('SITE_URL',           env('SITE_URL', 'https://webmydrive.com'));
+$configuredSiteUrl = env('SITE_URL', '');
+if (empty($configuredSiteUrl) || (!empty($_SERVER['HTTP_HOST']) && strpos($_SERVER['HTTP_HOST'], 'test.') !== false)) {
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+    $siteUrl = !empty($_SERVER['HTTP_HOST']) ? ($scheme . $_SERVER['HTTP_HOST']) : ($configuredSiteUrl ?: 'https://webmydrive.com');
+} else {
+    $siteUrl = $configuredSiteUrl;
+}
+define('SITE_URL', $siteUrl);
 
 // ── Internal / Cron ───────────────────────────────────────────────────────────
 define('INTERNAL_CRON_TOKEN', env('INTERNAL_CRON_TOKEN', ''));

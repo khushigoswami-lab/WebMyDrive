@@ -55,6 +55,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AuthGuard } from "@/components/AuthGuard";
 import ReferralRedirect from "./pages/ref/ReferralRedirect";
 import AccountActivate from "./pages/AccountActivate";
+import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GoogleOAuthProvider } from "@react-oauth/google";
@@ -117,6 +118,7 @@ const App = () => (
                 <Route path="/resell" element={<Resell />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
 

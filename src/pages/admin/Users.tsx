@@ -75,25 +75,37 @@ function PasswordRevealDialog({ info, onClose }: {
   onClose: () => void;
 }) {
   if (!info) return null;
+  const isLink = info.password.startsWith("http");
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
       <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-sm mx-4 p-6 space-y-4">
+        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-md mx-4 p-6 space-y-4">
         <div className="w-12 h-12 rounded-xl bg-success/10 border border-success/20 flex items-center justify-center mx-auto">
           <UserCheck className="w-6 h-6 text-success" />
         </div>
         <div className="text-center">
-          <h2 className="text-lg font-bold text-foreground">{info.label}</h2>
-          <p className="text-sm text-muted-foreground mt-1">Save this password - it won't be shown again.</p>
+          <h2 className="text-lg font-bold text-foreground">
+            {isLink ? "Password Reset Link Generated" : info.label}
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            {isLink ? "Share this one-time link with the user. Valid for 24 hours." : "Save this password - it won't be shown again."}
+          </p>
         </div>
         <div className="bg-surface-3 rounded-lg p-4 space-y-2">
-          <p className="text-xs text-muted-foreground">Email</p>
+          <p className="text-xs text-muted-foreground">User Email</p>
           <p className="font-mono text-sm font-semibold text-foreground break-all">{info.email}</p>
-          <p className="text-xs text-muted-foreground mt-2">Password</p>
-          <p className="font-mono text-xl font-bold text-primary tracking-wider">{info.password}</p>
+          <p className="text-xs text-muted-foreground mt-2">{isLink ? "Reset Link" : "Password"}</p>
+          <p className={`font-mono font-bold text-primary break-all ${isLink ? "text-xs select-all bg-background/60 p-2.5 rounded-lg border border-border/50" : "text-xl tracking-wider"}`}>
+            {info.password}
+          </p>
         </div>
-        <Button className="w-full" onClick={() => { navigator.clipboard?.writeText(info.password); onClose(); }}>
-          Copy Password and Close
+        <Button className="w-full" onClick={() => {
+          navigator.clipboard?.writeText(info.password);
+          toast.success(isLink ? "Reset link copied to clipboard!" : "Password copied to clipboard!");
+          onClose();
+        }}>
+          {isLink ? "Copy Reset Link and Close" : "Copy Password and Close"}
         </Button>
       </motion.div>
     </div>

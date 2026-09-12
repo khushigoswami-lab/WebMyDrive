@@ -489,6 +489,42 @@ class AuthController
         ]);
     }
 
+    public function verifyResetToken(Request $req): void
+    {
+        $token = (string) ($req->query['token'] ?? '');
+        if (!$token) {
+            Response::error('Token is required', 400);
+        }
+        $link = Database::queryOne(
+            'SELECT * FROM "SecurityLink" WHERE token = :t',
+            [':t' => $token]
+        );
+        if (!$link || $link['status'] !== 'ACTIVE' || strtotime($link['expiresAt']) < time()) {
+            Response::error('This password reset link is invalid or has expired.', 400);
+        }
+        $email = '';
+        if ($link['role'] === 'USER') {
+            $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
+            $email = $u ? $u['email'] : '';
+        } else {
+            $d = Database::queryOne('SELECT email FROM "Distributor" WHERE id = :id', [':id' => $link['userId']]);
+            $email = $d ? $d['email'] : '';
+        }
+        $parts = explode('@', $email);
+        $masked = $email;
+        if (count($parts) === 2) {
+            $name = $parts[0];
+            $maskedName = strlen($name) <= 2 ? $name[0] . '*' : substr($name, 0, 2) . str_repeat('*', max(1, strlen($name) - 2));
+            $masked = $maskedName . '@' . $parts[1];
+        }
+        Response::json([
+            'valid' => true,
+            'email' => $masked,
+            'fullEmail' => $email,
+            'role' => $link['role'],
+        ]);
+    }
+
     public function forgotPassword(Request $req): void
     {
         $email = (string) ($req->body['email'] ?? '');
@@ -519,7 +555,10 @@ class AuthController
                     [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
                 );
                 $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
-                if ($u) self::syncDistributorPassword($u['email'], $newHash, $now);
+                if ($u) {
+                    self::syncDistributorPassword($u['email'], $newHash, $now);
+                    GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
+                }
             } else {
                 Database::execute(
                     'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
