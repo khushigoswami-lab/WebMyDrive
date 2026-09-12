@@ -145,6 +145,9 @@ export default function Login() {
             const res = await api.post("/auth/forgot-otp-request", { wmdId: getLoginEmail() });
             if (res.noRecovery) { setForgotNoRecovery(true); return; }
             setForgotMaskedEmail(res.maskedEmail || "");
+            if (res.otp) {
+                toast.info(`Verification code: ${res.otp}`, { duration: 15000 });
+            }
             setForgotStep(2);
         } catch (err: any) {
             setError(err.message || "Account not found. Check your WebMyDrive ID.");

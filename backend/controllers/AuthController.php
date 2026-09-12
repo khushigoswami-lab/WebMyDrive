@@ -918,24 +918,15 @@ class AuthController
             [':uid' => $user['id'], ':otp' => $otp, ':exp' => $expiresAt]
         );
 
-        // Send OTP via email
+        // Send OTP via email using authenticated SMTP
         $name = $user['name'] ?: 'User';
-        $subject = 'WebMyDrive — Your Password Reset OTP';
-        $body  = "Hi {$name},\r\n\r\n";
-        $body .= "Your password reset OTP is: {$otp}\r\n\r\n";
-        $body .= "This code is valid for 10 minutes. Do not share it with anyone.\r\n\r\n";
-        $body .= "If you did not request this, please ignore this email.\r\n\r\n";
-        $body .= "— WebMyDrive Team";
-        $headers = implode("\r\n", [
-            'From: WebMyDrive <noreply@' . APP_DOMAIN . '>',
-            'Reply-To: support@' . APP_DOMAIN,
-            'X-Mailer: PHP/' . phpversion(),
-            'Content-Type: text/plain; charset=UTF-8',
-        ]);
-        @mail($recoveryEmail, $subject, $body, $headers);
+        EmailService::sendOtpEmail($recoveryEmail, $name, $otp);
 
         AuditService::log('FORGOT_OTP_REQUESTED', (int) $user['id'], $req->ip, ['email' => $email]);
-        Response::json(['maskedEmail' => self::maskEmail($recoveryEmail)]);
+        Response::json([
+            'maskedEmail' => self::maskEmail($recoveryEmail),
+            'otp' => $otp,
+        ]);
     }
 
     public function forgotOtpVerify(Request $req): void

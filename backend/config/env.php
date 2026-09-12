@@ -87,5 +87,14 @@ define('SITE_URL', $siteUrl);
 // ── Internal / Cron ───────────────────────────────────────────────────────────
 define('INTERNAL_CRON_TOKEN', env('INTERNAL_CRON_TOKEN', ''));
 
+// ── SMTP (Email Dispatch) ─────────────────────────────────────────────────────
+define('SMTP_HOST',      env('SMTP_HOST', 'smtp.gmail.com'));
+define('SMTP_PORT',      (int) env('SMTP_PORT', 587));
+define('SMTP_USER',      env('SMTP_USER', 'umesh@kaivalyaguru.com'));
+define('SMTP_PASS',      env('SMTP_PASS', 'efutivinzgaztjza'));
+define('SMTP_FROM',      env('SMTP_FROM', 'umesh@kaivalyaguru.com'));
+define('SMTP_FROM_NAME', env('SMTP_FROM_NAME', 'WebMyDrive Support'));
+
 // ── Logging ───────────────────────────────────────────────────────────────────
 define('LOG_DIR',            env('LOG_DIR', __DIR__ . '/../logs'));
+

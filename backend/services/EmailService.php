@@ -18,12 +18,53 @@ class EmailService
         return 'support@' . APP_DOMAIN;
     }
 
-    private static function send(string $toEmail, string $subject, string $htmlContent, string $plainContent): bool
+    public static function send(string $toEmail, string $subject, string $htmlContent, string $plainContent): bool
     {
         if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
             return false;
         }
 
+        // Try PHPMailer SMTP first if configured
+        if (defined('SMTP_HOST') && SMTP_HOST) {
+            $phpmailerPath = BASE_PATH . '/lib/PHPMailer';
+            if (file_exists($phpmailerPath . '/PHPMailer.php')) {
+                require_once $phpmailerPath . '/Exception.php';
+                require_once $phpmailerPath . '/PHPMailer.php';
+                require_once $phpmailerPath . '/SMTP.php';
+
+                try {
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    $mail->isSMTP();
+                    $mail->Host       = SMTP_HOST;
+                    $mail->SMTPAuth   = true;
+                    $mail->Username   = SMTP_USER;
+                    $mail->Password   = SMTP_PASS;
+                    $mail->SMTPSecure = (SMTP_PORT === 465)
+                        ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS
+                        : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+                    $mail->Port       = SMTP_PORT;
+
+                    $fromEmail = defined('SMTP_FROM') && SMTP_FROM ? SMTP_FROM : self::getFromEmail();
+                    $fromName  = defined('SMTP_FROM_NAME') && SMTP_FROM_NAME ? SMTP_FROM_NAME : 'WebMyDrive Support';
+                    $mail->setFrom($fromEmail, $fromName);
+                    $mail->addReplyTo(self::getReplyToEmail(), $fromName);
+                    $mail->addAddress($toEmail);
+
+                    $mail->isHTML(true);
+                    $mail->Subject = $subject;
+                    $mail->Body    = $htmlContent;
+                    $mail->AltBody = $plainContent;
+
+                    $mail->send();
+                    Logger::info("[EmailService] Sent via SMTP '{$subject}' to {$toEmail}");
+                    return true;
+                } catch (\Throwable $se) {
+                    Logger::warn("[EmailService] SMTP send failed: " . $se->getMessage() . ", falling back to mail()");
+                }
+            }
+        }
+
+        // Fallback to native PHP mail()
         $from = self::getFromEmail();
         $replyTo = self::getReplyToEmail();
         $boundary = 'bnd_' . md5(uniqid((string) time(), true));
@@ -48,11 +89,45 @@ class EmailService
 
         $result = @mail($toEmail, $subject, $body, $headers);
         if ($result) {
-            Logger::info("[EmailService] Sent '{$subject}' to {$toEmail}");
+            Logger::info("[EmailService] Sent via mail() '{$subject}' to {$toEmail}");
         } else {
             Logger::error("[EmailService] Failed to send '{$subject}' to {$toEmail}");
         }
         return (bool) $result;
+    }
+
+    public static function sendOtpEmail(string $toEmail, string $name, string $otp): bool
+    {
+        $displayName = htmlspecialchars($name ?: 'there');
+        $subject = 'WebMyDrive — Your Password Reset OTP';
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Password Reset OTP</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  Hi {$displayName},<br><br>
+  You requested a password reset code for your WebMyDrive account. Use the 6-digit code below:
+</p>
+
+<div style="text-align: center; margin: 28px 0;">
+  <div style="display: inline-block; background-color: #f1f5f9; border: 2px dashed #94a3b8; color: #0f172a; padding: 14px 36px; border-radius: 8px; font-size: 28px; font-weight: 700; letter-spacing: 6px; font-family: monospace;">
+    {$otp}
+  </div>
+</div>
+
+<p style="margin: 0 0 16px; font-size: 13px; color: #64748b; line-height: 1.5;">
+  This code is valid for <strong>10 minutes</strong>. Do not share it with anyone.<br>
+  If you did not request this, you can safely ignore this email.
+</p>
+HTML;
+
+        $plainContent = "Hi {$displayName},\n\n"
+            . "Your password reset OTP is: {$otp}\n\n"
+            . "This code is valid for 10 minutes. Do not share it with anyone.\n\n"
+            . "If you did not request this, please ignore this email.\n\n"
+            . "— WebMyDrive Team";
+
+        $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
+        return self::send($toEmail, $subject, $wrappedHtml, $plainContent);
     }
 
     private static function wrapTemplate(string $title, string $contentHtml): string
