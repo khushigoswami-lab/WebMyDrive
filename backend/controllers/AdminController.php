@@ -255,9 +255,9 @@ class AdminController
         if ($requestedRole === 'ADMIN' && $callerRole !== 'SUPERADMIN') {
             Response::error('Only SUPERADMIN can create support users', 403);
         }
-        // ADMIN portal accounts must use @webmydrive.com — they log in via username only
-        if ($requestedRole === 'ADMIN' && !str_ends_with($email, '@webmydrive.com')) {
-            Response::error('Support admin accounts must use a @webmydrive.com email', 400);
+        // ADMIN portal accounts must use @APP_DOMAIN or @webmydrive.com
+        if ($requestedRole === 'ADMIN' && !str_ends_with($email, '@' . APP_DOMAIN) && !str_ends_with($email, '@webmydrive.com')) {
+            Response::error('Support admin accounts must use an @' . APP_DOMAIN . ' email', 400);
         }
         // Never allow creating another SUPERADMIN via this endpoint
         $role = in_array($requestedRole, ['USER', 'ADMIN'], true) ? $requestedRole : 'USER';
@@ -2747,8 +2747,8 @@ class AdminController
             Response::error('User not found', 404);
 
         $wsEmail = $user['email'];
-        if (!str_ends_with($wsEmail, '@webmydrive.com'))
-            Response::error('User email is not a webmydrive.com address — cannot provision Google account.', 400);
+        if (!str_ends_with($wsEmail, '@' . APP_DOMAIN) && !str_ends_with($wsEmail, '@webmydrive.com'))
+            Response::error('User email is not a valid domain address — cannot provision Google account.', 400);
 
         $workspace = Database::queryOne(
             'SELECT w.id, w.planId FROM `Workspace` w WHERE w.userId = :uid ORDER BY w.createdAt DESC LIMIT 1',
@@ -3227,7 +3227,8 @@ class AdminController
             $email = $r['userEmail'] ?? '';
             $wsStatus = $r['workspaceStatus'] ?? '';
             $google = 'unknown';
-            if (str_ends_with($email, '@webmydrive.com') && $wsStatus === 'ACTIVE') {
+            $isDomainMatch = str_ends_with($email, '@' . APP_DOMAIN) || str_ends_with($email, '@webmydrive.com');
+            if ($isDomainMatch && $wsStatus === 'ACTIVE') {
                 $google = 'provisioned';
             } elseif ($wsStatus === 'ACTIVE') {
                 $google = 'unknown';
@@ -3243,7 +3244,7 @@ class AdminController
                 'paymentId'       => $r['paymentId'],
                 'invoiceNumber'   => $r['invoiceNumber'],
                 'workspaceStatus' => $wsStatus,
-                'googleEmail'     => str_ends_with($email, '@webmydrive.com') ? $email : null,
+                'googleEmail'     => $isDomainMatch ? $email : null,
                 'googleStatus'    => $google,
             ];
         }, $rows);

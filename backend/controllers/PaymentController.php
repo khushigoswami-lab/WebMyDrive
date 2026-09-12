@@ -41,6 +41,10 @@ class PaymentController
             Response::error('planId, amount, username, password and customerEmail are required', 400);
         }
 
+        if (!str_contains($username, '@')) {
+            $username .= '@' . APP_DOMAIN;
+        }
+
         $plan = Database::queryOne('SELECT * FROM `Plan` WHERE id = :id AND isActive = 1', [':id' => $planId]);
         if (!$plan) Response::error('Plan not found', 404);
 

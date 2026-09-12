@@ -128,8 +128,19 @@ class GoogleWorkspaceService
         $name->setFamilyName($lastName ?: '.');
         $user->setName($name);
 
-        $service->users->insert($user);
-        Logger::info("[GWS] createUser OK → $email (OU: $orgUnitPath)");
+        try {
+            $service->users->insert($user);
+            Logger::info("[GWS] createUser OK → $email (OU: $finalOuPath)");
+        } catch (Throwable $oue) {
+            if ($finalOuPath !== '/') {
+                Logger::warn("[GWS] createUser failed with OU '{$finalOuPath}', falling back to root OU '/': " . $oue->getMessage());
+                $user->setOrgUnitPath('/');
+                $service->users->insert($user);
+                Logger::info("[GWS] createUser OK → $email (OU: /)");
+            } else {
+                throw $oue;
+            }
+        }
 
         return $tempPassword;
     }

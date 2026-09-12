@@ -36,7 +36,7 @@ class UserController
         if (!$username)
             Response::error('Username required', 400);
 
-        $emailToSearch = str_contains($username, '@') ? $username : "$username@webmydrive.com";
+        $emailToSearch = str_contains($username, '@') ? $username : ($username . '@' . APP_DOMAIN);
         $base = strtolower(preg_replace('/[^a-z0-9._-]/', '', explode('@', $emailToSearch)[0]));
 
         $existing = Database::queryOne(
@@ -65,7 +65,7 @@ class UserController
             foreach ($candidates as $candidate) {
                 if (count($suggestions) >= 2)
                     break;
-                $candidateEmail = "$candidate@webmydrive.com";
+                $candidateEmail = $candidate . '@' . APP_DOMAIN;
                 $conflict = Database::queryOne(
                     'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
                     [':e1' => $candidateEmail, ':e2' => $candidateEmail]
@@ -73,12 +73,13 @@ class UserController
                     'SELECT id FROM "ExistingUser" WHERE username = :e',
                     [':e' => $candidateEmail]
                 );
-                if (!$conflict)
+                if (!$conflict) {
                     $suggestions[] = $candidateEmail;
+                }
             }
 
             if (count($suggestions) < 2) {
-                $suggestions[] = $base . substr((string) time(), -4) . '@webmydrive.com';
+                $suggestions[] = $base . substr((string) time(), -4) . '@' . APP_DOMAIN;
             }
 
             Response::json(['available' => false, 'suggestions' => $suggestions]);
@@ -1172,7 +1173,7 @@ class UserController
         $now = date('Y-m-d H:i:s');
 
         $updateDisplay = null;
-        if ($user && !str_contains($user['email'], '@webmydrive.com')) {
+        if ($user && !str_contains($user['email'], '@' . APP_DOMAIN)) {
             $updateDisplay = $user['email'];
         }
 
