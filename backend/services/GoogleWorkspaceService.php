@@ -18,6 +18,9 @@ declare(strict_types=1);
 class GoogleWorkspaceService
 {
     private static function getApiBase(): string {
+        if (file_exists('/home1/wmdadmin/google_api/vendor/autoload.php')) {
+            return '/home1/wmdadmin/google_api';
+        }
         return APP_ENV === 'production' 
             ? '/home1/wmdadmin/google_api' 
             : '/var/www/html/google_api';
