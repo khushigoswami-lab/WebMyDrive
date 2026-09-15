@@ -825,7 +825,7 @@ export default function UserSettings() {
     // ── Render ────────────────────────────────────────────────────────────────
     return (
         <UserLayout>
-            <div className="space-y-6 max-w-4xl mx-auto relative">
+            <div className="space-y-6 w-full relative">
                 <div>
                     <h1 className="text-2xl font-bold text-foreground">Account Settings</h1>
                     <p className="text-xs text-muted-foreground mt-0.5">Manage your profile, security, and account preferences.</p>
@@ -855,13 +855,9 @@ export default function UserSettings() {
                                             <CardDescription className="text-xs">Primary username and secondary aliases for @{APP_DOMAIN}</CardDescription>
                                         </div>
                                     </div>
-                                    {user.hasAdminAccess !== false ? (
+                                    {Boolean(user.hasAdminAccess) && (
                                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
                                             Self-Service Enabled
-                                        </span>
-                                    ) : (
-                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                                            Locked by Admin
                                         </span>
                                     )}
                                 </div>
@@ -874,7 +870,7 @@ export default function UserSettings() {
                                             <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Primary Account Email</Label>
                                             <p className="font-mono text-sm font-semibold text-foreground mt-0.5">{user.email}</p>
                                         </div>
-                                        {user.hasAdminAccess !== false ? (
+                                        {Boolean(user.hasAdminAccess) && (
                                             <Button
                                                 type="button"
                                                 size="sm"
@@ -885,15 +881,11 @@ export default function UserSettings() {
                                                 <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
                                                 {showRename ? "Cancel" : "Rename ID"}
                                             </Button>
-                                        ) : (
-                                            <span className="text-xs text-muted-foreground flex items-center gap-1">
-                                                <Lock className="w-3.5 h-3.5" /> Rename restricted
-                                            </span>
                                         )}
                                     </div>
 
                                     {/* Inline Rename Form */}
-                                    {showRename && user.hasAdminAccess !== false && (
+                                    {showRename && Boolean(user.hasAdminAccess) && (
                                         <form onSubmit={handleRename} className="pt-3 border-t border-border/60 space-y-3">
                                             <div className="space-y-1">
                                                 <Label className="text-xs font-medium">New Account Email</Label>
@@ -908,33 +900,34 @@ export default function UserSettings() {
                                                 />
                                             </div>
                                             <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
-                                                <AlertCircle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
-                                                Renaming synchronizes your login for WebMyDrive and Google Workspace. You will be logged out immediately.
+                                                <p className="font-semibold mb-0.5 flex items-center gap-1.5">
+                                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Important note about renaming
+                                                </p>
+                                                Renaming updates your primary Google Workspace login ID and Google Drive identity. Your old address will automatically be preserved as an alias.
                                             </div>
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                disabled={renaming || !newEmail || newEmail === user.email}
-                                                className="bg-amber-600 hover:bg-amber-700 text-white text-xs h-8 gap-1.5"
-                                            >
-                                                {renaming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
-                                                {renaming ? "Renaming..." : "Confirm & Rename ID"}
-                                            </Button>
+                                            <div className="flex gap-2">
+                                                <Button type="submit" size="sm" disabled={renaming} className="h-8 text-xs">
+                                                    {renaming ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Renaming...</> : "Confirm Rename"}
+                                                </Button>
+                                                <Button type="button" size="sm" variant="ghost" onClick={() => setShowRename(false)} className="h-8 text-xs">
+                                                    Cancel
+                                                </Button>
+                                            </div>
                                         </form>
                                     )}
                                 </div>
 
                                 {/* Secondary Email Aliases */}
-                                <div className="space-y-3">
-                                    <div className="flex items-center justify-between">
-                                        <div>
-                                            <Label className="text-xs font-semibold text-foreground">Secondary Email Aliases</Label>
-                                            <p className="text-[11px] text-muted-foreground">Alternative addresses delivering into your primary inbox</p>
+                                {Boolean(user.hasAdminAccess) && (
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <div>
+                                                <Label className="text-xs font-semibold text-foreground">Secondary Email Aliases</Label>
+                                                <p className="text-[11px] text-muted-foreground">Alternative addresses delivering into your primary inbox</p>
+                                            </div>
+                                            <span className="text-[11px] font-mono text-muted-foreground">{aliases.length} alias{aliases.length === 1 ? "" : "es"}</span>
                                         </div>
-                                        <span className="text-[11px] font-mono text-muted-foreground">{aliases.length} alias{aliases.length === 1 ? "" : "es"}</span>
-                                    </div>
 
-                                    {user.hasAdminAccess !== false && (
                                         <form onSubmit={addAlias} className="flex gap-2">
                                             <Input
                                                 type="email"
@@ -954,21 +947,19 @@ export default function UserSettings() {
                                                 {addingAlias ? <Loader2 className="w-3 h-3 animate-spin" /> : "Add Alias"}
                                             </Button>
                                         </form>
-                                    )}
 
-                                    <div className="space-y-1.5">
-                                        {aliasesLoading ? (
-                                            <div className="flex items-center justify-center py-3 text-xs text-muted-foreground gap-2">
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading aliases...
-                                            </div>
-                                        ) : aliases.length === 0 ? (
-                                            <p className="text-xs text-muted-foreground italic py-2">No secondary aliases configured.</p>
-                                        ) : (
-                                            <div className="grid sm:grid-cols-2 gap-2">
-                                                {aliases.map((a) => (
-                                                    <div key={a.id} className="flex items-center justify-between bg-surface-2 p-2 rounded-lg border border-border/60 text-xs">
-                                                        <span className="font-mono text-foreground truncate pr-2">{a.aliasEmail}</span>
-                                                        {user.hasAdminAccess !== false && (
+                                        <div className="space-y-1.5">
+                                            {aliasesLoading ? (
+                                                <div className="flex items-center justify-center py-3 text-xs text-muted-foreground gap-2">
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading aliases...
+                                                </div>
+                                            ) : aliases.length === 0 ? (
+                                                <p className="text-xs text-muted-foreground italic py-2">No secondary aliases configured.</p>
+                                            ) : (
+                                                <div className="grid sm:grid-cols-2 gap-2">
+                                                    {aliases.map((a) => (
+                                                        <div key={a.id} className="flex items-center justify-between bg-surface-2 p-2 rounded-lg border border-border/60 text-xs">
+                                                            <span className="font-mono text-foreground truncate pr-2">{a.aliasEmail}</span>
                                                             <Button
                                                                 size="sm"
                                                                 variant="ghost"
@@ -977,13 +968,13 @@ export default function UserSettings() {
                                                             >
                                                                 <Trash2 className="w-3 h-3 mr-1" /> Remove
                                                             </Button>
-                                                        )}
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
-                                </div>
+                                )}
                             </CardContent>
                         </Card>
 
@@ -1058,14 +1049,13 @@ export default function UserSettings() {
                                         </div>
                                     </div>
 
-                                    <div className="flex justify-end pt-2">
+                                    <div className="flex justify-end pt-3">
                                         <Button
                                             type="submit"
-                                            size="sm"
                                             disabled={profileSaving}
-                                            className="h-8.5 px-4 text-xs gap-1.5"
+                                            className="h-10 px-5 text-xs font-semibold gap-2 shadow-sm rounded-lg"
                                         >
-                                            {profileSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                            {profileSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                                             {profileSaving ? "Saving..." : "Save Profile Details"}
                                         </Button>
                                     </div>
@@ -1091,13 +1081,9 @@ export default function UserSettings() {
                                             <CardDescription className="text-xs">Manage credentials, multi-factor authentication, and subscription renewal</CardDescription>
                                         </div>
                                     </div>
-                                    {user.hasAdminAccess !== false ? (
+                                    {Boolean(user.hasAdminAccess) && (
                                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
                                             Self-Service Enabled
-                                        </span>
-                                    ) : (
-                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                                            Locked by Admin
                                         </span>
                                     )}
                                 </div>
@@ -1219,22 +1205,18 @@ export default function UserSettings() {
                                     </div>
                                 </div>
 
-                                <Separator />
+                                {Boolean(user.hasAdminAccess) && (
+                                    <>
+                                        <Separator />
 
-                                {/* Password Update Form */}
-                                <div>
-                                    <div className="mb-4">
-                                        <Label className="text-xs font-semibold text-foreground">Update Password</Label>
-                                        <p className="text-[11px] text-muted-foreground mt-0.5">Change your portal or linked Google Workspace login credentials</p>
-                                    </div>
+                                        {/* Password Update Form */}
+                                        <div>
+                                            <div className="mb-4">
+                                                <Label className="text-xs font-semibold text-foreground">Update Password</Label>
+                                                <p className="text-[11px] text-muted-foreground mt-0.5">Change your portal or linked Google Workspace login credentials</p>
+                                            </div>
 
-                                    {user.hasAdminAccess === false ? (
-                                        <div className="bg-surface-3 border border-border rounded-lg p-3.5 text-xs text-muted-foreground flex items-center gap-2.5">
-                                            <Lock className="w-4 h-4 shrink-0 text-muted-foreground" />
-                                            <span>Password updates are restricted by your Domain Admin. Contact your administrator to request self-service permissions.</span>
-                                        </div>
-                                    ) : (
-                                        <form onSubmit={handleChangePassword} className="space-y-4 max-w-2xl">
+                                            <form onSubmit={handleChangePassword} className="space-y-4 max-w-2xl">
                                             {/* Target picker */}
                                             <div className="space-y-1.5">
                                                 <Label className="text-xs font-medium text-foreground">Apply password change to</Label>
@@ -1387,8 +1369,9 @@ export default function UserSettings() {
                                                 </Button>
                                             </div>
                                         </form>
-                                    )}
-                                </div>
+                                    </div>
+                                </>
+                            )}
                             </CardContent>
                         </Card>
 

@@ -83,8 +83,7 @@ export function Navbar() {
 
             <div className="flex items-center gap-4">
               <Button
-                variant="outline"
-                className="rounded-full px-7 font-semibold border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-all duration-200"
+                className="rounded-full px-7 font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 hover:text-slate-950 shadow-sm transition-all duration-200"
                 onClick={() => navigate('/login')}
               >
                 Login

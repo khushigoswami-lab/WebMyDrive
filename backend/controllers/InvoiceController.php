@@ -29,7 +29,7 @@ class InvoiceController
             'SELECT id, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, createdAt,
-                    CASE WHEN pdfPath IS NOT NULL THEN 1 ELSE 0 END AS hasPdf
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf
              FROM `invoices`
              WHERE userId = :uid
              ORDER BY invoiceDate DESC',
@@ -59,10 +59,34 @@ class InvoiceController
             Response::error('Forbidden', 403);
         }
 
-        if (empty($row['pdfPath'])) Response::error('No PDF attached to this invoice', 404);
+        $path = $row['pdfPath'] ?? '';
 
-        $path = $row['pdfPath'];
-        if (!file_exists($path) || !is_readable($path)) {
+        // If local PDF not on disk, attempt to fetch from Zoho Books
+        if ((empty($path) || !file_exists($path) || !is_readable($path)) && !empty($row['invoiceNumber'])) {
+            $zohoPdf = ZohoBooksService::getPdfByInvoiceNumber($row['invoiceNumber']);
+            if ($zohoPdf) {
+                $dir = $this->getUploadDir((int) $row['userId']);
+                $savedPath = $dir . '/' . bin2hex(random_bytes(8)) . '.pdf';
+                if (@file_put_contents($savedPath, $zohoPdf) !== false) {
+                    @chmod($savedPath, 0644);
+                    Database::execute('UPDATE `invoices` SET pdfPath = :p WHERE id = :id', [
+                        ':p'  => $savedPath,
+                        ':id' => $invoiceId,
+                    ]);
+                    $path = $savedPath;
+                } else {
+                    $filename = 'Invoice_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $row['invoiceNumber']) . '.pdf';
+                    header('Content-Type: application/pdf');
+                    header('Content-Disposition: attachment; filename="' . $filename . '"');
+                    header('Content-Length: ' . strlen($zohoPdf));
+                    header('Cache-Control: private, no-cache');
+                    echo $zohoPdf;
+                    exit;
+                }
+            }
+        }
+
+        if (empty($path) || !file_exists($path) || !is_readable($path)) {
             Response::error('PDF file not available', 404);
         }
 
@@ -78,19 +102,104 @@ class InvoiceController
 
     // ── Admin endpoints ───────────────────────────────────────────────────────
 
+    public function adminListAll(Request $req): void
+    {
+        $limit  = min(100, max(1, (int) ($req->query['limit'] ?? 50)));
+        $page   = max(1, (int) ($req->query['page'] ?? 1));
+        $offset = ($page - 1) * $limit;
+        $search = trim((string) ($req->query['search'] ?? ''));
+        $status = trim((string) ($req->query['status'] ?? ''));
+        $source = trim((string) ($req->query['source'] ?? ''));
+
+        $where = ['1=1'];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = '(i.invoiceNumber LIKE :s OR u.name LIKE :s OR u.email LIKE :s OR i.planName LIKE :s)';
+            $params[':s'] = "%$search%";
+        }
+
+        if ($status !== '' && $status !== 'ALL') {
+            $where[] = 'i.status = :status';
+            $params[':status'] = $status;
+        }
+
+        if ($source !== '' && $source !== 'ALL') {
+            $where[] = 'i.source = :source';
+            $params[':source'] = $source;
+        }
+
+        $whereSql = implode(' AND ', $where);
+
+        $totalInvoices = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `invoices` i LEFT JOIN `User` u ON u.id = i.userId WHERE $whereSql",
+            $params
+        );
+
+        $rows = Database::query(
+            "SELECT i.id, i.userId, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate,
+                    i.paymentDate, i.expiryDate, i.renewalDate, i.planName, i.itemDetails,
+                    i.baseAmount, i.gstAmount, i.totalAmount, i.currency, i.status, i.source,
+                    i.notes, i.createdAt,
+                    u.name AS userName, u.email AS userEmail,
+                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf
+             FROM `invoices` i
+             LEFT JOIN `User` u ON u.id = i.userId
+             WHERE $whereSql
+             ORDER BY i.invoiceDate DESC, i.id DESC
+             LIMIT :limit OFFSET :offset",
+            array_merge($params, [':limit' => $limit, ':offset' => $offset])
+        );
+
+        // KPI summary stats
+        $stats = Database::queryOne(
+            "SELECT 
+                COUNT(*) AS totalCount,
+                COALESCE(SUM(totalAmount), 0) AS totalAmount,
+                COALESCE(SUM(CASE WHEN status = 'PAID' THEN totalAmount ELSE 0 END), 0) AS paidAmount,
+                COALESCE(SUM(CASE WHEN source = 'SYSTEM' THEN 1 ELSE 0 END), 0) AS zohoCount,
+                COALESCE(SUM(CASE WHEN source = 'MANUAL' THEN 1 ELSE 0 END), 0) AS manualCount
+             FROM `invoices`"
+        ) ?: [
+            'totalCount' => 0,
+            'totalAmount' => 0,
+            'paidAmount' => 0,
+            'zohoCount' => 0,
+            'manualCount' => 0,
+        ];
+
+        Response::json([
+            'invoices' => $rows,
+            'total'    => $totalInvoices,
+            'page'     => $page,
+            'limit'    => $limit,
+            'stats'    => [
+                'totalCount'  => (int) ($stats['totalCount'] ?? 0),
+                'totalAmount' => (float) ($stats['totalAmount'] ?? 0),
+                'paidAmount'  => (float) ($stats['paidAmount'] ?? 0),
+                'zohoCount'   => (int) ($stats['zohoCount'] ?? 0),
+                'manualCount' => (int) ($stats['manualCount'] ?? 0),
+            ],
+        ]);
+    }
+
     public function adminListForUser(Request $req): void
     {
         $targetUserId = (int) ($req->params['userId'] ?? 0);
         if (!$targetUserId) Response::error('userId is required', 400);
 
-        $user = Database::queryOne('SELECT id, firstName, lastName, email FROM `User` WHERE id = :id', [':id' => $targetUserId]);
+        $user = Database::queryOne('SELECT id, name, email FROM `User` WHERE id = :id', [':id' => $targetUserId]);
         if (!$user) Response::error('User not found', 404);
+
+        $parts = explode(' ', trim((string)($user['name'] ?? '')), 2);
+        $user['firstName'] = $parts[0] ?? '';
+        $user['lastName']  = $parts[1] ?? '';
 
         $rows = Database::query(
             'SELECT id, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, notes, createdAt,
-                    CASE WHEN pdfPath IS NOT NULL THEN 1 ELSE 0 END AS hasPdf
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf
              FROM `invoices`
              WHERE userId = :uid
              ORDER BY invoiceDate DESC',
@@ -236,6 +345,25 @@ class InvoiceController
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    private function getUploadDir(int $userId): string
+    {
+        $base = env('INVOICE_UPLOAD_DIR', self::UPLOAD_DIR);
+        if (!is_dir($base)) {
+            @mkdir($base, 0755, true);
+        }
+        if (!is_dir($base) || !is_writable($base)) {
+            $base = dirname(__DIR__) . '/storage/invoices';
+            if (!is_dir($base)) {
+                @mkdir($base, 0755, true);
+            }
+        }
+        $dir = $base . '/' . $userId;
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        return $dir;
+    }
+
     /**
      * Saves the uploaded `pdfFile` to disk and returns its absolute path,
      * or null if no file was uploaded.
@@ -257,11 +385,7 @@ class InvoiceController
             Response::error('Only PDF files are accepted', 400);
         }
 
-        $dir = self::UPLOAD_DIR . '/' . $userId;
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
-        }
-
+        $dir = $this->getUploadDir($userId);
         $dest = $dir . '/' . bin2hex(random_bytes(8)) . '.pdf';
         if (!@move_uploaded_file($file['tmp_name'], $dest)) {
             Response::error('Failed to save uploaded file', 500);

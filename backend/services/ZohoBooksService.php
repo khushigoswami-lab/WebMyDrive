@@ -354,4 +354,20 @@ class ZohoBooksService
             'invoice_number' => $draft['invoice_number'],
         ];
     }
+
+    // ── Public: retrieve PDF binary by Zoho invoice number ─────────────────────
+
+    public static function getPdfByInvoiceNumber(string $invoiceNumber): ?string
+    {
+        try {
+            $search = self::call('GET', '/invoices?invoice_number=' . urlencode($invoiceNumber));
+            $inv = $search['invoices'][0] ?? null;
+            if (!empty($inv['invoice_id'])) {
+                return self::callPdf((string)$inv['invoice_id']);
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Failed to fetch PDF for invoice {$invoiceNumber}: " . $e->getMessage());
+        }
+        return null;
+    }
 }

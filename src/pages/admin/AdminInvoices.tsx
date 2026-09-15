@@ -1,5 +1,19 @@
-import { useState, useRef } from "react";
-import { Loader2, Plus, Pencil, Trash2, FileText, Download, Search, X } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import {
+    Loader2,
+    Plus,
+    Pencil,
+    Trash2,
+    FileText,
+    Download,
+    Search,
+    X,
+    Receipt,
+    CheckCircle2,
+    RefreshCw,
+    Cloud,
+    FolderPlus
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,16 +22,16 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, getApiUrl } from "@/lib/api";
 import { format } from "date-fns";
 import { APP_DOMAIN } from "@/lib/api-config";
 
-
 interface Invoice {
     id: number;
     userId: number;
+    orderId?: number;
     invoiceNumber: string;
     invoiceDate: string;
     dueDate?: string;
@@ -35,20 +49,32 @@ interface Invoice {
     notes?: string;
     hasPdf: number;
     createdAt: string;
+    userName?: string;
+    userEmail?: string;
 }
 
 interface UserResult {
     id: number;
-    firstName: string;
-    lastName: string;
+    name?: string;
+    firstName?: string;
+    lastName?: string;
     email: string;
 }
 
+interface KpiStats {
+    totalCount: number;
+    totalAmount: number;
+    paidAmount: number;
+    zohoCount: number;
+    manualCount: number;
+}
+
 const emptyForm = {
+    userId: "",
     invoiceNumber: "",
-    invoiceDate: "",
+    invoiceDate: new Date().toISOString().slice(0, 10),
     dueDate: "",
-    paymentDate: "",
+    paymentDate: new Date().toISOString().slice(0, 10),
     expiryDate: "",
     renewalDate: "",
     planName: "",
@@ -62,12 +88,29 @@ const emptyForm = {
 };
 
 export default function AdminInvoices() {
-    const [searchUsername, setSearchUsername] = useState("");
-    const [searching, setSearching] = useState(false);
-    const [selectedUser, setSelectedUser] = useState<UserResult | null>(null);
+    // Master data
     const [invoices, setInvoices] = useState<Invoice[]>([]);
-    const [loadingInvoices, setLoadingInvoices] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [total, setTotal] = useState(0);
+    const [page, setPage] = useState(1);
+    const limit = 25;
 
+    // Filters
+    const [searchQuery, setSearchQuery] = useState("");
+    const [statusFilter, setStatusFilter] = useState("ALL");
+    const [sourceFilter, setSourceFilter] = useState("ALL");
+    const [selectedFilterUser, setSelectedFilterUser] = useState<UserResult | null>(null);
+
+    // Stats
+    const [stats, setStats] = useState<KpiStats>({
+        totalCount: 0,
+        totalAmount: 0,
+        paidAmount: 0,
+        zohoCount: 0,
+        manualCount: 0,
+    });
+
+    // Modal state
     const [modalOpen, setModalOpen] = useState(false);
     const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
     const [form, setForm] = useState({ ...emptyForm });
@@ -76,53 +119,122 @@ export default function AdminInvoices() {
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
+    // Modal user picker
+    const [modalUserQuery, setModalUserQuery] = useState("");
+    const [modalUserSearching, setModalUserSearching] = useState(false);
+    const [modalUserResults, setModalUserResults] = useState<UserResult[]>([]);
+    const [modalSelectedUser, setModalSelectedUser] = useState<UserResult | null>(null);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const searchUser = async () => {
-        const q = (searchUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") + "@" + APP_DOMAIN);
-        if (q === "@" + APP_DOMAIN) return;
-        setSearching(true);
+    // Load master invoice list
+    const fetchInvoices = async () => {
+        setLoading(true);
         try {
-            const data = await api.get("/admin/users", { search: q, limit: 5 });
-            const users: UserResult[] = data.users || [];
-            if (users.length === 0) {
-                toast.error("No user found with that username");
-                return;
-            }
-            // Auto-select if exact match, otherwise pick first
-            const exact = users.find(u => u.email.toLowerCase() === q.toLowerCase()) || users[0];
-            await selectUser(exact);
-        } catch {
-            toast.error("Search failed");
-        } finally {
-            setSearching(false);
-        }
-    };
+            if (selectedFilterUser) {
+                // If filtered by specific user
+                const data = await api.get(`/admin/invoices/user/${selectedFilterUser.id}`);
+                const list: Invoice[] = data.invoices || [];
+                setInvoices(list);
+                setTotal(list.length);
+            } else {
+                // Master list
+                const params: Record<string, any> = {
+                    page,
+                    limit,
+                };
+                if (searchQuery.trim()) params.search = searchQuery.trim();
+                if (statusFilter !== "ALL") params.status = statusFilter;
+                if (sourceFilter !== "ALL") params.source = sourceFilter;
 
-    const selectUser = async (user: UserResult) => {
-        setSelectedUser(user);
-        setLoadingInvoices(true);
-        try {
-            const data = await api.get(`/admin/invoices/user/${user.id}`);
-            setInvoices(data.invoices || []);
+                const data = await api.get("/admin/invoices", params);
+                setInvoices(data.invoices || []);
+                setTotal(data.total || 0);
+                if (data.stats) {
+                    setStats(data.stats);
+                }
+            }
         } catch (err: any) {
             toast.error(err?.message || "Failed to load invoices");
         } finally {
-            setLoadingInvoices(false);
+            setLoading(false);
         }
     };
 
-    const openCreate = () => {
+    useEffect(() => {
+        fetchInvoices();
+    }, [page, statusFilter, sourceFilter, selectedFilterUser]);
+
+    const handleSearchSubmit = (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        setPage(1);
+        fetchInvoices();
+    };
+
+    // User lookup inside "+ New Invoice" modal
+    const searchModalUsers = async () => {
+        const trimmed = modalUserQuery.trim();
+        if (!trimmed) return;
+        const q = trimmed.includes("@")
+            ? trimmed
+            : (trimmed.toLowerCase().replace(/[^a-z0-9._-]/g, "") + "@" + APP_DOMAIN);
+        setModalUserSearching(true);
+        try {
+            const data = await api.get("/admin/users", { search: q, limit: 5 });
+            let users: UserResult[] = data.users || [];
+            if (users.length === 0 && !trimmed.includes("@")) {
+                const fallbackData = await api.get("/admin/users", { search: trimmed, limit: 5 });
+                users = fallbackData.users || [];
+            }
+            setModalUserResults(users);
+            if (users.length === 0) {
+                toast.error("No users found matching that query");
+            }
+        } catch {
+            toast.error("User search failed");
+        } finally {
+            setModalUserSearching(false);
+        }
+    };
+
+    // Calculate amounts on base amount change
+    const handleBaseAmountChange = (val: string) => {
+        const base = parseFloat(val);
+        if (!isNaN(base) && base >= 0) {
+            const gst = Math.round(base * 0.18 * 100) / 100;
+            const total = Math.round((base + gst) * 100) / 100;
+            setForm(prev => ({
+                ...prev,
+                baseAmount: val,
+                gstAmount: String(gst),
+                totalAmount: String(total),
+            }));
+        } else {
+            setForm(prev => ({ ...prev, baseAmount: val }));
+        }
+    };
+
+    const openCreate = (preselectedUser?: UserResult | null) => {
         setEditingInvoice(null);
         setForm({ ...emptyForm });
         setPdfFile(null);
+        const userToSelect = preselectedUser || selectedFilterUser;
+        setModalSelectedUser(userToSelect || null);
+        setModalUserQuery("");
+        setModalUserResults([]);
         setModalOpen(true);
     };
 
     const openEdit = (inv: Invoice) => {
         setEditingInvoice(inv);
+        setModalSelectedUser({
+            id: inv.userId,
+            name: inv.userName,
+            email: inv.userEmail || "",
+        });
         setForm({
-            invoiceNumber: inv.invoiceNumber,
+            userId: String(inv.userId),
+            invoiceNumber: inv.invoiceNumber || "",
             invoiceDate: inv.invoiceDate?.slice(0, 10) || "",
             dueDate: inv.dueDate?.slice(0, 10) || "",
             paymentDate: inv.paymentDate?.slice(0, 10) || "",
@@ -142,31 +254,36 @@ export default function AdminInvoices() {
     };
 
     const handleSave = async () => {
-        if (!selectedUser) return;
+        if (!modalSelectedUser && !editingInvoice) {
+            return toast.error("Please select a user for this invoice");
+        }
         if (!form.invoiceNumber.trim()) return toast.error("Invoice number is required");
         if (!form.invoiceDate) return toast.error("Invoice date is required");
+
+        const targetUserId = modalSelectedUser?.id || editingInvoice?.userId;
+        if (!targetUserId) return toast.error("User is required");
 
         setSaving(true);
         const token = localStorage.getItem("token") || "";
 
         try {
             const fd = new FormData();
-            fd.append("userId", String(selectedUser.id));
+            fd.append("userId", String(targetUserId));
             fd.append("invoiceNumber", form.invoiceNumber.trim());
             fd.append("invoiceDate", form.invoiceDate);
-            if (form.dueDate)     fd.append("dueDate", form.dueDate);
+            if (form.dueDate) fd.append("dueDate", form.dueDate);
             if (form.paymentDate) fd.append("paymentDate", form.paymentDate);
-            if (form.expiryDate)  fd.append("expiryDate", form.expiryDate);
+            if (form.expiryDate) fd.append("expiryDate", form.expiryDate);
             if (form.renewalDate) fd.append("renewalDate", form.renewalDate);
-            if (form.planName)    fd.append("planName", form.planName);
+            if (form.planName) fd.append("planName", form.planName);
             if (form.itemDetails) fd.append("itemDetails", form.itemDetails);
-            if (form.baseAmount)  fd.append("baseAmount", form.baseAmount);
-            if (form.gstAmount)   fd.append("gstAmount", form.gstAmount);
+            if (form.baseAmount) fd.append("baseAmount", form.baseAmount);
+            if (form.gstAmount) fd.append("gstAmount", form.gstAmount);
             if (form.totalAmount) fd.append("totalAmount", form.totalAmount);
-            fd.append("currency", form.currency);
-            fd.append("status", form.status);
+            if (form.currency) fd.append("currency", form.currency);
+            if (form.status) fd.append("status", form.status);
             if (form.notes) fd.append("notes", form.notes);
-            if (pdfFile)    fd.append("pdfFile", pdfFile);
+            if (pdfFile) fd.append("pdfFile", pdfFile);
 
             let res: Response;
             if (editingInvoice) {
@@ -183,12 +300,12 @@ export default function AdminInvoices() {
                 });
             }
 
-            const result = await res.json();
-            if (!res.ok) throw new Error(result.error || "Save failed");
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Failed to save invoice");
 
-            toast.success(editingInvoice ? "Invoice updated" : "Invoice created");
+            toast.success(editingInvoice ? "Invoice updated" : "Invoice created successfully");
             setModalOpen(false);
-            await selectUser(selectedUser);
+            await fetchInvoices();
         } catch (e: any) {
             toast.error(e?.message || "Failed to save invoice");
         } finally {
@@ -197,12 +314,13 @@ export default function AdminInvoices() {
     };
 
     const handleDelete = async (inv: Invoice) => {
-        if (!confirm(`Delete invoice ${inv.invoiceNumber}? This cannot be undone.`)) return;
+        if (!confirm(`Are you sure you want to delete invoice ${inv.invoiceNumber}? This action cannot be undone.`)) return;
         setDeletingId(inv.id);
         try {
             await api.delete(`/admin/invoices/${inv.id}`);
             toast.success("Invoice deleted");
             setInvoices(prev => prev.filter(i => i.id !== inv.id));
+            setTotal(prev => Math.max(0, prev - 1));
         } catch {
             toast.error("Failed to delete invoice");
         } finally {
@@ -217,7 +335,10 @@ export default function AdminInvoices() {
             const res = await fetch(getApiUrl(`/invoices/download/${inv.id}`), {
                 headers: { Authorization: `Bearer ${token}` },
             });
-            if (!res.ok) throw new Error("Download failed");
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.error || "Download failed");
+            }
             const blob = await res.blob();
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -227,8 +348,9 @@ export default function AdminInvoices() {
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
-        } catch {
-            toast.error("Could not download PDF");
+            toast.success("Download started");
+        } catch (e: any) {
+            toast.error(e?.message || "Could not download PDF");
         } finally {
             setDownloadingId(null);
         }
@@ -237,239 +359,693 @@ export default function AdminInvoices() {
     const f = (key: keyof typeof emptyForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         setForm(prev => ({ ...prev, [key]: e.target.value }));
 
+    const formatINR = (amount?: number) => {
+        if (amount == null) return "₹0.00";
+        return "₹" + Number(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+
     return (
         <div className="space-y-6 p-6">
+            {/* Top Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Invoice Management</h1>
-                    <p className="text-muted-foreground text-sm mt-1">Attach historical invoices to user accounts</p>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+                        <Receipt className="w-7 h-7 text-primary" />
+                        Invoice Management
+                    </h1>
+                    <p className="text-muted-foreground text-sm mt-1">
+                        Comprehensive view of all customer invoices, Zoho Books billing, and manual attachments
+                    </p>
                 </div>
+                <div className="flex items-center gap-2">
+                    <Button onClick={() => fetchInvoices()} variant="outline" size="sm" className="gap-1">
+                        <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+                        Refresh
+                    </Button>
+                    <Button onClick={() => openCreate()} size="sm" className="gap-1 bg-primary text-primary-foreground">
+                        <Plus className="w-4 h-4" />
+                        Create Invoice
+                    </Button>
+                </div>
+            </div>
 
-                {/* User search */}
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="text-base">Find User</CardTitle>
-                        <CardDescription>Enter the WebMyDrive username</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex gap-2 max-w-lg">
-                            <div className="flex flex-1">
-                                <Input
-                                    placeholder="username"
-                                    value={searchUsername}
-                                    onChange={e => setSearchUsername(e.target.value)}
-                                    onKeyDown={e => e.key === "Enter" && searchUser()}
-                                    className="rounded-r-none"
-                                />
-                                <div className="h-10 flex items-center px-3 rounded-r border border-l-0 border-input bg-muted text-muted-foreground text-sm shrink-0">
-                                    @{APP_DOMAIN}
-                                </div>
-                            </div>
-                            <Button onClick={searchUser} disabled={searching} className="shrink-0">
-                                {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4 mr-1" />}
-                                Search
-                            </Button>
+            {/* KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card className="border-border/60 bg-card/60 shadow-sm">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Invoiced</p>
+                            <h3 className="text-2xl font-bold text-foreground mt-1">{formatINR(stats.totalAmount)}</h3>
+                            <p className="text-xs text-muted-foreground mt-0.5">{stats.totalCount} invoices total</p>
                         </div>
-
-                        {selectedUser && (
-                            <div className="mt-4 flex items-center gap-3 p-3 rounded-lg bg-primary/5 border border-primary/20 max-w-lg">
-                                <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-semibold text-sm">
-                                    {selectedUser.firstName?.[0]?.toUpperCase()}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <p className="font-medium text-foreground text-sm">{selectedUser.firstName} {selectedUser.lastName}</p>
-                                    <p className="text-xs text-muted-foreground truncate">{selectedUser.email}</p>
-                                </div>
-                                <button onClick={() => { setSelectedUser(null); setInvoices([]); }} className="text-muted-foreground hover:text-foreground">
-                                    <X className="w-4 h-4" />
-                                </button>
-                            </div>
-                        )}
+                        <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+                            <Receipt className="w-5 h-5" />
+                        </div>
                     </CardContent>
                 </Card>
 
-                {/* Invoice list */}
-                {selectedUser && (
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between">
-                            <div>
-                                <CardTitle className="flex items-center gap-2 text-base">
-                                    <FileText className="w-4 h-4 text-primary" />
-                                    Invoices for {selectedUser.firstName} {selectedUser.lastName}
-                                </CardTitle>
-                                <CardDescription>{invoices.length} invoice{invoices.length !== 1 ? "s" : ""}</CardDescription>
+                <Card className="border-border/60 bg-card/60 shadow-sm">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Paid Amount</p>
+                            <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                                {formatINR(stats.paidAmount)}
+                            </h3>
+                            <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5 flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Settled Payments
+                            </p>
+                        </div>
+                        <div className="w-11 h-11 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 className="w-5 h-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-border/60 bg-card/60 shadow-sm">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Zoho Synced</p>
+                            <h3 className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1">{stats.zohoCount}</h3>
+                            <p className="text-xs text-muted-foreground mt-0.5">Automated Gateway Invoices</p>
+                        </div>
+                        <div className="w-11 h-11 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                            <Cloud className="w-5 h-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-border/60 bg-card/60 shadow-sm">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Manual Invoices</p>
+                            <h3 className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-1">{stats.manualCount}</h3>
+                            <p className="text-xs text-muted-foreground mt-0.5">Offline & Historical Attachments</p>
+                        </div>
+                        <div className="w-11 h-11 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                            <FolderPlus className="w-5 h-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            {/* Filter & Search Bar */}
+            <Card className="border-border/60 shadow-sm">
+                <CardContent className="p-4 space-y-3">
+                    <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                        {/* Search */}
+                        <form onSubmit={handleSearchSubmit} className="flex-1 flex gap-2 max-w-lg">
+                            <div className="relative flex-1">
+                                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    type="text"
+                                    placeholder="Search by invoice #, customer name, email, or plan..."
+                                    value={searchQuery}
+                                    onChange={e => setSearchQuery(e.target.value)}
+                                    className="pl-9 h-9 text-sm"
+                                />
                             </div>
-                            <Button onClick={openCreate} size="sm" className="gap-1">
-                                <Plus className="w-4 h-4" />
-                                Add Invoice
+                            <Button type="submit" size="sm" variant="secondary" className="h-9 px-3">
+                                Search
                             </Button>
-                        </CardHeader>
-                        <CardContent>
-                            {loadingInvoices ? (
-                                <div className="flex justify-center py-10">
-                                    <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : invoices.length === 0 ? (
-                                <div className="flex flex-col items-center gap-2 py-10 text-center">
-                                    <FileText className="w-8 h-8 text-muted-foreground" />
-                                    <p className="text-sm text-muted-foreground">No invoices yet. Click "Add Invoice" to attach one.</p>
-                                </div>
-                            ) : (
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Invoice #</TableHead>
-                                            <TableHead>Date</TableHead>
-                                            <TableHead>Plan</TableHead>
-                                            <TableHead>Total</TableHead>
-                                            <TableHead>Status</TableHead>
-                                            <TableHead>Type</TableHead>
-                                            <TableHead className="text-right">Actions</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {invoices.map(inv => (
-                                            <TableRow key={inv.id}>
-                                                <TableCell className="font-mono text-sm">{inv.invoiceNumber}</TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
-                                                    {inv.invoiceDate ? format(new Date(inv.invoiceDate), "dd MMM yyyy") : "—"}
-                                                </TableCell>
-                                                <TableCell className="text-xs max-w-[120px] truncate">{inv.planName || "—"}</TableCell>
-                                                <TableCell className="font-semibold text-sm">
-                                                    {inv.totalAmount != null ? `₹${Number(inv.totalAmount).toLocaleString("en-IN")}` : "—"}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="secondary" className={
-                                                        inv.status === "PAID" ? "bg-success/10 text-success" :
-                                                        inv.status === "CANCELLED" ? "bg-destructive/10 text-destructive" :
-                                                        "bg-muted text-muted-foreground"
-                                                    }>
-                                                        {inv.status}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="secondary" className="bg-muted text-muted-foreground text-xs">
-                                                        {inv.source}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="flex items-center justify-end gap-1">
-                                                        {inv.hasPdf ? (
-                                                            <Button size="icon" variant="ghost" className="w-7 h-7" disabled={downloadingId === inv.id} onClick={() => handleDownload(inv)}>
-                                                                {downloadingId === inv.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                                                            </Button>
-                                                        ) : null}
-                                                        <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(inv)}>
-                                                            <Pencil className="w-3 h-3" />
-                                                        </Button>
-                                                        <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive hover:text-destructive" disabled={deletingId === inv.id} onClick={() => handleDelete(inv)}>
-                                                            {deletingId === inv.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
+                        </form>
+
+                        {/* Status & Source dropdown filters */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="w-36">
+                                <Select value={statusFilter} onValueChange={v => { setStatusFilter(v); setPage(1); }}>
+                                    <SelectTrigger className="h-9 text-xs">
+                                        <SelectValue placeholder="All Statuses" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">All Statuses</SelectItem>
+                                        <SelectItem value="PAID">Paid</SelectItem>
+                                        <SelectItem value="PENDING">Pending</SelectItem>
+                                        <SelectItem value="VOID">Void / Cancelled</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="w-36">
+                                <Select value={sourceFilter} onValueChange={v => { setSourceFilter(v); setPage(1); }}>
+                                    <SelectTrigger className="h-9 text-xs">
+                                        <SelectValue placeholder="All Sources" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">All Sources</SelectItem>
+                                        <SelectItem value="SYSTEM">Zoho Books</SelectItem>
+                                        <SelectItem value="MANUAL">Manual</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            {(searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || selectedFilterUser) && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        setSearchQuery("");
+                                        setStatusFilter("ALL");
+                                        setSourceFilter("ALL");
+                                        setSelectedFilterUser(null);
+                                        setPage(1);
+                                    }}
+                                    className="h-9 text-xs text-muted-foreground hover:text-foreground gap-1"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                    Reset
+                                </Button>
                             )}
-                        </CardContent>
-                    </Card>
-                )}
-            {/* Create / Edit modal */}
+                        </div>
+                    </div>
+
+                    {/* Active user filter pill if applicable */}
+                    {selectedFilterUser && (
+                        <div className="flex items-center gap-2 pt-1 border-t border-border/40 text-xs">
+                            <span className="text-muted-foreground">Filtering by user:</span>
+                            <Badge variant="secondary" className="gap-1 pr-1 font-normal">
+                                {selectedFilterUser.name || selectedFilterUser.email}
+                                <button
+                                    onClick={() => setSelectedFilterUser(null)}
+                                    className="hover:bg-muted-foreground/20 rounded p-0.5"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </Badge>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+
+            {/* Invoices Master Table */}
+            <Card className="border-border/60 shadow-sm">
+                <CardHeader className="p-4 pb-0 flex flex-row items-center justify-between">
+                    <div>
+                        <CardTitle className="text-base font-semibold">
+                            {selectedFilterUser ? `Invoices for ${selectedFilterUser.name || selectedFilterUser.email}` : "All Invoices"}
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Showing {invoices.length} of {total} invoice{total !== 1 ? "s" : ""}
+                        </CardDescription>
+                    </div>
+                </CardHeader>
+                <CardContent className="p-0 mt-3">
+                    <Table>
+                        <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                                <TableHead className="w-[140px]">Invoice #</TableHead>
+                                <TableHead>Customer</TableHead>
+                                <TableHead>Plan & Details</TableHead>
+                                <TableHead>Amount</TableHead>
+                                <TableHead>Invoice Date</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Source</TableHead>
+                                <TableHead className="text-center w-[70px]">PDF</TableHead>
+                                <TableHead className="text-right w-[100px]">Actions</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableRow>
+                                    <TableCell colSpan={9} className="text-center py-12">
+                                        <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                                            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                                            <span className="text-xs">Loading invoices...</span>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            ) : invoices.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={9} className="text-center py-12">
+                                        <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                                            <FileText className="w-10 h-10 stroke-1 text-muted-foreground/50" />
+                                            <p className="text-sm font-medium">No invoices found</p>
+                                            <p className="text-xs max-w-sm">
+                                                {searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL"
+                                                    ? "Try clearing your filters or searching with a different keyword."
+                                                    : "Click \"Create Invoice\" to attach an invoice to a customer."}
+                                            </p>
+                                            <Button onClick={() => openCreate()} size="sm" variant="outline" className="mt-2 text-xs">
+                                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                                Create First Invoice
+                                            </Button>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                invoices.map(inv => (
+                                    <TableRow key={inv.id} className="hover:bg-muted/40 transition-colors">
+                                        {/* Invoice # */}
+                                        <TableCell className="font-mono font-medium text-xs text-foreground">
+                                            <div className="flex items-center gap-1.5">
+                                                <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+                                                <span className="truncate">{inv.invoiceNumber}</span>
+                                            </div>
+                                        </TableCell>
+
+                                        {/* Customer */}
+                                        <TableCell>
+                                            <div className="flex items-center gap-2 min-w-[140px]">
+                                                <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                                                    {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-medium text-foreground truncate">
+                                                        {inv.userName || "Customer #" + inv.userId}
+                                                    </p>
+                                                    <p className="text-[11px] text-muted-foreground truncate">
+                                                        {inv.userEmail || "User ID: " + inv.userId}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </TableCell>
+
+                                        {/* Plan & Details */}
+                                        <TableCell>
+                                            <div className="text-xs">
+                                                <span className="font-medium text-foreground">{inv.planName || "—"}</span>
+                                                {inv.itemDetails && (
+                                                    <p className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                                                        {inv.itemDetails}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </TableCell>
+
+                                        {/* Amount */}
+                                        <TableCell>
+                                            <div className="text-xs">
+                                                <span className="font-semibold text-foreground">{formatINR(inv.totalAmount)}</span>
+                                                {inv.gstAmount != null && inv.gstAmount > 0 && (
+                                                    <p className="text-[10px] text-muted-foreground">
+                                                        GST: {formatINR(inv.gstAmount)}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </TableCell>
+
+                                        {/* Invoice Date */}
+                                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                            {inv.invoiceDate ? format(new Date(inv.invoiceDate), "dd MMM yyyy") : "—"}
+                                        </TableCell>
+
+                                        {/* Status */}
+                                        <TableCell>
+                                            <Badge
+                                                variant="outline"
+                                                className={`text-[11px] font-medium uppercase ${
+                                                    inv.status === "PAID"
+                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
+                                                        : inv.status === "PENDING"
+                                                        ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+                                                        : "bg-muted text-muted-foreground"
+                                                }`}
+                                            >
+                                                {inv.status}
+                                            </Badge>
+                                        </TableCell>
+
+                                        {/* Source */}
+                                        <TableCell>
+                                            <Badge
+                                                variant="secondary"
+                                                className="text-[10px] font-medium tracking-wide uppercase"
+                                            >
+                                                {inv.source === "SYSTEM" ? "Zoho Books" : "Manual"}
+                                            </Badge>
+                                        </TableCell>
+
+                                        {/* PDF */}
+                                        <TableCell className="text-center">
+                                            {inv.hasPdf ? (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10"
+                                                    title="Download Invoice PDF"
+                                                    disabled={downloadingId === inv.id}
+                                                    onClick={() => handleDownload(inv)}
+                                                >
+                                                    {downloadingId === inv.id ? (
+                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    ) : (
+                                                        <Download className="w-3.5 h-3.5" />
+                                                    )}
+                                                </Button>
+                                            ) : (
+                                                <span className="text-[11px] text-muted-foreground/50">—</span>
+                                            )}
+                                        </TableCell>
+
+                                        {/* Actions */}
+                                        <TableCell className="text-right">
+                                            <div className="flex items-center justify-end gap-1">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                                    title="Edit Metadata"
+                                                    onClick={() => openEdit(inv)}
+                                                >
+                                                    <Pencil className="w-3.5 h-3.5" />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-7 w-7 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                                                    title="Delete Invoice"
+                                                    disabled={deletingId === inv.id}
+                                                    onClick={() => handleDelete(inv)}
+                                                >
+                                                    {deletingId === inv.id ? (
+                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    ) : (
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    )}
+                                                </Button>
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                ))
+                            )}
+                        </TableBody>
+                    </Table>
+
+                    {/* Pagination */}
+                    {total > limit && (
+                        <div className="flex items-center justify-between px-4 py-3 border-t border-border/50 text-xs">
+                            <span className="text-muted-foreground">
+                                Page {page} of {Math.ceil(total / limit)}
+                            </span>
+                            <div className="flex gap-1">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={page <= 1}
+                                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                                    className="h-7 text-xs"
+                                >
+                                    Previous
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={page >= Math.ceil(total / limit)}
+                                    onClick={() => setPage(p => p + 1)}
+                                    className="h-7 text-xs"
+                                >
+                                    Next
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+
+            {/* Create / Edit Invoice Dialog */}
             <Dialog open={modalOpen} onOpenChange={setModalOpen}>
                 <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>{editingInvoice ? "Edit Invoice" : "Add Invoice"}</DialogTitle>
+                        <DialogTitle className="text-lg font-semibold flex items-center gap-2">
+                            <Receipt className="w-5 h-5 text-primary" />
+                            {editingInvoice ? `Edit Invoice: ${editingInvoice.invoiceNumber}` : "Create New Invoice"}
+                        </DialogTitle>
                     </DialogHeader>
 
-                    <div className="grid grid-cols-2 gap-4 mt-2">
-                        <div className="space-y-1">
-                            <Label>Invoice Number <span className="text-destructive">*</span></Label>
-                            <Input placeholder="WMD-2021-001" value={form.invoiceNumber} onChange={f("invoiceNumber")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Invoice Date <span className="text-destructive">*</span></Label>
-                            <Input type="date" value={form.invoiceDate} onChange={f("invoiceDate")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Payment Date</Label>
-                            <Input type="date" value={form.paymentDate} onChange={f("paymentDate")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Due Date</Label>
-                            <Input type="date" value={form.dueDate} onChange={f("dueDate")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Plan Expiry Date</Label>
-                            <Input type="date" value={form.expiryDate} onChange={f("expiryDate")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Renewal Date</Label>
-                            <Input type="date" value={form.renewalDate} onChange={f("renewalDate")} />
-                        </div>
-                        <div className="col-span-2 space-y-1">
-                            <Label>Plan Name</Label>
-                            <Input placeholder="Google Workspace Business Starter" value={form.planName} onChange={f("planName")} />
-                        </div>
-                        <div className="col-span-2 space-y-1">
-                            <Label>Item Details</Label>
-                            <Textarea placeholder="Describe the items / services billed" rows={3} value={form.itemDetails} onChange={f("itemDetails")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Base Amount (₹)</Label>
-                            <Input type="number" min="0" step="0.01" placeholder="0.00" value={form.baseAmount} onChange={f("baseAmount")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>GST Amount (₹)</Label>
-                            <Input type="number" min="0" step="0.01" placeholder="0.00" value={form.gstAmount} onChange={f("gstAmount")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Total Amount (₹)</Label>
-                            <Input type="number" min="0" step="0.01" placeholder="0.00" value={form.totalAmount} onChange={f("totalAmount")} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label>Status</Label>
-                            <Select value={form.status} onValueChange={v => setForm(p => ({ ...p, status: v }))}>
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="PAID">PAID</SelectItem>
-                                    <SelectItem value="PENDING">PENDING</SelectItem>
-                                    <SelectItem value="CANCELLED">CANCELLED</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="col-span-2 space-y-1">
-                            <Label>Internal Notes</Label>
-                            <Textarea placeholder="Optional admin notes (not visible to customer)" rows={2} value={form.notes} onChange={f("notes")} />
-                        </div>
-                        <div className="col-span-2 space-y-1">
-                            <Label>PDF Invoice {editingInvoice ? "(leave blank to keep existing)" : ""}</Label>
-                            <div className="flex items-center gap-2">
+                    <div className="space-y-4 py-2">
+                        {/* User Picker (only editable when creating) */}
+                        {!editingInvoice ? (
+                            <div className="space-y-2 p-3 rounded-lg bg-muted/40 border border-border/60">
+                                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Target Customer <span className="text-destructive">*</span>
+                                </Label>
+
+                                {modalSelectedUser ? (
+                                    <div className="flex items-center justify-between p-2 rounded-md bg-background border border-border">
+                                        <div className="flex items-center gap-2.5">
+                                            <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">
+                                                {(modalSelectedUser.name || modalSelectedUser.email)?.[0]?.toUpperCase()}
+                                            </div>
+                                            <div>
+                                                <p className="text-xs font-medium text-foreground">
+                                                    {modalSelectedUser.name || modalSelectedUser.email}
+                                                </p>
+                                                <p className="text-[11px] text-muted-foreground">{modalSelectedUser.email}</p>
+                                            </div>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => setModalSelectedUser(null)}
+                                            className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                                        >
+                                            Change
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <div className="flex gap-2">
+                                            <Input
+                                                placeholder={`Username or email (e.g. khushi or user@${APP_DOMAIN})`}
+                                                value={modalUserQuery}
+                                                onChange={e => setModalUserQuery(e.target.value)}
+                                                onKeyDown={e => e.key === "Enter" && (e.preventDefault(), searchModalUsers())}
+                                                className="h-8 text-xs"
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={searchModalUsers}
+                                                disabled={modalUserSearching || !modalUserQuery.trim()}
+                                                className="h-8 text-xs px-3"
+                                            >
+                                                {modalUserSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Lookup"}
+                                            </Button>
+                                        </div>
+
+                                        {modalUserResults.length > 0 && (
+                                            <div className="border border-border/80 rounded-md divide-y divide-border/60 bg-background max-h-36 overflow-y-auto">
+                                                {modalUserResults.map(u => (
+                                                    <div
+                                                        key={u.id}
+                                                        onClick={() => {
+                                                            setModalSelectedUser(u);
+                                                            setModalUserResults([]);
+                                                        }}
+                                                        className="p-2 flex items-center justify-between hover:bg-muted/50 cursor-pointer transition-colors"
+                                                    >
+                                                        <div>
+                                                            <p className="text-xs font-medium text-foreground">{u.name || u.email}</p>
+                                                            <p className="text-[11px] text-muted-foreground">{u.email}</p>
+                                                        </div>
+                                                        <Button size="sm" variant="ghost" className="h-6 text-xs text-primary">
+                                                            Select
+                                                        </Button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="p-2.5 rounded-md bg-muted/30 border border-border/40 flex items-center justify-between">
+                                <div>
+                                    <span className="text-[11px] text-muted-foreground block">Customer:</span>
+                                    <span className="text-xs font-medium text-foreground">
+                                        {modalSelectedUser?.name || modalSelectedUser?.email || "User #" + editingInvoice.userId}
+                                    </span>
+                                </div>
+                                <Badge variant="outline" className="text-[10px]">ID: {editingInvoice.userId}</Badge>
+                            </div>
+                        )}
+
+                        {/* Invoice Essentials */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <Label className="text-xs">Invoice Number <span className="text-destructive">*</span></Label>
                                 <Input
+                                    placeholder="e.g. INV-2026-001"
+                                    value={form.invoiceNumber}
+                                    onChange={f("invoiceNumber")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs">Invoice Date <span className="text-destructive">*</span></Label>
+                                <Input
+                                    type="date"
+                                    value={form.invoiceDate}
+                                    onChange={f("invoiceDate")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs">Plan Name</Label>
+                                <Input
+                                    placeholder="e.g. Standard 1 TB (Yearly)"
+                                    value={form.planName}
+                                    onChange={f("planName")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs">Status</Label>
+                                <Select value={form.status} onValueChange={v => setForm(p => ({ ...p, status: v }))}>
+                                    <SelectTrigger className="h-8 text-xs">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="PAID">PAID</SelectItem>
+                                        <SelectItem value="PENDING">PENDING</SelectItem>
+                                        <SelectItem value="VOID">VOID / CANCELLED</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        {/* Financial Amounts with Auto GST */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-muted/20 border border-border/40">
+                            <div className="space-y-1">
+                                <Label className="text-xs">Base Amount (₹)</Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={form.baseAmount}
+                                    onChange={e => handleBaseAmountChange(e.target.value)}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs">GST Amount 18% (₹)</Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={form.gstAmount}
+                                    onChange={f("gstAmount")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs font-semibold">Total Amount (₹)</Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={form.totalAmount}
+                                    onChange={f("totalAmount")}
+                                    className="h-8 text-xs font-semibold"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Dates */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="space-y-1">
+                                <Label className="text-xs">Payment Date</Label>
+                                <Input
+                                    type="date"
+                                    value={form.paymentDate}
+                                    onChange={f("paymentDate")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs">Due Date</Label>
+                                <Input
+                                    type="date"
+                                    value={form.dueDate}
+                                    onChange={f("dueDate")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs">Renewal / Expiry Date</Label>
+                                <Input
+                                    type="date"
+                                    value={form.renewalDate}
+                                    onChange={f("renewalDate")}
+                                    className="h-8 text-xs"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Details & Notes */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                                <Label className="text-xs">Item Details / Line Item</Label>
+                                <Textarea
+                                    placeholder="Specific details shown on bill"
+                                    rows={2}
+                                    value={form.itemDetails}
+                                    onChange={f("itemDetails")}
+                                    className="text-xs resize-none"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs">Internal Notes</Label>
+                                <Textarea
+                                    placeholder="Admin notes or payment reference"
+                                    rows={2}
+                                    value={form.notes}
+                                    onChange={f("notes")}
+                                    className="text-xs resize-none"
+                                />
+                            </div>
+                        </div>
+
+                        {/* PDF Attachment Upload */}
+                        <div className="space-y-1 pt-1">
+                            <Label className="text-xs">
+                                Attach PDF Invoice <span className="text-muted-foreground font-normal">(Max 10 MB)</span>
+                            </Label>
+                            <div className="flex items-center gap-2">
+                                <input
                                     ref={fileInputRef}
                                     type="file"
                                     accept="application/pdf"
-                                    className="cursor-pointer"
                                     onChange={e => setPdfFile(e.target.files?.[0] || null)}
+                                    className="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-primary file:text-primary-foreground hover:file:cursor-pointer"
                                 />
                                 {pdfFile && (
-                                    <button onClick={() => { setPdfFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }} className="text-muted-foreground hover:text-foreground shrink-0">
-                                        <X className="w-4 h-4" />
-                                    </button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => {
+                                            setPdfFile(null);
+                                            if (fileInputRef.current) fileInputRef.current.value = "";
+                                        }}
+                                        className="h-7 text-xs text-destructive hover:bg-destructive/10"
+                                    >
+                                        Remove
+                                    </Button>
                                 )}
                             </div>
-                            <p className="text-xs text-muted-foreground">PDF only, max 10 MB</p>
+                            {editingInvoice && editingInvoice.hasPdf === 1 && !pdfFile && (
+                                <p className="text-[11px] text-muted-foreground">
+                                    Current invoice has an attached PDF. Uploading a new file will replace it.
+                                </p>
+                            )}
                         </div>
                     </div>
 
-                    <div className="flex justify-end gap-2 mt-4">
-                        <Button variant="outline" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</Button>
-                        <Button onClick={handleSave} disabled={saving}>
-                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                    <DialogFooter className="gap-2 sm:gap-0 mt-3">
+                        <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button type="button" size="sm" onClick={handleSave} disabled={saving} className="gap-1">
+                            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                             {editingInvoice ? "Save Changes" : "Create Invoice"}
                         </Button>
-                    </div>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>

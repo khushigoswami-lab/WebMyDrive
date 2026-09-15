@@ -310,6 +310,7 @@ $router->get('/api/cron/run-renewals',  [InternalController::class, 'runRenewals
 // ── Invoices ──────────────────────────────────────────────────────────────────
 $router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);
 $router->get('/api/invoices/download/:id',              [InvoiceController::class, 'downloadPdf'],      $auth);
+$router->get('/api/admin/invoices',                     [InvoiceController::class, 'adminListAll'],      $adminOnly);
 $router->get('/api/admin/invoices/user/:userId',        [InvoiceController::class, 'adminListForUser'], $adminOnly);
 $router->post('/api/admin/invoices',                    [InvoiceController::class, 'adminCreate'],      $adminOnly);
 $router->put('/api/admin/invoices/:id',                 [InvoiceController::class, 'adminUpdate'],      $adminOnly);
