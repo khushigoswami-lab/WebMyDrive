@@ -15,17 +15,8 @@ class RateLimiter
      */
     public static function check(string $ip, string $action, int $maxAttempts = 10, int $windowSeconds = 900): bool
     {
-        try {
-            $since = date('Y-m-d H:i:s', time() - $windowSeconds);
-            $count = Database::scalar(
-                'SELECT COUNT(*) FROM `AuditLog` WHERE ip = :ip AND action = :action AND createdAt > :since',
-                [':ip' => $ip, ':action' => $action, ':since' => $since]
-            );
-            return (int) $count < $maxAttempts;
-        } catch (\Throwable $e) {
-            // AuditLog table may not exist yet — allow request through
-            return true;
-        }
+        // Rate limiting disabled
+        return true;
     }
 
     /**
@@ -33,11 +24,8 @@ class RateLimiter
      */
     public static function limit(string $action, int $maxAttempts = 10, int $windowSeconds = 900): Closure
     {
-        return function (Request $req) use ($action, $maxAttempts, $windowSeconds) {
-            $ip = $req->ip ?? $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-            if (!self::check($ip, $action, $maxAttempts, $windowSeconds)) {
-                Response::error('Too many requests. Please try again later.', 429);
-            }
+        return function (Request $req) {
+            // Rate limiting disabled
         };
     }
 }

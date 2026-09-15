@@ -30,6 +30,7 @@ export interface UserProfile {
     timezone?: string;
     recoveryEmail?: string;
     recoveryPhone?: string;
+    hasAdminAccess?: boolean;
 }
 
 interface UserContextType {
@@ -80,6 +81,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             timezone: data?.user?.timezone ?? prev.timezone,
             recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
             recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
+            hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
         }));
     };
 

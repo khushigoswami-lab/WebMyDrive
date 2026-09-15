@@ -1,0 +1,33 @@
+FROM php:8.2-apache
+
+# Install required extensions
+RUN apt-get update && apt-get install -y \
+    libcurl4-openssl-dev \
+    pkg-config \
+    libssl-dev \
+    unzip \
+    libzip-dev \
+    && docker-php-ext-install pdo pdo_mysql curl zip
+
+# Enable Apache mod_rewrite
+RUN a2enmod rewrite
+
+# Update Apache DocumentRoot
+ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf
+RUN sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
+
+# Set working directory
+WORKDIR /var/www/html/public
+
+# Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Install Google API Client for the test environment
+# We install it in /var/www/html/google_api so it mirrors the production structure roughly
+# (but lives inside our local repo during tests)
+RUN mkdir -p /var/www/html/google_api && \
+    cd /var/www/html/google_api && \
+    composer require google/apiclient:^2.15.0
+
+# The local code will be mounted here by docker-compose

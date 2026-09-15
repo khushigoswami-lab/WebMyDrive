@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS "User" (
   isDisabled            TINYINT NOT NULL DEFAULT 0,
   passwordResetRequired TINYINT NOT NULL DEFAULT 0,
   first_login           TINYINT NOT NULL DEFAULT 0,
+  hasAdminAccess        TINYINT NOT NULL DEFAULT 0,
   distributorId         INT,
   createdAt             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updatedAt             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

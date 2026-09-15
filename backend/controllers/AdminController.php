@@ -179,6 +179,7 @@ class AdminController
                 'planMismatch' => $planMismatch,
                 'status'       => $u['wsStatus'] ?? 'NO_WORKSPACE',
                 'isDisabled'   => (bool) ($u['isDisabled'] ?? false),
+                'hasAdminAccess'=> (bool) ($u['hasAdminAccess'] ?? false),
                 'deletedAt'    => $u['deletedAt'] ?? null,
                 'phone'        => $u['phone'] ?? null,
                 'recoveryEmail'=> $u['recoveryEmail'] ?? null,
@@ -613,6 +614,35 @@ class AdminController
             'user'         => $updated,
             'googleSynced' => $googleSynced,
             'message'      => 'User updated successfully',
+        ]);
+    }
+
+    public function toggleManagementAccess(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT id, email, hasAdminAccess FROM `User` WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $enabled = isset($req->body['enabled']) ? (bool) $req->body['enabled'] : !(bool) $user['hasAdminAccess'];
+
+        Database::execute(
+            'UPDATE `User` SET hasAdminAccess = :val WHERE id = :id',
+            [':val' => $enabled ? 1 : 0, ':id' => $id]
+        );
+
+        AuditService::log('ADMIN_MANAGEMENT_ACCESS_TOGGLED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId'   => $id,
+            'email'          => $user['email'],
+            'hasAdminAccess' => $enabled,
+        ]);
+
+        Response::json([
+            'success'        => true,
+            'userId'         => $id,
+            'hasAdminAccess' => $enabled,
+            'message'        => $enabled ? 'Management access granted to user portal' : 'Management access revoked',
         ]);
     }
 
@@ -3503,4 +3533,240 @@ class AdminController
 
         Response::json(['success' => true]);
     }
+
+    // ── Google Workspace Automation Extensions ────────────────────────────────
+
+    private function resolveWorkspaceEmailForUser(int $userId): ?string
+    {
+        $ws = Database::queryOne(
+            'SELECT googleCustomerId, metadata FROM `Workspace`
+             WHERE userId = :uid AND status = \'ACTIVE\'
+             ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $email = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+        if ($email && GoogleWorkspaceService::isProvisioned($email)) {
+            return $email;
+        }
+        $user = Database::queryOne('SELECT email, displayEmail FROM `User` WHERE id = :uid', [':uid' => $userId]);
+        if ($user) {
+            if (!empty($user['displayEmail']) && GoogleWorkspaceService::isProvisioned($user['displayEmail'])) {
+                return $user['displayEmail'];
+            }
+            if (!empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
+                return $user['email'];
+            }
+        }
+        return null;
+    }
+
+    public function generateUserBackupCodes(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::generateBackupCodes($wsEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to generate backup codes', 500);
+            return;
+        }
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_GENERATED_BACKUP_CODES', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'count'          => count($res['codes'] ?? []),
+        ]);
+
+        Response::json([
+            'success' => true,
+            'codes'   => $res['codes'] ?? [],
+            'email'   => $wsEmail,
+        ]);
+    }
+
+    public function getUserBackupCodes(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['codes' => [], 'provisioned' => false, 'email' => null]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::listBackupCodes($wsEmail);
+        Response::json([
+            'success'     => $res['success'] ?? false,
+            'codes'       => $res['codes'] ?? [],
+            'provisioned' => true,
+            'email'       => $wsEmail,
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function getUserDriveTrash(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['files' => [], 'provisioned' => false]);
+            return;
+        }
+
+        $pageSize = (int)($req->query['pageSize'] ?? 50);
+        $res = GoogleWorkspaceService::getDriveTrash($wsEmail, $pageSize);
+
+        Response::json([
+            'provisioned' => true,
+            'success'     => $res['success'] ?? false,
+            'files'       => $res['files'] ?? [],
+            'email'       => $wsEmail,
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function restoreUserDriveTrashFile(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        $fileId = trim((string)($req->body['fileId'] ?? ''));
+        if (!$userId || !$fileId) Response::error('User ID and File ID required', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::restoreDriveTrashFile($wsEmail, $fileId);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to restore file', 500);
+            return;
+        }
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_RESTORED_USER_DRIVE_FILE', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'fileId'         => $fileId,
+            'name'           => $res['name'] ?? null,
+        ]);
+
+        Response::json([
+            'success' => true,
+            'fileId'  => $fileId,
+            'name'    => $res['name'] ?? null,
+        ]);
+    }
+
+    public function getUserSendAs(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['sendAs' => [], 'provisioned' => false, 'email' => null]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::listSendAsAddresses($wsEmail);
+        Response::json([
+            'provisioned' => true,
+            'success'     => $res['success'] ?? false,
+            'sendAs'      => $res['sendAs'] ?? [],
+            'email'       => $wsEmail,
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function addUserSendAs(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $sendAsEmail = strtolower(trim((string)($req->body['sendAsEmail'] ?? '')));
+        $displayName = trim((string)($req->body['displayName'] ?? ''));
+        $replyTo     = isset($req->body['replyTo']) ? trim((string)$req->body['replyTo']) : null;
+        $treatAsAlias = (bool)($req->body['treatAsAlias'] ?? true);
+
+        if (!$sendAsEmail || !filter_var($sendAsEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid email address is required', 400);
+            return;
+        }
+        if (!$displayName) {
+            Response::error('Display name is required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::createSendAsAddress($wsEmail, $sendAsEmail, $displayName, $replyTo, $treatAsAlias);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to add Send-As address', 500);
+            return;
+        }
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_ADDED_USER_SEND_AS', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'sendAsEmail'    => $sendAsEmail,
+            'displayName'    => $displayName,
+        ]);
+
+        Response::json([
+            'success'     => true,
+            'sendAsEmail' => $res['sendAsEmail'] ?? $sendAsEmail,
+            'displayName' => $res['displayName'] ?? $displayName,
+        ]);
+    }
+
+    public function deleteUserSendAs(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $sendAsEmail = strtolower(trim((string)($req->body['sendAsEmail'] ?? $req->query['email'] ?? '')));
+        if (!$sendAsEmail) {
+            Response::error('sendAsEmail required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::deleteSendAsAddress($wsEmail, $sendAsEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to delete Send-As address', 500);
+            return;
+        }
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_DELETED_USER_SEND_AS', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'sendAsEmail'    => $sendAsEmail,
+        ]);
+
+        Response::json(['success' => true]);
+    }
 }
+

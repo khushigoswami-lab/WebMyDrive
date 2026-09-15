@@ -52,6 +52,10 @@ class Logger
     {
         self::write('WARN', $message, $context);
     }
+    public static function warning(string $message, array $context = []): void
+    {
+        self::warn($message, $context);
+    }
     public static function error(string $message, array $context = []): void
     {
         self::write('ERROR', $message, $context);

@@ -98,6 +98,7 @@ $adminOnly = [
     [AuthMiddleware::class, 'authenticate'],
     AuthMiddleware::authorize(['ADMIN', 'SUPERADMIN']),
 ];
+$managementAccess = AuthMiddleware::managementOnly();
 
 // ── Health ────────────────────────────────────────────────────────────────────
 $router->get('/api/health', function (Request $req) {
@@ -124,23 +125,24 @@ $router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLook
 $router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
 $router->post('/api/admin/config', [AdminController::class, 'updateConfig'], $adminOnly);
 $router->get('/api/admin/kpis', [AdminController::class, 'getKpis'], $adminOnly);
-$router->get('/api/admin/users', [AdminController::class, 'getUsers'], $adminOnly);
-$router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $adminOnly);
+$router->get('/api/admin/users', [AdminController::class, 'getUsers'], $managementAccess);
+$router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
 $router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
 $router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'resetUserPassword'], $adminOnly);
 $router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
-$router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $adminOnly);
-$router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $adminOnly);
-$router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $adminOnly);
-$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $adminOnly);
-$router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $adminOnly);
-$router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $adminOnly);
-$router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $adminOnly);
-$router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $adminOnly);
-$router->delete('/api/admin/users/:id/aliases/:aliasId',[AdminController::class, 'deleteUserAlias'],          $adminOnly);
-$router->get('/api/admin/users/:id/aliases/export',     [AdminController::class, 'exportUserAliases'],        $adminOnly);
+$router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
+$router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $managementAccess);
+$router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
+$router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
+$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
+$router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
+$router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);
+$router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $managementAccess);
+$router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $managementAccess);
+$router->delete('/api/admin/users/:id/aliases/:aliasId',[AdminController::class, 'deleteUserAlias'],          $managementAccess);
+$router->get('/api/admin/users/:id/aliases/export',     [AdminController::class, 'exportUserAliases'],        $managementAccess);
 $router->post('/api/admin/users/:id/reactivate',              [AdminController::class, 'reactivateUser'],           $adminOnly);
 $router->post('/api/admin/users/:id/send-reactivation-link', [AdminController::class, 'sendReactivationLink'],   $adminOnly);
 // Public reactivation endpoints (no auth)
@@ -191,6 +193,13 @@ $router->post('/api/admin/orders/:id/send-bill',      [AdminController::class, '
 $router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, 'previewInvoice'],  $adminOnly);
 $router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
 $router->post('/api/admin/invoices/:id/void-draft',   [AdminController::class, 'voidInvoice'],     $adminOnly);
+$router->post('/api/admin/users/:id/backup-codes',    [AdminController::class, 'generateUserBackupCodes'], $adminOnly);
+$router->get('/api/admin/users/:id/backup-codes',     [AdminController::class, 'getUserBackupCodes'],      $adminOnly);
+$router->get('/api/admin/users/:id/drive-trash',      [AdminController::class, 'getUserDriveTrash'],       $adminOnly);
+$router->post('/api/admin/users/:id/drive-trash/restore', [AdminController::class, 'restoreUserDriveTrashFile'], $adminOnly);
+$router->get('/api/admin/users/:id/send-as',              [AdminController::class, 'getUserSendAs'],            $adminOnly);
+$router->post('/api/admin/users/:id/send-as',             [AdminController::class, 'addUserSendAs'],            $adminOnly);
+$router->delete('/api/admin/users/:id/send-as',           [AdminController::class, 'deleteUserSendAs'],         $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [
@@ -215,6 +224,7 @@ $router->get('/api/user/login-history', [UserController::class, 'getLoginHistory
 $router->get('/api/user/sessions', [UserController::class, 'getSessions'], $auth);
 $router->delete('/api/user/sessions/:id', [UserController::class, 'revokeSession'], $auth);
 $router->get('/api/user/shared-drives', [UserController::class, 'getSharedDrives'], $auth);
+$router->post('/api/user/shared-drives', [UserController::class, 'createSharedDrive'], $auth);
 $router->post('/api/user/refresh-workspace-data', [UserController::class, 'refreshWorkspaceData'], $auth);
 $router->get('/api/user/workspace-security', [UserController::class, 'getWorkspaceSecurity'], $auth);
 $router->get('/api/user/current-plan',     [UserController::class, 'getCurrentPlan'],    $auth);
@@ -235,6 +245,20 @@ $router->delete('/api/user/account',             [UserController::class, 'delete
 $router->get('/api/user/aliases',                [UserController::class, 'getAliases'],            $auth);
 $router->post('/api/user/aliases',               [UserController::class, 'createAlias'],           $auth);
 $router->delete('/api/user/aliases/:id',         [UserController::class, 'deleteAlias'],           $auth);
+
+// Automation extensions: Backup codes, Drive Trash, Gmail
+$router->get('/api/user/backup-codes',           [UserController::class, 'getBackupCodes'],         $auth);
+$router->post('/api/user/backup-codes/generate', [UserController::class, 'generateBackupCodes'],   $auth);
+$router->get('/api/user/drive/trash',            [UserController::class, 'getDriveTrash'],          $auth);
+$router->post('/api/user/drive/trash/restore',   [UserController::class, 'restoreDriveTrashFile'],  $auth);
+$router->get('/api/user/email/signature',        [UserController::class, 'getGmailSignature'],      $auth);
+$router->put('/api/user/email/signature',        [UserController::class, 'updateGmailSignature'],   $auth);
+$router->get('/api/user/email/forwarding',       [UserController::class, 'getEmailForwarding'],     $auth);
+$router->post('/api/user/email/forwarding',      [UserController::class, 'addEmailForwarding'],     $auth);
+$router->get('/api/user/email/send-as',          [UserController::class, 'listSendAs'],             $auth);
+$router->post('/api/user/email/send-as',         [UserController::class, 'createSendAs'],           $auth);
+$router->delete('/api/user/email/send-as',       [UserController::class, 'deleteSendAs'],           $auth);
+$router->put('/api/user/email/send-as/default',  [UserController::class, 'setDefaultSendAs'],       $auth);
 
 // ── Referral ──────────────────────────────────────────────────────────────────
 $router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);

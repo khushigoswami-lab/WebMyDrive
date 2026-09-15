@@ -376,6 +376,71 @@ class UserController
         Response::json(['drives' => $drives, 'provisioned' => true]);
     }
 
+    public function createSharedDrive(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? null;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $ws = Database::queryOne(
+            'SELECT googleCustomerId, metadata FROM `Workspace`
+             WHERE userId = :uid AND status = \'ACTIVE\'
+             ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+
+        if (!$ws) {
+            Response::error('Active workspace not found', 404);
+            return;
+        }
+
+        $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+
+        if (!GoogleWorkspaceService::isProvisioned($wsEmail)) {
+            Response::error('Google Workspace account is not provisioned or active yet', 400);
+            return;
+        }
+
+        $body = $req->body;
+        $name = trim($body['name'] ?? '');
+        if ($name === '') {
+            Response::error('Drive name is required', 422);
+            return;
+        }
+        if (mb_strlen($name) > 100) {
+            Response::error('Drive name cannot exceed 100 characters', 422);
+            return;
+        }
+
+        $members = is_array($body['members'] ?? null) ? $body['members'] : [];
+
+        try {
+            $drive = GoogleWorkspaceService::createSharedDrive($wsEmail, $name, $members);
+            AuditService::log('SHARED_DRIVE_CREATED', $userId, $req->ip, [
+                'driveId'   => $drive['id'] ?? '',
+                'driveName' => $drive['name'] ?? $name,
+                'email'     => $wsEmail,
+            ]);
+            Response::json([
+                'success' => true,
+                'drive'   => $drive,
+                'message' => 'Shared drive created successfully',
+            ]);
+        } catch (Throwable $e) {
+            Logger::error("[UserController] createSharedDrive failed for $wsEmail: " . $e->getMessage());
+            $msg = $e->getMessage();
+            if (str_contains($msg, 'unauthorized_client') || str_contains($msg, 'not authorized for any of the scopes requested')) {
+                Response::error('Google Workspace API scope not authorized. Please add https://www.googleapis.com/auth/drive to Domain-Wide Delegation for Client ID 104526546478900286213 in Google Admin Console.', 403);
+                return;
+            }
+            if (str_contains($msg, 'userCannotCreateTeamDrives')) {
+                Response::error('Shared drive creation is currently disabled in your Google Workspace. To enable it, go to Google Admin Console > Apps > Google Workspace > Drive and Docs > Sharing settings > Shared drive creation and allow users to create shared drives.', 403);
+                return;
+            }
+            Response::error('Failed to create shared drive: ' . $msg, 500);
+        }
+    }
+
     public function refreshWorkspaceData(Request $req): void
     {
         $userId = $req->user['userId'] ?? null;
@@ -1400,4 +1465,392 @@ class UserController
 
         Response::json(['success' => true]);
     }
+
+    // ── Workspace Email Helper ────────────────────────────────────────────────
+
+    private function getWorkspaceEmailForUser(int $userId): ?string
+    {
+        $ws = Database::queryOne(
+            'SELECT googleCustomerId, metadata FROM `Workspace`
+             WHERE userId = :uid AND status = \'ACTIVE\'
+             ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $email = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+        if ($email && GoogleWorkspaceService::isProvisioned($email)) {
+            return $email;
+        }
+        $user = Database::queryOne('SELECT email, displayEmail FROM `User` WHERE id = :uid', [':uid' => $userId]);
+        if ($user) {
+            if (!empty($user['displayEmail']) && GoogleWorkspaceService::isProvisioned($user['displayEmail'])) {
+                return $user['displayEmail'];
+            }
+            if (!empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
+                return $user['email'];
+            }
+        }
+        return null;
+    }
+
+    // ── Task 34: 2FA Backup Codes ─────────────────────────────────────────────
+
+    public function getBackupCodes(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['codes' => [], 'provisioned' => false]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::listBackupCodes($wsEmail);
+        Response::json([
+            'codes'       => $res['codes'] ?? [],
+            'provisioned' => true,
+            'success'     => $res['success'] ?? false,
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function generateBackupCodes(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not active or provisioned', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::generateBackupCodes($wsEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to generate backup codes in Google Workspace', 500);
+            return;
+        }
+
+        AuditService::log('USER_GENERATED_BACKUP_CODES', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+            'count'          => count($res['codes'] ?? []),
+        ]);
+
+        Response::json([
+            'success' => true,
+            'codes'   => $res['codes'] ?? [],
+        ]);
+    }
+
+    // ── Task 36: Drive Trash / Bin Restoration ────────────────────────────────
+
+    public function getDriveTrash(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['files' => [], 'provisioned' => false]);
+            return;
+        }
+
+        $pageSize = (int)($req->query['pageSize'] ?? 50);
+        $res = GoogleWorkspaceService::getDriveTrash($wsEmail, $pageSize);
+
+        Response::json([
+            'provisioned' => true,
+            'success'     => $res['success'] ?? false,
+            'files'       => $res['files'] ?? [],
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function restoreDriveTrashFile(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $fileId = trim((string)($req->body['fileId'] ?? ''));
+        if (!$fileId) {
+            Response::error('File ID is required', 400);
+            return;
+        }
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::restoreDriveTrashFile($wsEmail, $fileId);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to restore file from Google Drive', 500);
+            return;
+        }
+
+        AuditService::log('USER_RESTORED_DRIVE_FILE', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+            'fileId'         => $fileId,
+            'fileName'       => $res['name'] ?? null,
+        ]);
+
+        Response::json([
+            'success' => true,
+            'fileId'  => $fileId,
+            'name'    => $res['name'] ?? null,
+        ]);
+    }
+
+    // ── Tasks 11 & 12: Gmail Signature ────────────────────────────────────────
+
+    public function getGmailSignature(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['signature' => '', 'provisioned' => false]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::getGmailSignature($wsEmail);
+        Response::json([
+            'provisioned'    => true,
+            'success'        => $res['success'] ?? false,
+            'signature'      => $res['signature'] ?? '',
+            'displayName'    => $res['displayName'] ?? '',
+            'sendAsEmail'    => $res['sendAsEmail'] ?? $wsEmail,
+            'replyToAddress' => $res['replyToAddress'] ?? '',
+            'error'          => $res['error'] ?? null,
+        ]);
+    }
+
+    public function updateGmailSignature(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $signatureHtml = (string)($req->body['signature'] ?? '');
+        $displayName   = isset($req->body['displayName']) ? (string)$req->body['displayName'] : null;
+
+        $res = GoogleWorkspaceService::updateGmailSignature($wsEmail, $signatureHtml, $displayName);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to update Gmail signature', 500);
+            return;
+        }
+
+        AuditService::log('USER_UPDATED_GMAIL_SIGNATURE', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+        ]);
+
+        Response::json([
+            'success'     => true,
+            'signature'   => $res['signature'] ?? $signatureHtml,
+            'displayName' => $res['displayName'] ?? $displayName,
+        ]);
+    }
+
+    // ── Task 28: Email Forwarding ─────────────────────────────────────────────
+
+    public function getEmailForwarding(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['addresses' => [], 'provisioned' => false]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::getEmailForwarding($wsEmail);
+        Response::json([
+            'provisioned'    => true,
+            'success'        => $res['success'] ?? false,
+            'addresses'      => $res['addresses'] ?? [],
+            'autoForwarding' => $res['autoForwarding'] ?? null,
+            'error'          => $res['error'] ?? null,
+        ]);
+    }
+
+    public function addEmailForwarding(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? '')));
+        if (!$forwardingEmail || !filter_var($forwardingEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid forwarding email is required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::addForwardingAddress($wsEmail, $forwardingEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to add forwarding address', 500);
+            return;
+        }
+
+        AuditService::log('USER_ADDED_EMAIL_FORWARDING', $userId, $req->ip, [
+            'workspaceEmail'  => $wsEmail,
+            'forwardingEmail' => $forwardingEmail,
+        ]);
+
+        Response::json([
+            'success'            => true,
+            'forwardingEmail'    => $res['forwardingEmail'] ?? $forwardingEmail,
+            'verificationStatus' => $res['verificationStatus'] ?? 'pending',
+        ]);
+    }
+
+    // ── Task 31: Send-As Account Setup ───────────────────────────────────────
+
+    public function listSendAs(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json(['sendAs' => [], 'provisioned' => false]);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::listSendAsAddresses($wsEmail);
+        Response::json([
+            'provisioned' => true,
+            'success'     => $res['success'] ?? false,
+            'sendAs'      => $res['sendAs'] ?? [],
+            'error'       => $res['error'] ?? null,
+        ]);
+    }
+
+    public function createSendAs(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $sendAsEmail = strtolower(trim((string)($req->body['sendAsEmail'] ?? '')));
+        $displayName = trim((string)($req->body['displayName'] ?? ''));
+        $replyTo     = isset($req->body['replyTo']) ? trim((string)$req->body['replyTo']) : null;
+        $treatAsAlias = (bool)($req->body['treatAsAlias'] ?? true);
+
+        if (!$sendAsEmail || !filter_var($sendAsEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid email address is required', 400);
+            return;
+        }
+        if (!$displayName) {
+            Response::error('Display name is required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::createSendAsAddress(
+            $wsEmail,
+            $sendAsEmail,
+            $displayName,
+            $replyTo,
+            $treatAsAlias
+        );
+
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to configure Send-As address', 500);
+            return;
+        }
+
+        AuditService::log('USER_CREATED_SEND_AS', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+            'sendAsEmail'    => $sendAsEmail,
+            'displayName'    => $displayName,
+        ]);
+
+        Response::json([
+            'success'     => true,
+            'sendAsEmail' => $res['sendAsEmail'] ?? $sendAsEmail,
+            'displayName' => $res['displayName'] ?? $displayName,
+            'isDefault'   => $res['isDefault'] ?? false,
+        ]);
+    }
+
+    public function deleteSendAs(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $sendAsEmail = strtolower(trim((string)($req->body['sendAsEmail'] ?? $req->query['email'] ?? '')));
+        if (!$sendAsEmail) {
+            Response::error('sendAsEmail required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::deleteSendAsAddress($wsEmail, $sendAsEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to delete Send-As address', 500);
+            return;
+        }
+
+        AuditService::log('USER_DELETED_SEND_AS', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+            'sendAsEmail'    => $sendAsEmail,
+        ]);
+
+        Response::json(['success' => true]);
+    }
+
+    public function setDefaultSendAs(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $sendAsEmail = strtolower(trim((string)($req->body['sendAsEmail'] ?? '')));
+        if (!$sendAsEmail) {
+            Response::error('sendAsEmail required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::setDefaultSendAsAddress($wsEmail, $sendAsEmail);
+        if (!($res['success'] ?? false)) {
+            Response::error($res['error'] ?? 'Failed to set default Send-As address', 500);
+            return;
+        }
+
+        AuditService::log('USER_SET_DEFAULT_SEND_AS', $userId, $req->ip, [
+            'workspaceEmail' => $wsEmail,
+            'sendAsEmail'    => $sendAsEmail,
+        ]);
+
+        Response::json(['success' => true]);
+    }
 }
+

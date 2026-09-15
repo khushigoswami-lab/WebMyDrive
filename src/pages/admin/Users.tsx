@@ -5,11 +5,14 @@ import {
   Search, Wallet, UserX, UserCheck, ShieldAlert, RefreshCw,
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
-  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles,
+  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
+  CheckCircle2, AlertTriangle, Users as UsersIcon, KeyRound,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -29,6 +32,9 @@ import RenameIdModal from "@/components/admin/RenameIdModal";
 import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
 import UserAliasesModal from "@/components/admin/UserAliasesModal";
 import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
+import AdminBackupCodesModal from "@/components/admin/AdminBackupCodesModal";
+import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
+import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
 
 interface User {
   id: number;
@@ -47,6 +53,7 @@ interface User {
   plan?: string;
   planMismatch?: boolean;
   distributorId?: number | null;
+  hasAdminAccess?: boolean;
 }
 
 type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete" | "reactivate" | "send-reactivation-link";
@@ -263,26 +270,59 @@ export default function UsersPage() {
   const [renameIdModal, setRenameIdModal] = useState<User | null>(null);
   const [changePasswordModal, setChangePasswordModal] = useState<User | null>(null);
   const [userAliasesModal, setUserAliasesModal] = useState<User | null>(null);
+  const [backupCodesModal, setBackupCodesModal] = useState<User | null>(null);
+  const [driveTrashModal, setDriveTrashModal] = useState<User | null>(null);
+  const [sendAsModal, setSendAsModal] = useState<User | null>(null);
   const [showProductPresentation, setShowProductPresentation] = useState(false);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
-  useEffect(() => {
+  const handleToggleManagement = async (targetUser: User) => {
+    setTogglingId(targetUser.id);
+    const nextState = !targetUser.hasAdminAccess;
+    try {
+      await api.post(`/admin/users/${targetUser.id}/toggle-management-access`, { enabled: nextState });
+      setUsers(prev => prev.map(u => u.id === targetUser.id ? { ...u, hasAdminAccess: nextState } : u));
+      toast.success(nextState ? `Management portal access granted to ${targetUser.email}` : `Management portal access revoked for ${targetUser.email}`);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update management portal access");
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
+
+  const fetchUsers = () => {
+    setLoading(true);
     api.get("/admin/users?limit=500&skip=0")
       .then(data => setUsers(data.users || []))
       .catch(() => {})
       .finally(() => setLoading(false));
-    // Check for unimported legacy users
     api.get("/admin/existing-users")
       .then(data => setPendingImports(data.pendingCount ?? 0))
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    fetchUsers();
   }, []);
+
+  const activeCount = useMemo(() => users.filter(u => !u.isDisabled && !u.deletedAt).length, [users]);
+  const suspendedCount = useMemo(() => users.filter(u => !!u.isDisabled || !!u.deletedAt).length, [users]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return users.filter(u =>
-      (!q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q)) &&
-      (!roleFilter || u.source === roleFilter)
-    );
-  }, [users, search, roleFilter]);
+    return users.filter(u => {
+      const matchesSearch = !q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q);
+      const matchesSource = !roleFilter || u.source === roleFilter;
+      const isSuspended = !!u.isDisabled || !!u.deletedAt;
+      const matchesStatus =
+        statusFilter === "ALL" ? true :
+        statusFilter === "ACTIVE" ? !isSuspended :
+        isSuspended;
+      return matchesSearch && matchesSource && matchesStatus;
+    });
+  }, [users, search, roleFilter, statusFilter]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const paginated = filtered.slice((page - 1) * PAGE, page * PAGE);
@@ -450,67 +490,148 @@ export default function UsersPage() {
           <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold shrink-0 ml-4">Import now →</span>
         </button>
       )}
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">{users.length} total accounts</p>
-        </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            variant="outline"
-            onClick={() => setShowProductPresentation(true)}
-            className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Product Presentation
-          </Button>
-          {can("users", "create") && (
-            <Button onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9">
-              <UserPlus className="w-4 h-4" /> Add User
+      {/* Top Header Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-2xl p-6 md:p-8 bg-gradient-to-r from-blue-600/15 via-indigo-500/10 to-purple-600/15 border border-primary/20 backdrop-blur-md shadow-sm"
+      >
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">
+          <div>
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold uppercase tracking-wider mb-2">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Domain Management Console</span>
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+              Organization & User Control
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+              Perform administrative operations across your domain accounts: rename account IDs, change passwords, manage email aliases, and monitor user statuses.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchUsers}
+              disabled={loading}
+              className="gap-2 bg-background/50 hover:bg-background border-border/80 text-xs h-9"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+              <span>Sync Directory</span>
             </Button>
-          )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowProductPresentation(true)}
+              className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Product Presentation
+            </Button>
+            {can("users", "create") && (
+              <Button size="sm" onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9">
+                <UserPlus className="w-4 h-4" /> Add User
+              </Button>
+            )}
+          </div>
         </div>
+      </motion.div>
+
+      {/* Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Managed Accounts</p>
+              <h3 className="text-2xl font-bold mt-1 text-foreground">{users.length}</h3>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center border border-blue-500/20">
+              <UsersIcon className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active Users</p>
+              <h3 className="text-2xl font-bold mt-1 text-emerald-500">{activeCount}</h3>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center border border-emerald-500/20">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Suspended Accounts</p>
+              <h3 className="text-2xl font-bold mt-1 text-amber-500">{suspendedCount}</h3>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center border border-amber-500/20">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Status chips */}
-      <div className="flex flex-wrap gap-2">
-        {statChips.map(chip => (
-          <button key={chip.filter}
-            onClick={() => { setRoleFilter(chip.filter); setPage(1); }}
-            className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${chip.cls} ${roleFilter === chip.filter ? "ring-1 ring-primary" : ""}`}>
-            {chip.label} · {counts[chip.filter] ?? 0}
-          </button>
-        ))}
-      </div>
+      {/* Search and Filters Bar */}
+      <Card className="glass border-border/50 shadow-sm">
+        <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="relative w-full md:w-96">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Search user name or email..."
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1); }}
+              className="pl-9.5 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
+            />
+          </div>
+          <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
+            {(["ALL", "ACTIVE", "SUSPENDED"] as const).map(filter => (
+              <Button
+                key={filter}
+                variant={statusFilter === filter ? "default" : "outline"}
+                size="sm"
+                onClick={() => { setStatusFilter(filter); setPage(1); }}
+                className={`text-xs h-8 capitalize font-medium ${
+                  statusFilter === filter ? "glow-primary" : "bg-surface-2 text-muted-foreground border-border/60"
+                }`}
+              >
+                {filter.toLowerCase()} ({filter === "ALL" ? users.length : filter === "ACTIVE" ? activeCount : suspendedCount})
+              </Button>
+            ))}
 
-      {/* Search */}
-      <div className="flex gap-3">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input placeholder="Search name or email..."
-            value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
-            className="pl-9 bg-card border-border h-9 text-sm" />
-        </div>
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-muted-foreground" />
-          <select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
-            className="px-3 h-9 rounded-md bg-card border border-border text-sm text-foreground appearance-none min-w-[120px] focus:outline-none">
-            <option value="">All Sources</option>
-            <option value="Distributor">Distributor</option>
-            <option value="Direct">Direct</option>
-            <option value="User Referral">User Referral</option>
-          </select>
-        </div>
-      </div>
+            <select
+              value={roleFilter}
+              onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
+              className="px-3 h-8 rounded-md bg-surface-2 border border-border/60 text-xs text-foreground appearance-none min-w-[110px] focus:outline-none"
+            >
+              <option value="">All Sources</option>
+              <option value="Distributor">Distributor</option>
+              <option value="Direct">Direct</option>
+              <option value="User Referral">User Referral</option>
+            </select>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* Table */}
+      {/* Accounts Directory Table */}
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
         className="rounded-xl bg-card border border-border shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-border/50 flex items-center justify-between">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <UsersIcon className="w-4 h-4 text-primary" />
+            Accounts Directory ({filtered.length})
+          </h2>
+          <span className="text-xs text-muted-foreground">Click any action to manage credentials & aliases</span>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="border-b border-border bg-surface-2">
-                {["Account", "Plan", "Source", "Wallet", "Referral Code", "Joined", "Actions"].map(h => (
+                {["User Account", "Status", "Role / Plan", "Recovery Contact", "Rights", "Joined", "Actions"].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -530,141 +651,184 @@ export default function UsersPage() {
                           {(user.name ?? user.email).charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="text-sm font-semibold text-foreground truncate max-w-[140px]">{user.name ?? "—"}</p>
-                            {user.role === "ADMIN" && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30 shrink-0">Admin</span>
-                            )}
-                            {user.deletedAt ? (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30 shrink-0" title={`${daysLeft(user)} days to reactivate`}>
-                                Pending Deletion · {daysLeft(user)}d left
-                              </span>
-                            ) : user.isDisabled ? (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/15 text-red-600 border border-red-500/30 shrink-0">
-                                Suspended
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 shrink-0">
-                                Active
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-muted-foreground truncate max-w-[160px]">{user.email}</p>
+                          <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
+                          <p className="text-xs text-muted-foreground truncate max-w-[180px]">{user.email}</p>
                         </div>
                       </div>
                     </td>
 
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-1.5">
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {user.deletedAt ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30" title={`${daysLeft(user)} days to reactivate`}>
+                          Pending Deletion · {daysLeft(user)}d
+                        </span>
+                      ) : user.isDisabled ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
+                          Suspended
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                          Active
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-xs text-muted-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
+                        {user.role === "ADMIN" && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30">Admin</span>
+                        )}
                         {user.planMismatch && (
                           <span title="Plan mismatch: latest order plan differs from workspace plan" className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 border border-amber-400 flex items-center justify-center text-amber-600 text-[9px] font-bold cursor-help">!</span>
                         )}
                       </div>
                     </td>
 
-                    <td className="px-4 py-3.5">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${sourceBadge[user.source ?? ""] ?? sourceBadge["Direct"]}`}>
-                        {user.source ?? "—"}
-                      </span>
+                    <td className="px-4 py-3.5 text-xs text-muted-foreground">
+                      {user.recoveryEmail ? (
+                        <div className="flex items-center gap-1 truncate max-w-[180px]">
+                          <Mail className="w-3 h-3 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{user.recoveryEmail}</span>
+                        </div>
+                      ) : user.recoveryPhone ? (
+                        <div className="flex items-center gap-1 truncate">
+                          <Phone className="w-3 h-3 shrink-0 text-muted-foreground" />
+                          <span>{user.recoveryPhone}</span>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground/60 italic">—</span>
+                      )}
                     </td>
 
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-1 text-xs">
-                        <Wallet className="w-3 h-3 text-muted-foreground" />
-                        <span className={user.walletBalance > 0 ? "text-emerald-600 font-semibold" : "text-muted-foreground"}>
-                          {user.walletBalance > 0 ? `₹${user.walletBalance.toLocaleString("en-IN")}` : "—"}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {user.role === "ADMIN" || user.role === "SUPERADMIN" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-500/10 text-violet-600 border border-violet-500/20">
+                          <ShieldCheck className="w-3.5 h-3.5" /> Full Admin
                         </span>
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground">
-                      {user.referralCode ?? "—"}
+                      ) : isSuperAdmin ? (
+                        <div className="flex items-center gap-2.5">
+                          <Switch
+                            checked={Boolean(user.hasAdminAccess)}
+                            disabled={togglingId === user.id}
+                            onCheckedChange={() => handleToggleManagement(user)}
+                            aria-label={`Toggle rights for ${user.email}`}
+                          />
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors ${
+                            user.hasAdminAccess
+                              ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                              : "bg-surface-3 text-muted-foreground border-border"
+                          }`}>
+                            {togglingId === user.id ? "..." : user.hasAdminAccess ? "On" : "Off"}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          user.hasAdminAccess
+                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                            : "bg-surface-3 text-muted-foreground border-border"
+                        }`}>
+                          <ShieldCheck className="w-3 h-3" />
+                          {user.hasAdminAccess ? "On" : "Off"}
+                        </span>
+                      )}
                     </td>
 
                     <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
                       {formatDistanceToNow(new Date(user.createdAt), { addSuffix: true })}
                     </td>
 
-                    <td className="px-4 py-3.5">
-                      <div className="opacity-0 group-hover:opacity-100 transition-opacity">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="sm" variant="outline" className="h-7 w-7 p-0 border-border">
-                              <MoreHorizontal className="w-3.5 h-3.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="bg-card border-border w-52">
-                            {user.role !== "DISTRIBUTOR" && (
-                              <>
-                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setEditUserModal(user)}>
-                                  <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setRenameIdModal(user)}>
-                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setUserAliasesModal(user)}>
-                                  <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setChangePasswordModal(user)}>
-                                  <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "reset-password")}>
-                              <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
-                            </DropdownMenuItem>
-
-                            <DropdownMenuSeparator />
-
-                            {user.isDisabled ? (
-                              <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs"
-                                onClick={() => handleAction(user, "activate")}>
-                                <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="sm" variant="ghost" className="h-8 w-8 p-0 border border-border/40 hover:bg-surface-3">
+                            <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="bg-card border-border w-52">
+                          {user.role !== "DISTRIBUTOR" && (
+                            <>
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
+                                <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
                               </DropdownMenuItem>
-                            ) : (
-                              <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs"
-                                onClick={() => handleAction(user, "suspend")}>
-                                <UserX className="w-3.5 h-3.5" /> Suspend User
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setRenameIdModal(user)}>
+                                <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
                               </DropdownMenuItem>
-                            )}
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
+                                <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setChangePasswordModal(user)}>
+                                <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                            </>
+                          )}
 
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "force-logout")}>
-                              <LogOut className="w-3.5 h-3.5" /> Force Logout
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "reset-password")}>
+                            <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
+                          </DropdownMenuItem>
+
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
+                            <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
+                          </DropdownMenuItem>
+
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-amber-600 focus:text-amber-600" onClick={() => setDriveTrashModal(user)}>
+                            <Trash2 className="w-3.5 h-3.5" /> Drive Bin Recovery
+                          </DropdownMenuItem>
+
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
+                            <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
+                          </DropdownMenuItem>
+
+                          <DropdownMenuSeparator />
+
+                          {user.isDisabled ? (
+                            <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
+                              onClick={() => handleAction(user, "activate")}>
+                              <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
                             </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs cursor-pointer"
+                              onClick={() => handleAction(user, "suspend")}>
+                              <UserX className="w-3.5 h-3.5" /> Suspend User
+                            </DropdownMenuItem>
+                          )}
 
-                            {can("users", "delete") && (
-                              <>
-                                <DropdownMenuSeparator />
-                                {user.deletedAt ? (
-                                  daysLeft(user) > 0 ? (
-                                    <>
-                                      <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs"
-                                        onClick={() => handleAction(user, "reactivate")}>
-                                        <UserCheck className="w-3.5 h-3.5" /> Reactivate ({daysLeft(user)}d left)
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem className="gap-2 text-xs"
-                                        onClick={() => handleAction(user, "send-reactivation-link")}>
-                                        <Mail className="w-3.5 h-3.5" /> Send Reactivation Link
-                                      </DropdownMenuItem>
-                                    </>
-                                  ) : (
-                                    <DropdownMenuItem disabled className="gap-2 text-xs text-muted-foreground">
-                                      <Trash2 className="w-3.5 h-3.5" /> Reactivation Expired
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "force-logout")}>
+                            <LogOut className="w-3.5 h-3.5" /> Force Logout
+                          </DropdownMenuItem>
+
+                          {can("users", "delete") && (
+                            <>
+                              <DropdownMenuSeparator />
+                              {user.deletedAt ? (
+                                daysLeft(user) > 0 ? (
+                                  <>
+                                    <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
+                                      onClick={() => handleAction(user, "reactivate")}>
+                                      <UserCheck className="w-3.5 h-3.5" /> Reactivate ({daysLeft(user)}d left)
                                     </DropdownMenuItem>
-                                  )
+                                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer"
+                                      onClick={() => handleAction(user, "send-reactivation-link")}>
+                                      <Mail className="w-3.5 h-3.5" /> Send Reactivation Link
+                                    </DropdownMenuItem>
+                                  </>
                                 ) : (
-                                  <DropdownMenuItem className="text-danger focus:text-red-500 focus:bg-red-50 gap-2 text-xs"
-                                    onClick={() => handleAction(user, "delete")}>
-                                    <Trash2 className="w-3.5 h-3.5" /> Delete User
+                                  <DropdownMenuItem disabled className="gap-2 text-xs text-muted-foreground">
+                                    <Trash2 className="w-3.5 h-3.5" /> Reactivation Expired
                                   </DropdownMenuItem>
-                                )}
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                                )
+                              ) : (
+                                <DropdownMenuItem className="text-danger focus:text-red-500 focus:bg-red-50 gap-2 text-xs cursor-pointer"
+                                  onClick={() => handleAction(user, "delete")}>
+                                  <Trash2 className="w-3.5 h-3.5" /> Delete User
+                                </DropdownMenuItem>
+                              )}
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </td>
                   </motion.tr>
                 ))
@@ -727,6 +891,24 @@ export default function UsersPage() {
       <ProductPresentationModal
         open={showProductPresentation}
         onClose={() => setShowProductPresentation(false)}
+      />
+
+      <AdminBackupCodesModal
+        open={!!backupCodesModal}
+        user={backupCodesModal}
+        onClose={() => setBackupCodesModal(null)}
+      />
+
+      <AdminDriveTrashModal
+        open={!!driveTrashModal}
+        user={driveTrashModal}
+        onClose={() => setDriveTrashModal(null)}
+      />
+
+      <AdminSendAsModal
+        open={!!sendAsModal}
+        user={sendAsModal}
+        onClose={() => setSendAsModal(null)}
       />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>

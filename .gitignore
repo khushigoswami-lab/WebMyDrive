@@ -48,3 +48,9 @@ backend/database/dev.db
 .env.local
 !.env.example
 .env.deploy
+
+# Google API Credentials & Service Account Secrets
+backend/google_api/
+credentials.json
+*.pem
+*.key

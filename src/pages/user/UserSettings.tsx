@@ -5,7 +5,9 @@ import {
     Monitor, Phone, Shield, Briefcase,
     CheckCircle2, AlertCircle, Info, FolderOpen,
     Clock, MapPin, ShieldAlert, ShieldCheck, ExternalLink,
-    RefreshCw, CalendarClock, ChevronDown, ArrowRightLeft, AtSign, Trash2, X
+    RefreshCw, CalendarClock, ArrowRightLeft, AtSign, Trash2, X,
+    Eye, EyeOff, FolderPlus, Users, Plus,
+    Copy, Download, KeyRound, Mail, PenTool, Send, Check, Printer, FileText, Undo2, Star
 } from "lucide-react";
 import UserLayout from "@/components/user/UserLayout";
 import { Button } from "@/components/ui/button";
@@ -18,11 +20,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { APP_DOMAIN } from "@/lib/api-config";
-
 import {
-    DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-    DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+    Dialog, DialogContent, DialogDescription,
+    DialogFooter, DialogHeader, DialogTitle
+} from "@/components/ui/dialog";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -85,242 +86,37 @@ type PwTarget = "portal" | "google" | "both";
 function TargetPicker({ value, onChange }: { value: PwTarget; onChange: (v: PwTarget) => void }) {
     const opts: { v: PwTarget; label: string; desc: string }[] = [
         { v: "portal", label: "Portal only",    desc: "WebMyDrive login password" },
-        { v: "google", label: "Google only",    desc: "@{APP_DOMAIN} account" },
+        { v: "google", label: "Google only",    desc: `@${APP_DOMAIN} account` },
         { v: "both",   label: "Both (keep same)", desc: "Sync both to same password" },
     ];
     return (
-        <div className="grid sm:grid-cols-3 gap-2">
-            {opts.map(o => (
-                <button
-                    key={o.v}
-                    type="button"
-                    onClick={() => onChange(o.v)}
-                    className={[
-                        "rounded-lg border p-3 text-left transition-colors",
-                        value === o.v
-                            ? "border-primary bg-primary/5 ring-1 ring-primary"
-                            : "border-border hover:border-primary/40",
-                    ].join(" ")}
-                >
-                    <p className="text-sm font-medium text-foreground">{o.label}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{o.desc}</p>
-                </button>
-            ))}
+        <div className="grid sm:grid-cols-3 gap-2.5">
+            {opts.map(o => {
+                const selected = value === o.v;
+                return (
+                    <button
+                        key={o.v}
+                        type="button"
+                        onClick={() => onChange(o.v)}
+                        className={[
+                            "rounded-xl border p-3 text-left transition-all relative",
+                            selected
+                                ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
+                                : "border-border hover:border-primary/40 bg-card hover:bg-surface-2/60",
+                        ].join(" ")}
+                    >
+                        <div className="flex items-center justify-between">
+                            <p className="text-xs font-semibold text-foreground">{o.label}</p>
+                            {selected && <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" />}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{o.desc}</p>
+                    </button>
+                );
+            })}
         </div>
     );
 }
 
-// ── Page ──────────────────────────────────────────────────────────────────────
-
-function UserAccountActionsMenu() {
-    const { user } = useUser();
-    
-    // rename
-    const [renaming, setRenaming] = useState(false);
-    const [showRename, setShowRename] = useState(false);
-    const [newEmail, setNewEmail] = useState("");
-    
-    // aliases
-    const [showAliases, setShowAliases] = useState(false);
-    const [aliases, setAliases] = useState<any[]>([]);
-    const [aliasesLoading, setAliasesLoading] = useState(false);
-    const [addingAlias, setAddingAlias] = useState(false);
-    const [newAlias, setNewAlias] = useState("");
-    
-    // delete
-    const [deleting, setDeleting] = useState(false);
-    const [showDelete, setShowDelete] = useState(false);
-    const [deleteConfirm, setDeleteConfirm] = useState("");
-
-    async function handleRename(e: React.FormEvent) {
-        e.preventDefault();
-        setRenaming(true);
-        try {
-            await api.patch("/user/rename", { newEmail });
-            toast.success("Account renamed successfully. Please log in again.");
-            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
-        } catch (err: any) { toast.error(err.message || "Failed to rename account"); }
-        finally { setRenaming(false); }
-    }
-
-    async function handleDelete(e: React.FormEvent) {
-        e.preventDefault();
-        if (deleteConfirm !== "DELETE") {
-            toast.error("Please type DELETE to confirm");
-            return;
-        }
-        setDeleting(true);
-        try {
-            await api.delete("/user/account");
-            toast.success("Account permanently deleted.");
-            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
-        } catch (err: any) { toast.error(err.message || "Failed to delete account"); }
-        finally { setDeleting(false); }
-    }
-
-    async function addAlias(e: React.FormEvent) {
-        e.preventDefault();
-        setAddingAlias(true);
-        try {
-            const res = await api.post("/user/aliases", { aliasEmail: newAlias });
-            setAliases([res.alias, ...aliases]);
-            setNewAlias("");
-            toast.success("Alias added successfully");
-        } catch (err: any) { toast.error(err.message || "Failed to add alias"); }
-        finally { setAddingAlias(false); }
-    }
-
-    async function removeAlias(id: number) {
-        if (!confirm("Are you sure you want to remove this alias?")) return;
-        try {
-            await api.delete(`/user/aliases/${id}`);
-            setAliases(aliases.filter(a => a.id !== id));
-            toast.success("Alias removed");
-        } catch (err: any) { toast.error(err.message || "Failed to remove alias"); }
-    }
-
-    return (
-        <>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="gap-2 h-9 border-border bg-card">
-                        Account Actions <ChevronDown className="w-3.5 h-3.5" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="bg-card border-border w-52">
-                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setShowRename(true)}>
-                        <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => {
-                        setShowAliases(true);
-                        setAliasesLoading(true);
-                        api.get("/user/aliases")
-                            .then(d => setAliases(d.aliases || []))
-                            .catch(() => setAliases([]))
-                            .finally(() => setAliasesLoading(false));
-                    }}>
-                        <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="gap-2 text-xs text-red-600 focus:text-red-600 focus:bg-red-50 cursor-pointer" onClick={() => setShowDelete(true)}>
-                        <Trash2 className="w-3.5 h-3.5" /> Delete Account
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Rename Modal */}
-            {showRename && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
-                    <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-lg overflow-hidden relative">
-                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowRename(false)}>
-                            <X className="w-4 h-4" />
-                        </Button>
-                        <div className="p-4 border-b border-border bg-muted/30">
-                            <h3 className="font-semibold text-lg flex items-center gap-2">Rename Account ID</h3>
-                        </div>
-                        <form onSubmit={handleRename} className="p-4 space-y-4">
-                            <div>
-                                <Label>Current ID</Label>
-                                <Input value={user.email} disabled className="mt-1 bg-muted/50" />
-                            </div>
-                            <div>
-                                <Label>New ID</Label>
-                                <Input value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder={`new-id@${APP_DOMAIN}`} className="mt-1" required />
-                            </div>
-                            <div className="bg-amber-50 dark:bg-amber-900/20 p-3 rounded text-sm text-amber-800 dark:text-amber-300">
-                                <AlertCircle className="w-4 h-4 inline mr-1 mb-0.5" />
-                                Renaming will update your login for both WebMyDrive and Google Workspace. You will be logged out immediately.
-                            </div>
-                            <div className="flex gap-2 justify-end pt-2">
-                                <Button type="button" variant="outline" onClick={() => setShowRename(false)} disabled={renaming}>Cancel</Button>
-                                <Button type="submit" disabled={renaming || !newEmail || newEmail === user.email} className="bg-amber-600 hover:bg-amber-700 text-white">
-                                    {renaming ? <Loader2 className="w-4 h-4 animate-spin" /> : "Confirm Rename"}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* Aliases Modal */}
-            {showAliases && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
-                    <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-lg overflow-hidden relative">
-                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowAliases(false)}>
-                            <X className="w-4 h-4" />
-                        </Button>
-                        <div className="p-4 border-b border-border bg-muted/30">
-                            <h3 className="font-semibold text-lg flex items-center gap-2"><AtSign className="w-4 h-4 text-blue-500" /> Manage Email Aliases</h3>
-                        </div>
-                        <div className="p-4 space-y-4">
-                            <p className="text-sm text-muted-foreground">Alternative email addresses that deliver to your inbox.</p>
-                            <form onSubmit={addAlias} className="flex gap-2">
-                                <Input 
-                                    placeholder={`new-alias@${APP_DOMAIN}`} 
-                                    value={newAlias} 
-                                    onChange={(e) => setNewAlias(e.target.value)} 
-                                    disabled={addingAlias}
-                                    className="text-sm"
-                                    required
-                                />
-                                <Button type="submit" disabled={addingAlias || !newAlias}>
-                                    {addingAlias ? <Loader2 className="w-4 h-4 animate-spin" /> : "Add"}
-                                </Button>
-                            </form>
-                            {aliasesLoading ? (
-                                <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-                            ) : aliases.length === 0 ? (
-                                <p className="text-sm text-muted-foreground text-center py-4 bg-muted/20 rounded border border-dashed border-border">No aliases found.</p>
-                            ) : (
-                                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                                    {aliases.map(a => (
-                                        <div key={a.id} className="flex items-center justify-between border rounded p-2 px-3">
-                                            <span className="text-sm font-medium truncate pr-2">{a.aliasEmail}</span>
-                                            <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 h-7 shrink-0" onClick={() => removeAlias(a.id)}>Remove</Button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Delete Modal */}
-            {showDelete && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
-                    <div className="bg-card w-full max-w-md rounded-xl border border-red-500/20 shadow-lg overflow-hidden relative">
-                        <Button variant="ghost" size="icon" className="absolute top-2 right-2 h-8 w-8 text-muted-foreground" onClick={() => setShowDelete(false)}>
-                            <X className="w-4 h-4" />
-                        </Button>
-                        <div className="p-4 border-b border-border bg-red-500/10">
-                            <h3 className="font-semibold text-lg text-red-600 flex items-center gap-2">
-                                <AlertCircle className="w-5 h-5" /> Delete Account
-                            </h3>
-                        </div>
-                        <form onSubmit={handleDelete} className="p-4 space-y-4">
-                            <p className="text-sm text-foreground">
-                                This action is <span className="font-bold">permanent and irreversible</span>. 
-                                Your account, files, and workspace will be completely wiped.
-                            </p>
-                            <div>
-                                <Label>To confirm, type <b>DELETE</b> below</Label>
-                                <Input value={deleteConfirm} onChange={e => setDeleteConfirm(e.target.value)} placeholder="DELETE" className="mt-1" required />
-                            </div>
-                            <div className="flex gap-2 justify-end pt-2">
-                                <Button type="button" variant="outline" onClick={() => setShowDelete(false)} disabled={deleting}>Cancel</Button>
-                                <Button type="submit" disabled={deleting || deleteConfirm !== "DELETE"} variant="destructive">
-                                    {deleting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                                    Permanently Delete
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-        </>
-    );
-}
 
 
 export default function UserSettings() {
@@ -385,12 +181,93 @@ export default function UserSettings() {
         finally { setRecoveryLoading(false); }
     }
 
+    const [profileSaving, setProfileSaving] = useState(false);
+
+    async function saveCombinedProfile(e: React.FormEvent) {
+        e.preventDefault();
+        setProfileSaving(true);
+        try {
+            await Promise.all([
+                api.put("/user/profile/name", { firstName, lastName }),
+                api.put("/user/profile/contact", { phone, country, timezone }),
+                api.put("/user/profile/recovery", { recoveryEmail, recoveryPhone }),
+            ]);
+            updateUser({
+                name: `${firstName} ${lastName}`.trim(),
+                firstName,
+                lastName,
+                phone,
+                country,
+                timezone,
+                recoveryEmail,
+                recoveryPhone,
+            });
+            toast.success("Profile details and recovery contacts saved successfully");
+        } catch (err: any) {
+            toast.error(err.message || "Failed to save profile");
+        } finally {
+            setProfileSaving(false);
+        }
+    }
+
+    // ── Account Rights (Rename & Aliases) ─────────────────────────────────────
+    const [renaming, setRenaming] = useState(false);
+    const [showRename, setShowRename] = useState(false);
+    const [newEmail, setNewEmail] = useState("");
+    const [aliases, setAliases] = useState<any[]>([]);
+    const [aliasesLoading, setAliasesLoading] = useState(false);
+    const [addingAlias, setAddingAlias] = useState(false);
+    const [newAlias, setNewAlias] = useState("");
+
+    useEffect(() => {
+        setAliasesLoading(true);
+        api.get("/user/aliases")
+            .then(d => setAliases(d.aliases || []))
+            .catch(() => setAliases([]))
+            .finally(() => setAliasesLoading(false));
+    }, []);
+
+    async function handleRename(e: React.FormEvent) {
+        e.preventDefault();
+        setRenaming(true);
+        try {
+            await api.patch("/user/rename", { newEmail });
+            toast.success("Account renamed successfully. Please log in again with your new email.");
+            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
+        } catch (err: any) { toast.error(err.message || "Failed to rename account"); }
+        finally { setRenaming(false); }
+    }
+
+    async function addAlias(e: React.FormEvent) {
+        e.preventDefault();
+        setAddingAlias(true);
+        try {
+            const res = await api.post("/user/aliases", { aliasEmail: newAlias });
+            setAliases([res.alias, ...aliases]);
+            setNewAlias("");
+            toast.success("Alias added successfully");
+        } catch (err: any) { toast.error(err.message || "Failed to add alias"); }
+        finally { setAddingAlias(false); }
+    }
+
+    async function removeAlias(id: number) {
+        if (!confirm("Are you sure you want to remove this alias?")) return;
+        try {
+            await api.delete(`/user/aliases/${id}`);
+            setAliases(aliases.filter(a => a.id !== id));
+            toast.success("Alias removed");
+        } catch (err: any) { toast.error(err.message || "Failed to remove alias"); }
+    }
+
     // ── Security tab ──────────────────────────────────────────────────────────
     const [pwTarget, setPwTarget] = useState<PwTarget>("portal");
     const [currentPassword, setCurrentPassword] = useState("");
     const [newPassword,     setNewPassword]     = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [passwordLoading, setPasswordLoading] = useState(false);
+    const [showCurrentPw,   setShowCurrentPw]   = useState(false);
+    const [showNewPw,       setShowNewPw]       = useState(false);
+    const [showConfirmPw,   setShowConfirmPw]   = useState(false);
 
     async function handleChangePassword(e: React.FormEvent) {
         e.preventDefault();
@@ -411,6 +288,7 @@ export default function UserSettings() {
                 toast.warning("Google Workspace password could not be updated — your workspace may not be provisioned yet.");
             }
             setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
+            setShowCurrentPw(false); setShowNewPw(false); setShowConfirmPw(false);
         } catch (err: any) { toast.error(err.message || "Failed"); }
         finally { setPasswordLoading(false); }
     }
@@ -476,6 +354,295 @@ export default function UserSettings() {
             })
             .catch(() => { setTwoFAProvisioned(false); setTwoFAEnabled(null); });
     }, []);
+
+    // ── Task 34: 2FA Backup Codes ─────────────────────────────────────────────
+    const [backupCodes, setBackupCodes] = useState<string[]>([]);
+    const [backupCodesLoading, setBackupCodesLoading] = useState(false);
+    const [backupCodesGenerating, setBackupCodesGenerating] = useState(false);
+    const [backupCodesCopied, setBackupCodesCopied] = useState(false);
+    const [backupCodesScopeNeeded, setBackupCodesScopeNeeded] = useState(false);
+
+    const fetchBackupCodes = () => {
+        setBackupCodesLoading(true);
+        api.get("/user/backup-codes")
+            .then(d => {
+                if (d.success) {
+                    setBackupCodes(d.codes || []);
+                    setBackupCodesScopeNeeded(false);
+                } else if (d.error && (d.error.includes("unauthorized_client") || d.error.includes("insufficientPermissions") || d.error.includes("PERMISSION_DENIED"))) {
+                    setBackupCodesScopeNeeded(true);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setBackupCodesLoading(false));
+    };
+
+    useEffect(() => {
+        fetchBackupCodes();
+    }, []);
+
+    async function handleGenerateBackupCodes() {
+        setBackupCodesGenerating(true);
+        try {
+            const d = await api.post("/user/backup-codes/generate", {});
+            if (d.success) {
+                setBackupCodes(d.codes || []);
+                setBackupCodesScopeNeeded(false);
+                toast.success("10 new emergency backup codes generated!");
+            } else {
+                toast.error(d.error || "Failed to generate backup codes");
+            }
+        } catch (err: any) {
+            if (err.message?.includes("unauthorized_client") || err.message?.includes("PERMISSION_DENIED")) {
+                setBackupCodesScopeNeeded(true);
+                toast.error("Google Admin scope required: admin.directory.user.security");
+            } else {
+                toast.error(err.message || "Failed to generate backup codes");
+            }
+        } finally {
+            setBackupCodesGenerating(false);
+        }
+    }
+
+    function copyBackupCodes() {
+        if (!backupCodes.length) return;
+        navigator.clipboard.writeText(backupCodes.join("\n"));
+        setBackupCodesCopied(true);
+        toast.success("All 10 backup codes copied to clipboard");
+        setTimeout(() => setBackupCodesCopied(false), 2500);
+    }
+
+    function downloadBackupCodes() {
+        if (!backupCodes.length) return;
+        const content = `Google Workspace 2-Step Verification Backup Codes\nAccount: ${user.email}\nGenerated: ${new Date().toLocaleString()}\n\nEach code can only be used once:\n` + backupCodes.map((c, i) => `${i + 1}. ${c}`).join("\n") + "\n\nStore these codes in a safe, confidential place.";
+        const blob = new Blob([content], { type: "text/plain" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `google-backup-codes-${user.email}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.success("Backup codes downloaded");
+    }
+
+    // ── Task 36: Drive Trash / Bin Restoration ────────────────────────────────
+    const [trashFiles, setTrashFiles] = useState<any[]>([]);
+    const [trashLoading, setTrashLoading] = useState(false);
+    const [restoringFileId, setRestoringFileId] = useState<string | null>(null);
+
+    const fetchDriveTrash = () => {
+        setTrashLoading(true);
+        api.get("/user/drive/trash")
+            .then(d => {
+                if (d.success) {
+                    setTrashFiles(d.files || []);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setTrashLoading(false));
+    };
+
+    useEffect(() => {
+        fetchDriveTrash();
+    }, []);
+
+    async function handleRestoreFile(fileId: string, fileName: string) {
+        setRestoringFileId(fileId);
+        try {
+            const res = await api.post("/user/drive/trash/restore", { fileId });
+            if (res.success) {
+                toast.success(`"${fileName}" restored back to your Google Drive!`);
+                setTrashFiles(prev => prev.filter(f => f.id !== fileId));
+            } else {
+                toast.error(res.error || "Failed to restore file");
+            }
+        } catch (err: any) {
+            toast.error(err.message || "Failed to restore file");
+        } finally {
+            setRestoringFileId(null);
+        }
+    }
+
+    // ── Tasks 11, 12, 28: Gmail Signature & Forwarding ───────────────────────
+    const [gmailSignature, setGmailSignature] = useState("");
+    const [gmailDisplayName, setGmailDisplayName] = useState("");
+    const [signatureLoading, setSignatureLoading] = useState(false);
+    const [signatureSaving, setSignatureSaving] = useState(false);
+    const [signatureScopeNeeded, setSignatureScopeNeeded] = useState(false);
+    const [signaturePreviewTab, setSignaturePreviewTab] = useState<"preview" | "code">("preview");
+    const [forwardingAddresses, setForwardingAddresses] = useState<any[]>([]);
+    const [forwardingInput, setForwardingInput] = useState("");
+    const [forwardingLoading, setForwardingLoading] = useState(false);
+    const [forwardingAdding, setForwardingAdding] = useState(false);
+
+    // ── Task 31: Send-As Addresses ───────────────────────────────────────────
+    interface SendAsItem {
+        sendAsEmail: string;
+        displayName: string;
+        replyToAddress: string;
+        isDefault: boolean;
+        isPrimary: boolean;
+        treatAsAlias: boolean;
+        verificationStatus: string;
+    }
+    const [sendAsList, setSendAsList] = useState<SendAsItem[]>([]);
+    const [sendAsLoading, setSendAsLoading] = useState(false);
+    const [sendAsEmailInput, setSendAsEmailInput] = useState("");
+    const [sendAsNameInput, setSendAsNameInput] = useState("");
+    const [sendAsReplyToInput, setSendAsReplyToInput] = useState("");
+    const [sendAsTreatAsAlias, setSendAsTreatAsAlias] = useState(true);
+    const [sendAsSubmitting, setSendAsSubmitting] = useState(false);
+
+    const fetchSignatureAndForwarding = () => {
+        setSignatureLoading(true);
+        api.get("/user/email/signature")
+            .then(d => {
+                if (d.success) {
+                    setGmailSignature(d.signature || "");
+                    setGmailDisplayName(d.displayName || "");
+                    setSignatureScopeNeeded(false);
+                } else if (d.error && d.error.includes("unauthorized_client")) {
+                    setSignatureScopeNeeded(true);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setSignatureLoading(false));
+
+        setForwardingLoading(true);
+        api.get("/user/email/forwarding")
+            .then(d => {
+                if (d.success) {
+                    setForwardingAddresses(d.addresses || []);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setForwardingLoading(false));
+
+        setSendAsLoading(true);
+        api.get("/user/email/send-as")
+            .then(d => {
+                if (d.success) {
+                    setSendAsList(d.sendAs || []);
+                }
+            })
+            .catch(() => {})
+            .finally(() => setSendAsLoading(false));
+    };
+
+    useEffect(() => {
+        fetchSignatureAndForwarding();
+    }, []);
+
+    async function handleSaveSignature() {
+        setSignatureSaving(true);
+        try {
+            const res = await api.put("/user/email/signature", {
+                signature: gmailSignature,
+                displayName: gmailDisplayName,
+            });
+            if (res.success) {
+                toast.success("Gmail signature updated live!");
+            } else {
+                toast.error(res.error || "Failed to save signature");
+            }
+        } catch (err: any) {
+            if (err.message?.includes("unauthorized_client")) {
+                setSignatureScopeNeeded(true);
+                toast.error("Google Admin scope required: gmail.settings.basic");
+            } else {
+                toast.error(err.message || "Failed to save signature");
+            }
+        } finally {
+            setSignatureSaving(false);
+        }
+    }
+
+    async function handleAddForwarding(e: React.FormEvent) {
+        e.preventDefault();
+        if (!forwardingInput.trim()) return;
+        setForwardingAdding(true);
+        try {
+            const res = await api.post("/user/email/forwarding", { forwardingEmail: forwardingInput.trim() });
+            if (res.success) {
+                toast.success(`Verification link sent to ${forwardingInput}! Check that inbox to confirm.`);
+                setForwardingAddresses(prev => [...prev, { forwardingEmail: forwardingInput.trim(), verificationStatus: 'pending' }]);
+                setForwardingInput("");
+            } else {
+                toast.error(res.error || "Failed to add forwarding address");
+            }
+        } catch (err: any) {
+            if (err.message?.includes("unauthorized_client")) {
+                toast.error("Google Admin scope required: gmail.settings.sharing");
+            } else {
+                toast.error(err.message || "Failed to add forwarding address");
+            }
+        } finally {
+            setForwardingAdding(false);
+        }
+    }
+
+    async function handleAddSendAs(e: React.FormEvent) {
+        e.preventDefault();
+        if (!sendAsEmailInput.trim() || !sendAsNameInput.trim()) {
+            toast.error("Send-As Email and Display Name are required");
+            return;
+        }
+        setSendAsSubmitting(true);
+        try {
+            const res = await api.post("/user/email/send-as", {
+                sendAsEmail: sendAsEmailInput.trim(),
+                displayName: sendAsNameInput.trim(),
+                replyTo: sendAsReplyToInput.trim() || undefined,
+                treatAsAlias: sendAsTreatAsAlias,
+            });
+            if (res.success) {
+                toast.success(`Send As address ${sendAsEmailInput} configured successfully!`);
+                setSendAsEmailInput("");
+                setSendAsReplyToInput("");
+                api.get("/user/email/send-as").then(d => {
+                    if (d.success) setSendAsList(d.sendAs || []);
+                });
+            } else {
+                toast.error(res.error || "Failed to configure Send-As address");
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.error || err.message || "Failed to add Send-As address");
+        } finally {
+            setSendAsSubmitting(false);
+        }
+    }
+
+    async function handleSetDefaultSendAs(email: string) {
+        try {
+            const res = await api.put("/user/email/send-as/default", { sendAsEmail: email });
+            if (res.success) {
+                toast.success(`${email} is now your default sender address!`);
+                setSendAsList(prev => prev.map(item => ({
+                    ...item,
+                    isDefault: item.sendAsEmail.toLowerCase() === email.toLowerCase()
+                })));
+            } else {
+                toast.error(res.error || "Failed to set default sender");
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.error || err.message || "Failed to set default sender");
+        }
+    }
+
+    async function handleDeleteSendAs(email: string) {
+        if (!confirm(`Are you sure you want to remove ${email} from your Send-As addresses?`)) return;
+        try {
+            const res = await api.delete("/user/email/send-as", { data: { sendAsEmail: email } });
+            if (res.success) {
+                toast.success(`Removed ${email} from Send-As`);
+                setSendAsList(prev => prev.filter(item => item.sendAsEmail.toLowerCase() !== email.toLowerCase()));
+            } else {
+                toast.error(res.error || "Failed to remove Send-As address");
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.error || err.message || "Failed to remove Send-As address");
+        }
+    }
 
     // ── Auto-Renewal ──────────────────────────────────────────────────────────
     const [autoRenew, setAutoRenew]           = useState(false);
@@ -580,6 +747,13 @@ export default function UserSettings() {
     const [sharedDrives, setSharedDrives] = useState<{ id: string; name: string; createdTime: string; fileCount: number; storageUsed: number }[]>([]);
     const [drivesProvisioned, setDrivesProvisioned] = useState(true);
 
+    const [createDriveOpen, setCreateDriveOpen] = useState(false);
+    const [newDriveName, setNewDriveName] = useState("");
+    const [driveMembers, setDriveMembers] = useState<{ email: string; role: string }[]>([]);
+    const [memberInputEmail, setMemberInputEmail] = useState("");
+    const [memberInputRole, setMemberInputRole] = useState("fileOrganizer");
+    const [creatingDrive, setCreatingDrive] = useState(false);
+
     useEffect(() => {
         setDrivesLoading(true);
         api.get("/user/shared-drives")
@@ -591,13 +765,70 @@ export default function UserSettings() {
             .finally(() => setDrivesLoading(false));
     }, []);
 
+    const handleAddMember = () => {
+        const email = memberInputEmail.trim();
+        if (!email) return;
+        if (!email.includes("@") || !email.includes(".")) {
+            toast.error("Please enter a valid email address");
+            return;
+        }
+        if (driveMembers.some(m => m.email.toLowerCase() === email.toLowerCase())) {
+            toast.error("Member already added to the list");
+            return;
+        }
+        setDriveMembers(prev => [...prev, { email, role: memberInputRole }]);
+        setMemberInputEmail("");
+        setMemberInputRole("fileOrganizer");
+    };
+
+    const handleRemoveMember = (idx: number) => {
+        setDriveMembers(prev => prev.filter((_, i) => i !== idx));
+    };
+
+    const handleCreateSharedDrive = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const name = newDriveName.trim();
+        if (!name) {
+            toast.error("Please enter a drive name");
+            return;
+        }
+
+        let finalMembers = [...driveMembers];
+        const pendingEmail = memberInputEmail.trim();
+        if (pendingEmail && pendingEmail.includes("@") && pendingEmail.includes(".")) {
+            if (!finalMembers.some(m => m.email.toLowerCase() === pendingEmail.toLowerCase())) {
+                finalMembers.push({ email: pendingEmail, role: memberInputRole });
+            }
+        }
+
+        setCreatingDrive(true);
+        try {
+            const res = await api.post("/user/shared-drives", {
+                name,
+                members: finalMembers,
+            });
+            if (res.drive) {
+                setSharedDrives(prev => [res.drive, ...prev]);
+            }
+            toast.success(res.message || "Shared drive created successfully!");
+            setCreateDriveOpen(false);
+            setNewDriveName("");
+            setDriveMembers([]);
+            setMemberInputEmail("");
+        } catch (err: any) {
+            toast.error(err.message || "Failed to create shared drive");
+        } finally {
+            setCreatingDrive(false);
+        }
+    };
+
     // ── Render ────────────────────────────────────────────────────────────────
     return (
         <UserLayout>
             <div className="space-y-6 max-w-4xl mx-auto relative">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
                     <h1 className="text-2xl font-bold text-foreground">Account Settings</h1>
-                    <UserAccountActionsMenu />
+                    <p className="text-xs text-muted-foreground mt-0.5">Manage your profile, security, and account preferences.</p>
                 </div>
                 <Tabs defaultValue="profile" className="w-full">
                     <TabsList className="mb-4 bg-surface-3 p-1 rounded-lg flex-wrap h-auto gap-1">
@@ -605,306 +836,794 @@ export default function UserSettings() {
                         <TabsTrigger value="security"      className="gap-1.5 px-4 py-2"><Lock      className="w-4 h-4" /> Security</TabsTrigger>
                         <TabsTrigger value="storage"       className="gap-1.5 px-4 py-2"><HardDrive className="w-4 h-4" /> Storage</TabsTrigger>
                         <TabsTrigger value="workspace"     className="gap-1.5 px-4 py-2"><Briefcase className="w-4 h-4" /> Workspace</TabsTrigger>
+                        <TabsTrigger value="email"         className="gap-1.5 px-4 py-2"><Mail      className="w-4 h-4" /> Email & Signature</TabsTrigger>
                         <TabsTrigger value="notifications" className="gap-1.5 px-4 py-2"><Bell      className="w-4 h-4" /> Notifications</TabsTrigger>
                     </TabsList>
 
                     {/* ── Profile ─────────────────────────────────────────── */}
-                    <TabsContent value="profile" className="space-y-4">
+                    <TabsContent value="profile" className="space-y-5">
+                        {/* 1. Account Identity & Email Routing Card */}
                         <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2"><User className="w-4 h-4" /> Change Name</CardTitle>
-                                <CardDescription>Update your display name.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <form onSubmit={saveName} className="space-y-4">
-                                    <div className="grid sm:grid-cols-2 gap-4">
-                                        <div className="space-y-2">
-                                            <Label htmlFor="firstName">First Name</Label>
-                                            <Input id="firstName" value={firstName} onChange={e => setFirstName(e.target.value)} placeholder="First name" />
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                            <AtSign className="w-4 h-4" />
                                         </div>
-                                        <div className="space-y-2">
-                                            <Label htmlFor="lastName">Last Name</Label>
-                                            <Input id="lastName" value={lastName} onChange={e => setLastName(e.target.value)} placeholder="Last name" />
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Account Identity & Email Routing</CardTitle>
+                                            <CardDescription className="text-xs">Primary username and secondary aliases for @{APP_DOMAIN}</CardDescription>
                                         </div>
                                     </div>
-                                    <Button type="submit" size="sm" disabled={nameLoading}>
-                                        {nameLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Save className="w-4 h-4 mr-1" />} Save Name
-                                    </Button>
-                                </form>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2"><Phone className="w-4 h-4" /> Contact Info</CardTitle>
-                                <CardDescription>Phone number, country, and timezone.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <form onSubmit={saveContact} className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="phone">Phone Number</Label>
-                                        <Input id="phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 98765 43210" />
-                                    </div>
-                                    <div className="grid sm:grid-cols-2 gap-4">
-                                        <div className="space-y-2">
-                                            <Label htmlFor="country">Country</Label>
-                                            <Input id="country" value={country} onChange={e => setCountry(e.target.value)} placeholder="e.g. India" />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label htmlFor="timezone">Timezone</Label>
-                                            <Input id="timezone" value={timezone} onChange={e => setTimezone(e.target.value)} placeholder="e.g. Asia/Kolkata" />
-                                        </div>
-                                    </div>
-                                    <Button type="submit" size="sm" disabled={contactLoading}>
-                                        {contactLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Save className="w-4 h-4 mr-1" />} Save Contact
-                                    </Button>
-                                </form>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2"><Shield className="w-4 h-4" /> Recovery Info</CardTitle>
-                                <CardDescription>Used to recover your account if you lose access.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <form onSubmit={saveRecovery} className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="recoveryEmail">Recovery Email</Label>
-                                        <Input id="recoveryEmail" type="email" value={recoveryEmail} onChange={e => setRecoveryEmail(e.target.value)} placeholder="backup@example.com" />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="recoveryPhone">Recovery Phone</Label>
-                                        <Input id="recoveryPhone" type="tel" value={recoveryPhone} onChange={e => setRecoveryPhone(e.target.value)} placeholder="+91 98765 43210" />
-                                    </div>
-                                    <Button type="submit" size="sm" disabled={recoveryLoading}>
-                                        {recoveryLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Save className="w-4 h-4 mr-1" />} Save Recovery
-                                    </Button>
-                                </form>
-                            </CardContent>
-                        </Card>
-
-
-                    </TabsContent>
-
-                    {/* ── Security ────────────────────────────────────────── */}
-                    <TabsContent value="security" className="space-y-4">
-
-                        {/* Google Account 2FA Status */}
-                        {twoFAProvisioned && (
-                            <Card className={twoFAEnabled === false
-                                ? "border-orange-400/60 dark:border-orange-500/50 bg-orange-50/60 dark:bg-orange-950/20 shadow-sm"
-                                : twoFAEnabled === true
-                                    ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-sm"
-                                    : "border-border shadow-sm"
-                            }>
-                                <CardHeader className="pb-3">
-                                    <CardTitle className={`flex items-center gap-2 text-sm ${twoFAEnabled === false ? "text-orange-700 dark:text-orange-400" : twoFAEnabled === true ? "text-emerald-700 dark:text-emerald-400" : "text-foreground"}`}>
-                                        {twoFAEnabled === true
-                                            ? <ShieldCheck className="w-4 h-4" />
-                                            : <ShieldAlert className="w-4 h-4" />
-                                        }
-                                        Google Account — 2-Step Verification
-                                    </CardTitle>
-                                    <CardDescription>
-                                        {twoFAEnabled === null ? "Checking status…" : twoFAEnabled ? "Your Google Workspace account is protected with 2-Step Verification." : "Your Google Workspace account does not have 2-Step Verification enabled."}
-                                    </CardDescription>
-                                </CardHeader>
-                                {twoFAEnabled === false && (
-                                    <CardContent className="pt-0">
-                                        <a
-                                            href="https://myaccount.google.com/signinoptions/two-step-verification"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold transition-colors"
-                                        >
-                                            <ShieldAlert className="w-4 h-4" /> Enable 2-Step Verification <ExternalLink className="w-3.5 h-3.5" />
-                                        </a>
-                                    </CardContent>
-                                )}
-                            </Card>
-                        )}
-
-                        {/* Auto-Renewal */}
-                        <Card className={autoRenew && mandateStatus === "active"
-                            ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-sm"
-                            : "border-border shadow-sm"
-                        }>
-                            <CardHeader className="pb-3">
-                                <CardTitle className="flex items-center gap-2 text-sm">
-                                    {autoRenew && mandateStatus === "active"
-                                        ? <><RefreshCw className="w-4 h-4 text-emerald-600" /><span className="text-emerald-700 dark:text-emerald-400">Auto-Renewal — Active</span></>
-                                        : <><CalendarClock className="w-4 h-4" /><span>Auto-Renewal</span></>
-                                    }
-                                </CardTitle>
-                                <CardDescription>
-                                    {!autoRenew && "Enable auto-renewal to never lose access to your files. We'll charge your saved payment method before your plan expires."}
-                                    {autoRenew && mandateStatus === "pending" && "Auto-renewal is enabled but awaiting your bank authorization. Please complete the approval to activate it."}
-                                    {autoRenew && mandateStatus === "active" && "Your subscription renews automatically. You'll be notified 7 days before each renewal."}
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="pt-0 flex flex-wrap gap-2">
-                                {!autoRenew && (
-                                    <Button size="sm" onClick={handleEnableAutoRenewal} disabled={autoRenewLoading} className="bg-blue-600 hover:bg-blue-700 text-white">
-                                        {autoRenewLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-                                        Enable Auto-Renewal
-                                    </Button>
-                                )}
-                                {autoRenew && mandateStatus === "pending" && (
-                                    <>
-                                        <Button size="sm" onClick={handleCheckMandateStatus} disabled={autoRenewLoading} variant="outline">
-                                            {autoRenewLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-                                            Check Authorization Status
-                                        </Button>
-                                        <Button size="sm" onClick={handleDisableAutoRenewal} disabled={autoRenewLoading} variant="outline" className="text-rose-600 border-rose-300 hover:bg-rose-50">
-                                            Cancel
-                                        </Button>
-                                    </>
-                                )}
-                                {autoRenew && mandateStatus === "active" && (
-                                    <Button size="sm" onClick={handleDisableAutoRenewal} disabled={autoRenewLoading} variant="outline" className="text-rose-600 border-rose-300 hover:bg-rose-50">
-                                        {autoRenewLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
-                                        Disable Auto-Renewal
-                                    </Button>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* Change Password */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle>Change Password</CardTitle>
-                                <CardDescription>Choose which account(s) to update.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <form onSubmit={handleChangePassword} className="space-y-5">
-                                    {/* Target picker */}
-                                    <div className="space-y-2">
-                                        <Label>Update password for</Label>
-                                        <TargetPicker value={pwTarget} onChange={setPwTarget} />
-                                    </div>
-
-                                    {/* Recommendation banner */}
-                                    <div className={[
-                                        "flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-sm",
-                                        pwTarget === "both"
-                                            ? "border-amber-400/40 bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
-                                            : "border-blue-400/30 bg-blue-50 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300",
-                                    ].join(" ")}>
-                                        {pwTarget === "both"
-                                            ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                                            : <Info className="w-4 h-4 mt-0.5 shrink-0" />
-                                        }
-                                        <span>
-                                            {pwTarget === "both"
-                                                ? "Using the same password for both accounts reduces security. We recommend keeping them separate."
-                                                : "Tip: Use a different password for your Portal and Google Workspace account for better security."
-                                            }
+                                    {user.hasAdminAccess !== false ? (
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                            Self-Service Enabled
                                         </span>
+                                    ) : (
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                            Locked by Admin
+                                        </span>
+                                    )}
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-5">
+                                {/* Primary Account ID */}
+                                <div className="rounded-xl bg-surface-2/70 border border-border/70 p-3.5 space-y-3">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div>
+                                            <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Primary Account Email</Label>
+                                            <p className="font-mono text-sm font-semibold text-foreground mt-0.5">{user.email}</p>
+                                        </div>
+                                        {user.hasAdminAccess !== false ? (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={showRename ? "secondary" : "outline"}
+                                                onClick={() => setShowRename(!showRename)}
+                                                className="h-7 text-xs gap-1.5 shrink-0 border-border"
+                                            >
+                                                <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
+                                                {showRename ? "Cancel" : "Rename ID"}
+                                            </Button>
+                                        ) : (
+                                            <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                                <Lock className="w-3.5 h-3.5" /> Rename restricted
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    {/* Inline Rename Form */}
+                                    {showRename && user.hasAdminAccess !== false && (
+                                        <form onSubmit={handleRename} className="pt-3 border-t border-border/60 space-y-3">
+                                            <div className="space-y-1">
+                                                <Label className="text-xs font-medium">New Account Email</Label>
+                                                <Input
+                                                    type="email"
+                                                    value={newEmail}
+                                                    onChange={(e) => setNewEmail(e.target.value)}
+                                                    placeholder={`new-id@${APP_DOMAIN}`}
+                                                    disabled={renaming}
+                                                    className="h-8 text-xs"
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
+                                                <AlertCircle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
+                                                Renaming synchronizes your login for WebMyDrive and Google Workspace. You will be logged out immediately.
+                                            </div>
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                disabled={renaming || !newEmail || newEmail === user.email}
+                                                className="bg-amber-600 hover:bg-amber-700 text-white text-xs h-8 gap-1.5"
+                                            >
+                                                {renaming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
+                                                {renaming ? "Renaming..." : "Confirm & Rename ID"}
+                                            </Button>
+                                        </form>
+                                    )}
+                                </div>
+
+                                {/* Secondary Email Aliases */}
+                                <div className="space-y-3">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <Label className="text-xs font-semibold text-foreground">Secondary Email Aliases</Label>
+                                            <p className="text-[11px] text-muted-foreground">Alternative addresses delivering into your primary inbox</p>
+                                        </div>
+                                        <span className="text-[11px] font-mono text-muted-foreground">{aliases.length} alias{aliases.length === 1 ? "" : "es"}</span>
+                                    </div>
+
+                                    {user.hasAdminAccess !== false && (
+                                        <form onSubmit={addAlias} className="flex gap-2">
+                                            <Input
+                                                type="email"
+                                                placeholder={`alias@${APP_DOMAIN}`}
+                                                value={newAlias}
+                                                onChange={(e) => setNewAlias(e.target.value)}
+                                                disabled={addingAlias}
+                                                className="h-8 text-xs flex-1"
+                                                required
+                                            />
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                disabled={addingAlias || !newAlias}
+                                                className="h-8 text-xs shrink-0 px-3"
+                                            >
+                                                {addingAlias ? <Loader2 className="w-3 h-3 animate-spin" /> : "Add Alias"}
+                                            </Button>
+                                        </form>
+                                    )}
+
+                                    <div className="space-y-1.5">
+                                        {aliasesLoading ? (
+                                            <div className="flex items-center justify-center py-3 text-xs text-muted-foreground gap-2">
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading aliases...
+                                            </div>
+                                        ) : aliases.length === 0 ? (
+                                            <p className="text-xs text-muted-foreground italic py-2">No secondary aliases configured.</p>
+                                        ) : (
+                                            <div className="grid sm:grid-cols-2 gap-2">
+                                                {aliases.map((a) => (
+                                                    <div key={a.id} className="flex items-center justify-between bg-surface-2 p-2 rounded-lg border border-border/60 text-xs">
+                                                        <span className="font-mono text-foreground truncate pr-2">{a.aliasEmail}</span>
+                                                        {user.hasAdminAccess !== false && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                onClick={() => removeAlias(a.id)}
+                                                                className="h-6 px-2 text-danger hover:text-danger hover:bg-danger/10 text-[11px] shrink-0"
+                                                            >
+                                                                <Trash2 className="w-3 h-3 mr-1" /> Remove
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* 2. Personal Information & Recovery Contacts Card */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+                                        <User className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <CardTitle className="text-base font-semibold">Personal Profile & Recovery Contacts</CardTitle>
+                                        <CardDescription className="text-xs">Your name, phone number, location, and account recovery details</CardDescription>
+                                    </div>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-4">
+                                <form onSubmit={saveCombinedProfile} className="space-y-4">
+                                    {/* Name Section */}
+                                    <div className="space-y-2">
+                                        <Label className="text-xs font-semibold text-foreground">Name & Display</Label>
+                                        <div className="grid sm:grid-cols-2 gap-3">
+                                            <div className="space-y-1">
+                                                <Label htmlFor="firstName" className="text-[11px] text-muted-foreground">First Name</Label>
+                                                <Input id="firstName" value={firstName} onChange={e => setFirstName(e.target.value)} placeholder="First name" className="h-8.5 text-xs" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label htmlFor="lastName" className="text-[11px] text-muted-foreground">Last Name</Label>
+                                                <Input id="lastName" value={lastName} onChange={e => setLastName(e.target.value)} placeholder="Last name" className="h-8.5 text-xs" />
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <Separator />
 
+                                    {/* Contact Section */}
                                     <div className="space-y-2">
-                                        <Label htmlFor="currentPassword">Current Portal Password</Label>
-                                        <Input id="currentPassword" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required />
+                                        <Label className="text-xs font-semibold text-foreground">Contact & Location</Label>
+                                        <div className="grid sm:grid-cols-3 gap-3">
+                                            <div className="space-y-1">
+                                                <Label htmlFor="phone" className="text-[11px] text-muted-foreground">Primary Phone</Label>
+                                                <Input id="phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-8.5 text-xs" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label htmlFor="country" className="text-[11px] text-muted-foreground">Country</Label>
+                                                <Input id="country" value={country} onChange={e => setCountry(e.target.value)} placeholder="e.g. India" className="h-8.5 text-xs" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label htmlFor="timezone" className="text-[11px] text-muted-foreground">Timezone</Label>
+                                                <Input id="timezone" value={timezone} onChange={e => setTimezone(e.target.value)} placeholder="e.g. Asia/Kolkata" className="h-8.5 text-xs" />
+                                            </div>
+                                        </div>
                                     </div>
+
+                                    <Separator />
+
+                                    {/* Security Recovery Section */}
                                     <div className="space-y-2">
-                                        <Label htmlFor="newPassword">New Password</Label>
-                                        <Input id="newPassword" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required />
+                                        <div className="flex items-center gap-1.5">
+                                            <Shield className="w-3.5 h-3.5 text-emerald-600" />
+                                            <Label className="text-xs font-semibold text-foreground">Security Recovery Contacts</Label>
+                                        </div>
+                                        <div className="grid sm:grid-cols-2 gap-3">
+                                            <div className="space-y-1">
+                                                <Label htmlFor="recoveryEmail" className="text-[11px] text-muted-foreground">Recovery Email</Label>
+                                                <Input id="recoveryEmail" type="email" value={recoveryEmail} onChange={e => setRecoveryEmail(e.target.value)} placeholder="backup@example.com" className="h-8.5 text-xs" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label htmlFor="recoveryPhone" className="text-[11px] text-muted-foreground">Recovery Phone</Label>
+                                                <Input id="recoveryPhone" type="tel" value={recoveryPhone} onChange={e => setRecoveryPhone(e.target.value)} placeholder="+91 98765 43210" className="h-8.5 text-xs" />
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="confirmPassword">Confirm Password</Label>
-                                        <Input
-                                            id="confirmPassword" type="password"
-                                            value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
-                                            required
-                                            className={confirmPassword && confirmPassword !== newPassword ? "border-red-400" : ""}
-                                        />
-                                        {confirmPassword && confirmPassword !== newPassword && (
-                                            <p className="text-xs text-red-500 flex items-center gap-1">
-                                                <AlertCircle className="w-3 h-3" /> Passwords do not match
-                                            </p>
-                                        )}
-                                        {confirmPassword && confirmPassword === newPassword && (
-                                            <p className="text-xs text-emerald-600 flex items-center gap-1">
-                                                <CheckCircle2 className="w-3 h-3" /> Passwords match
-                                            </p>
-                                        )}
+
+                                    <div className="flex justify-end pt-2">
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            disabled={profileSaving}
+                                            className="h-8.5 px-4 text-xs gap-1.5"
+                                        >
+                                            {profileSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                            {profileSaving ? "Saving..." : "Save Profile Details"}
+                                        </Button>
                                     </div>
-                                    <Button type="submit" size="sm" disabled={passwordLoading}>
-                                        {passwordLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Lock className="w-4 h-4 mr-1" />} Change Password
-                                    </Button>
                                 </form>
                             </CardContent>
                         </Card>
+                    </TabsContent>
 
-                        {/* Login History */}
+                    {/* ── Security ────────────────────────────────────────── */}
+                    {/* ── Security ────────────────────────────────────────── */}
+                    <TabsContent value="security" className="space-y-5">
+
+                        {/* 1. Account Password & Access Protection Card */}
                         <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Clock className="w-4 h-4" /> Login History
-                                </CardTitle>
-                                <CardDescription>Recent sign-in activity on your account.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                {historyLoading ? (
-                                    <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-                                ) : loginHistory.length === 0 ? (
-                                    <p className="text-sm text-muted-foreground text-center py-6">No login history available.</p>
-                                ) : (
-                                    <div className="rounded border border-border divide-y divide-border text-sm">
-                                        {loginHistory.map((row, i) => (
-                                            <div key={i} className="flex items-center justify-between px-4 py-2.5">
-                                                <div className="flex items-center gap-2">
-                                                    <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                                                    <p className="font-medium text-foreground">{row.ip}</p>
-                                                </div>
-                                                <p className="text-xs text-muted-foreground whitespace-nowrap">{formatDate(row.date)}</p>
-                                            </div>
-                                        ))}
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                            <Lock className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Password & Access Protection</CardTitle>
+                                            <CardDescription className="text-xs">Manage credentials, multi-factor authentication, and subscription renewal</CardDescription>
+                                        </div>
                                     </div>
+                                    {user.hasAdminAccess !== false ? (
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                            Self-Service Enabled
+                                        </span>
+                                    ) : (
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                            Locked by Admin
+                                        </span>
+                                    )}
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-5">
+                                {/* Security Safeguards: 2FA & Auto-Renewal status row */}
+                                <div className="grid sm:grid-cols-2 gap-3">
+                                    {/* Google 2FA */}
+                                    <div className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                                        twoFAEnabled === false
+                                            ? "border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20"
+                                            : twoFAEnabled === true
+                                                ? "border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20"
+                                                : "border-border/70 bg-surface-2/60"
+                                    }`}>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                {twoFAEnabled === true ? (
+                                                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                                                ) : (
+                                                    <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                                                )}
+                                                <Label className="text-xs font-semibold text-foreground">Google 2-Step Verification</Label>
+                                            </div>
+                                            {twoFAEnabled === true ? (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                                    Enabled
+                                                </span>
+                                            ) : twoFAEnabled === false ? (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                                    Off
+                                                </span>
+                                            ) : (
+                                                <span className="text-[10px] text-muted-foreground">Checking...</span>
+                                            )}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                            {twoFAEnabled === true
+                                                ? "Your Google Workspace account is securely protected."
+                                                : twoFAEnabled === false
+                                                    ? "Protect your account from unauthorized access with 2-Step verification."
+                                                    : "Checking Google Workspace 2-Step Verification status..."}
+                                        </p>
+                                        {twoFAEnabled === false && (
+                                            <div>
+                                                <a
+                                                    href="https://myaccount.google.com/signinoptions/two-step-verification"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium transition-colors"
+                                                >
+                                                    Enable 2-Step Verification <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Auto-Renewal Status & Toggle */}
+                                    <div className={`p-3.5 rounded-xl border flex flex-col justify-between gap-3 ${
+                                        autoRenew && mandateStatus === "active"
+                                            ? "border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/20"
+                                            : "border-border/70 bg-surface-2/60"
+                                    }`}>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                {autoRenew && mandateStatus === "active" ? (
+                                                    <RefreshCw className="w-4 h-4 text-emerald-600 shrink-0" />
+                                                ) : (
+                                                    <CalendarClock className="w-4 h-4 text-muted-foreground shrink-0" />
+                                                )}
+                                                <Label className="text-xs font-semibold text-foreground">Subscription Auto-Renewal</Label>
+                                            </div>
+                                            {autoRenew && mandateStatus === "active" ? (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                                    Active
+                                                </span>
+                                            ) : autoRenew && mandateStatus === "pending" ? (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                                    Pending Auth
+                                                </span>
+                                            ) : (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                                    Disabled
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                            {autoRenew && mandateStatus === "active"
+                                                ? "Plan renews automatically. You'll be notified 7 days prior."
+                                                : autoRenew && mandateStatus === "pending"
+                                                    ? "Awaiting your bank authorization to activate renewal."
+                                                    : "Enable auto-renewal so you never lose workspace access."}
+                                        </p>
+                                        <div className="flex items-center gap-2">
+                                            {!autoRenew && (
+                                                <Button size="sm" onClick={handleEnableAutoRenewal} disabled={autoRenewLoading} className="h-7 text-xs px-3 bg-blue-600 hover:bg-blue-700 text-white">
+                                                    {autoRenewLoading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+                                                    Enable Auto-Renewal
+                                                </Button>
+                                            )}
+                                            {autoRenew && mandateStatus === "pending" && (
+                                                <>
+                                                    <Button size="sm" onClick={handleCheckMandateStatus} disabled={autoRenewLoading} variant="outline" className="h-7 text-xs px-2.5">
+                                                        {autoRenewLoading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+                                                        Check Status
+                                                    </Button>
+                                                    <Button size="sm" onClick={handleDisableAutoRenewal} disabled={autoRenewLoading} variant="ghost" className="h-7 text-xs px-2 text-rose-600 hover:bg-rose-50">
+                                                        Cancel
+                                                    </Button>
+                                                </>
+                                            )}
+                                            {autoRenew && mandateStatus === "active" && (
+                                                <Button size="sm" onClick={handleDisableAutoRenewal} disabled={autoRenewLoading} variant="outline" className="h-7 text-xs px-2.5 text-rose-600 border-rose-300 hover:bg-rose-50">
+                                                    {autoRenewLoading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : null}
+                                                    Disable Renewal
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <Separator />
+
+                                {/* Password Update Form */}
+                                <div>
+                                    <div className="mb-4">
+                                        <Label className="text-xs font-semibold text-foreground">Update Password</Label>
+                                        <p className="text-[11px] text-muted-foreground mt-0.5">Change your portal or linked Google Workspace login credentials</p>
+                                    </div>
+
+                                    {user.hasAdminAccess === false ? (
+                                        <div className="bg-surface-3 border border-border rounded-lg p-3.5 text-xs text-muted-foreground flex items-center gap-2.5">
+                                            <Lock className="w-4 h-4 shrink-0 text-muted-foreground" />
+                                            <span>Password updates are restricted by your Domain Admin. Contact your administrator to request self-service permissions.</span>
+                                        </div>
+                                    ) : (
+                                        <form onSubmit={handleChangePassword} className="space-y-4 max-w-2xl">
+                                            {/* Target picker */}
+                                            <div className="space-y-1.5">
+                                                <Label className="text-xs font-medium text-foreground">Apply password change to</Label>
+                                                <TargetPicker value={pwTarget} onChange={setPwTarget} />
+                                            </div>
+
+                                            {/* Recommendation banner */}
+                                            <div className={[
+                                                "flex items-center gap-2.5 rounded-xl border p-3 text-xs leading-relaxed",
+                                                pwTarget === "both"
+                                                    ? "border-amber-400/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                                                    : "border-blue-400/30 bg-blue-500/10 text-blue-900 dark:text-blue-200",
+                                            ].join(" ")}>
+                                                {pwTarget === "both"
+                                                    ? <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                                    : <Info className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                                                }
+                                                <span>
+                                                    {pwTarget === "both"
+                                                        ? "Using identical passwords across both accounts reduces security isolation."
+                                                        : "Tip: Use unique passwords for your Portal and Google Workspace for stronger security."
+                                                    }
+                                                </span>
+                                            </div>
+
+                                            {/* Password Inputs Grid */}
+                                            <div className="grid sm:grid-cols-2 gap-4">
+                                                {/* Current Password - spans full width */}
+                                                <div className="sm:col-span-2 space-y-1.5">
+                                                    <Label htmlFor="currentPassword" className="text-xs font-medium text-foreground">
+                                                        Current Portal Password
+                                                    </Label>
+                                                    <div className="relative">
+                                                        <Input
+                                                            id="currentPassword"
+                                                            type={showCurrentPw ? "text" : "password"}
+                                                            value={currentPassword}
+                                                            onChange={e => setCurrentPassword(e.target.value)}
+                                                            placeholder="Enter your current portal password"
+                                                            className="h-10 text-sm pr-10 bg-background border-border/80 focus-visible:ring-primary/20"
+                                                            required
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            tabIndex={-1}
+                                                            onClick={() => setShowCurrentPw(!showCurrentPw)}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md"
+                                                            title={showCurrentPw ? "Hide password" : "Show password"}
+                                                        >
+                                                            {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* New Password */}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="newPassword" className="text-xs font-medium text-foreground">
+                                                        New Password
+                                                    </Label>
+                                                    <div className="relative">
+                                                        <Input
+                                                            id="newPassword"
+                                                            type={showNewPw ? "text" : "password"}
+                                                            value={newPassword}
+                                                            onChange={e => setNewPassword(e.target.value)}
+                                                            placeholder="Min. 8 characters"
+                                                            className="h-10 text-sm pr-10 bg-background border-border/80 focus-visible:ring-primary/20"
+                                                            required
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            tabIndex={-1}
+                                                            onClick={() => setShowNewPw(!showNewPw)}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md"
+                                                            title={showNewPw ? "Hide password" : "Show password"}
+                                                        >
+                                                            {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Confirm New Password */}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="confirmPassword" className="text-xs font-medium text-foreground">
+                                                        Confirm New Password
+                                                    </Label>
+                                                    <div className="relative">
+                                                        <Input
+                                                            id="confirmPassword"
+                                                            type={showConfirmPw ? "text" : "password"}
+                                                            value={confirmPassword}
+                                                            onChange={e => setConfirmPassword(e.target.value)}
+                                                            placeholder="Re-enter new password"
+                                                            required
+                                                            className={`h-10 text-sm pr-10 bg-background border-border/80 focus-visible:ring-primary/20 ${
+                                                                confirmPassword && confirmPassword !== newPassword
+                                                                    ? "border-rose-400 focus-visible:ring-rose-400/20"
+                                                                    : confirmPassword && confirmPassword === newPassword
+                                                                        ? "border-emerald-500 focus-visible:ring-emerald-500/20"
+                                                                        : ""
+                                                            }`}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            tabIndex={-1}
+                                                            onClick={() => setShowConfirmPw(!showConfirmPw)}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 rounded-md"
+                                                            title={showConfirmPw ? "Hide password" : "Show password"}
+                                                        >
+                                                            {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Validation feedback */}
+                                            {confirmPassword && confirmPassword !== newPassword && (
+                                                <p className="text-xs text-rose-500 flex items-center gap-1.5 font-medium">
+                                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" /> Passwords do not match
+                                                </p>
+                                            )}
+                                            {confirmPassword && confirmPassword === newPassword && (
+                                                <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
+                                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Passwords match
+                                                </p>
+                                            )}
+                                            {newPassword && newPassword.length > 0 && newPassword.length < 8 && (
+                                                <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 font-medium">
+                                                    <Info className="w-3 h-3 shrink-0" /> Password must be at least 8 characters
+                                                </p>
+                                            )}
+
+                                            <div className="flex items-center gap-3 pt-2">
+                                                <Button
+                                                    type="submit"
+                                                    disabled={passwordLoading}
+                                                    className="h-10 px-5 text-xs font-semibold gap-2 shadow-sm transition-all"
+                                                >
+                                                    {passwordLoading ? (
+                                                        <>
+                                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                                            Updating Password...
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Lock className="w-4 h-4" />
+                                                            Update Password
+                                                        </>
+                                                    )}
+                                                </Button>
+                                            </div>
+                                        </form>
+                                    )}
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* 2. Device Sessions & Sign-in Audit Card */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                                            <Monitor className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Sessions & Sign-in Activity</CardTitle>
+                                            <CardDescription className="text-xs">Active device authorizations and recent account sign-in audit logs</CardDescription>
+                                        </div>
+                                    </div>
+                                    <span className="text-[11px] font-mono text-muted-foreground">
+                                        {sessions.length} device{sessions.length === 1 ? "" : "s"} online
+                                    </span>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4">
+                                <div className="grid lg:grid-cols-2 gap-6">
+                                    {/* Left: Active Devices */}
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                <Monitor className="w-3.5 h-3.5 text-muted-foreground" />
+                                                Active Devices & Sessions
+                                            </Label>
+                                            <span className="text-[10px] text-muted-foreground">Last 7 days</span>
+                                        </div>
+
+                                        {sessionsLoading ? (
+                                            <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                        ) : sessions.length === 0 ? (
+                                            <p className="text-xs text-muted-foreground text-center py-6 bg-surface-2/40 rounded-lg border border-dashed border-border/60">No active sessions found.</p>
+                                        ) : (
+                                            <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                                                {sessions.map(s => (
+                                                    <div key={s.id} className="flex items-center justify-between rounded-lg border border-border/70 bg-surface-2/60 p-2.5 px-3">
+                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                            <Monitor className="w-4 h-4 text-muted-foreground shrink-0" />
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <p className="text-xs font-medium text-foreground truncate">{s.device}</p>
+                                                                    {s.current && (
+                                                                        <span className="text-[9px] bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 px-1.5 py-0.2 rounded-full font-semibold shrink-0">Current</span>
+                                                                    )}
+                                                                </div>
+                                                                <p className="text-[10px] text-muted-foreground">{s.ip} · {formatDate(s.createdAt)}</p>
+                                                            </div>
+                                                        </div>
+                                                        {!s.current && (
+                                                            <Button size="sm" variant="outline" className="text-[11px] h-6 px-2 shrink-0 text-muted-foreground hover:text-danger hover:border-danger/30" onClick={() => revokeSession(s.id)}>
+                                                                Revoke
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Right: Login History */}
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                                                Recent Sign-in History
+                                            </Label>
+                                            <span className="text-[10px] text-muted-foreground">{loginHistory.length} records</span>
+                                        </div>
+
+                                        {historyLoading ? (
+                                            <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                        ) : loginHistory.length === 0 ? (
+                                            <p className="text-xs text-muted-foreground text-center py-6 bg-surface-2/40 rounded-lg border border-dashed border-border/60">No login history available.</p>
+                                        ) : (
+                                            <div className="rounded-lg border border-border/70 divide-y divide-border/60 text-xs overflow-hidden max-h-[300px] overflow-y-auto">
+                                                {loginHistory.map((row, i) => (
+                                                    <div key={i} className="flex items-center justify-between px-3 py-2 bg-surface-2/30 hover:bg-surface-2/60 transition-colors">
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                                            <span className="font-mono text-xs font-medium text-foreground truncate">{row.ip}</span>
+                                                        </div>
+                                                        <span className="text-[10px] text-muted-foreground shrink-0 whitespace-nowrap pl-2">{formatDate(row.date)}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* 4. Google 2FA Emergency Backup Codes Card */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                                            <KeyRound className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">2-Step Verification Backup Codes</CardTitle>
+                                            <CardDescription className="text-xs">Emergency 8-digit single-use codes to log into your Google account if your phone or 2FA app is unavailable</CardDescription>
+                                        </div>
+                                    </div>
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                                        Task 34 • Recovery
+                                    </span>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-4">
+                                {backupCodesScopeNeeded ? (
+                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                                        <div className="flex items-start gap-2.5">
+                                            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                                            <div className="space-y-1">
+                                                <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">Google Admin Authorization Scope Required</h4>
+                                                <p className="text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
+                                                    To generate and view 2FA backup codes via WebMyDrive, the Google Workspace domain administrator needs to add the security scope to the API client:
+                                                </p>
+                                                <code className="inline-block mt-1 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/20 font-mono text-[11px] text-amber-950 dark:text-amber-100 select-all">
+                                                    https://www.googleapis.com/auth/admin.directory.user.security
+                                                </code>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs border-amber-500/40 hover:bg-amber-500/10 text-amber-900 dark:text-amber-100"
+                                            >
+                                                <a href="https://myaccount.google.com/two-step-verification" target="_blank" rel="noopener noreferrer">
+                                                    <span>Open Google 2FA Security Directly</span>
+                                                    <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-8 text-xs"
+                                                onClick={fetchBackupCodes}
+                                            >
+                                                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${backupCodesLoading ? "animate-spin" : ""}`} />
+                                                Check Again
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-2/60 border border-border/70">
+                                            <div className="space-y-0.5">
+                                                <p className="text-xs font-semibold text-foreground">Available Single-Use Codes</p>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    {backupCodes.length > 0 
+                                                        ? `${backupCodes.length} active emergency backup codes ready to use.` 
+                                                        : "No backup codes currently active. Click Generate to create 10 new emergency codes."}
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <Button
+                                                    size="sm"
+                                                    onClick={handleGenerateBackupCodes}
+                                                    disabled={backupCodesGenerating}
+                                                    className="gap-1.5 text-xs h-8"
+                                                >
+                                                    {backupCodesGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                                                    {backupCodes.length > 0 ? "Generate New Codes" : "Generate 10 Codes"}
+                                                </Button>
+                                                {backupCodes.length > 0 && (
+                                                    <>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={copyBackupCodes}
+                                                            className="gap-1.5 text-xs h-8"
+                                                        >
+                                                            {backupCodesCopied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                                            {backupCodesCopied ? "Copied" : "Copy All"}
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={downloadBackupCodes}
+                                                            className="gap-1.5 text-xs h-8"
+                                                        >
+                                                            <Download className="w-3.5 h-3.5" />
+                                                            Download
+                                                        </Button>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {backupCodes.length > 0 && (
+                                            <div className="space-y-2">
+                                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                                                    {backupCodes.map((code, idx) => (
+                                                        <div
+                                                            key={idx}
+                                                            className="group relative flex items-center justify-between p-2.5 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors shadow-xs"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <span className="text-[10px] text-muted-foreground font-mono">#{idx + 1}</span>
+                                                                <p className="font-mono text-sm font-bold tracking-wider text-foreground">
+                                                                    {code.slice(0, 4)} {code.slice(4)}
+                                                                </p>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    navigator.clipboard.writeText(code);
+                                                                    toast.success(`Copied code #${idx + 1}`);
+                                                                }}
+                                                                className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                                                                title="Copy single code"
+                                                            >
+                                                                <Copy className="w-3 h-3" />
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                <p className="text-[11px] text-muted-foreground/80 text-center pt-1">
+                                                    ⚠️ Each code can be used exactly once. Generating new codes immediately invalidates any previously issued backup codes.
+                                                </p>
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </CardContent>
                         </Card>
-
-                        {/* Active Sessions */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Monitor className="w-4 h-4" /> Active Sessions
-                                </CardTitle>
-                                <CardDescription>Devices signed in to your account in the last 7 days.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                                {sessionsLoading ? (
-                                    <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-                                ) : sessions.length === 0 ? (
-                                    <p className="text-sm text-muted-foreground text-center py-6">No active sessions found.</p>
-                                ) : sessions.map(s => (
-                                    <div key={s.id} className="flex items-center justify-between rounded border border-border px-4 py-3">
-                                        <div className="flex items-center gap-3">
-                                            <Monitor className="w-4 h-4 text-muted-foreground" />
-                                            <div>
-                                                <p className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                                                    {s.device}
-                                                    {s.current && (
-                                                        <span className="text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 px-1.5 py-0.5 rounded-full font-semibold">Current</span>
-                                                    )}
-                                                </p>
-                                                <p className="text-xs text-muted-foreground">{s.ip} · {formatDate(s.createdAt)}</p>
-                                            </div>
-                                        </div>
-                                        {!s.current && (
-                                            <Button size="sm" variant="outline" className="text-xs h-7 px-2" onClick={() => revokeSession(s.id)}>
-                                                Revoke
-                                            </Button>
-                                        )}
-                                    </div>
-                                ))}
-                            </CardContent>
-                        </Card>
-
 
                     </TabsContent>
 
@@ -953,12 +1672,65 @@ export default function UserSettings() {
 
                     {/* ── Workspace ───────────────────────────────────────── */}
                     <TabsContent value="workspace" className="space-y-4">
+                        {/* Google Drive Quick Launcher Card */}
+                        <Card className="border-border/80 shadow-sm bg-gradient-to-br from-card via-card to-blue-500/[0.04] dark:to-blue-500/[0.08] overflow-hidden">
+                            <CardContent className="p-5 sm:p-6">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div className="flex items-start gap-3.5">
+                                        <div className="w-11 h-11 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0 text-primary">
+                                            <HardDrive className="w-5 h-5" />
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <div className="flex items-center gap-2">
+                                                <h3 className="text-sm sm:text-base font-semibold text-foreground">Google Workspace Drive</h3>
+                                                {drivesProvisioned && (
+                                                    <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                                        Active
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground max-w-lg">
+                                                Access your personal cloud storage, folders, Docs, Sheets, and files directly in Google Drive.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <Button
+                                        asChild
+                                        className="gap-2 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm w-full sm:w-auto"
+                                    >
+                                        <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+                                            <span>Open Google Drive</span>
+                                            <ExternalLink className="w-4 h-4" />
+                                        </a>
+                                    </Button>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* Shared Drives Card */}
                         <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <FolderOpen className="w-4 h-4" /> Shared Drives
-                                </CardTitle>
-                                <CardDescription>Shared drives you have access to in your Google Workspace.</CardDescription>
+                            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4">
+                                <div className="space-y-1">
+                                    <CardTitle className="flex items-center gap-2">
+                                        <FolderOpen className="w-5 h-5 text-primary" /> Shared Drives
+                                    </CardTitle>
+                                    <CardDescription>Collaborative Shared Drives associated with your account.</CardDescription>
+                                </div>
+                                {drivesProvisioned && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="gap-2 shrink-0"
+                                        onClick={() => {
+                                            setNewDriveName("");
+                                            setDriveMembers([]);
+                                            setMemberInputEmail("");
+                                            setCreateDriveOpen(true);
+                                        }}
+                                    >
+                                        <Plus className="w-4 h-4" /> New Shared Drive
+                                    </Button>
+                                )}
                             </CardHeader>
                             <CardContent>
                                 {drivesLoading ? (
@@ -970,10 +1742,43 @@ export default function UserSettings() {
                                         <p className="text-xs text-muted-foreground max-w-xs">Your @{APP_DOMAIN} Google account needs to be active to view shared drives.</p>
                                     </div>
                                 ) : sharedDrives.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-                                        <div className="w-12 h-12 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-xl">📂</div>
-                                        <p className="text-sm font-medium text-foreground">No shared drives yet</p>
-                                        <p className="text-xs text-muted-foreground max-w-xs">Create a shared drive in Google Drive to collaborate with your team.</p>
+                                    <div className="flex flex-col items-center justify-center py-12 px-4 gap-4 text-center">
+                                        <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-inner">
+                                            <FolderOpen className="w-7 h-7" />
+                                        </div>
+                                        <div className="space-y-1 max-w-md">
+                                            <p className="text-base font-semibold text-foreground">No shared drives yet</p>
+                                            <p className="text-xs text-muted-foreground leading-relaxed">
+                                                Your personal cloud storage is active in Google Drive. Any collaborative Shared Drives shared with your account will automatically appear here.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                className="gap-2"
+                                            >
+                                                <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+                                                    <ExternalLink className="w-4 h-4" /> Open Google Drive
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="gap-2"
+                                                onClick={() => {
+                                                    setNewDriveName("");
+                                                    setDriveMembers([]);
+                                                    setMemberInputEmail("");
+                                                    setCreateDriveOpen(true);
+                                                }}
+                                            >
+                                                <Plus className="w-4 h-4" /> Create Shared Drive
+                                            </Button>
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground/80 max-w-xs pt-2">
+                                            Note: Creating new shared drives requires a Google Workspace Business Standard or higher tier.
+                                        </p>
                                     </div>
                                 ) : (
                                     <div className="rounded border border-border overflow-hidden">
@@ -983,14 +1788,17 @@ export default function UserSettings() {
                                                     <th className="text-left py-2.5 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Drive Name</th>
                                                     <th className="text-right py-2.5 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total Files</th>
                                                     <th className="text-right py-2.5 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Storage Used</th>
+                                                    <th className="text-right py-2.5 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Action</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-border">
                                                 {sharedDrives.map(d => (
                                                     <tr key={d.id} className="hover:bg-muted/20 transition-colors">
                                                         <td className="py-3 px-4">
-                                                            <div className="flex items-center gap-2.5">
-                                                                <span className="text-base shrink-0">📁</span>
+                                                            <div className="flex items-center gap-3">
+                                                                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
+                                                                    <FolderOpen className="w-4 h-4" />
+                                                                </div>
                                                                 <div className="min-w-0">
                                                                     <p className="font-medium text-foreground truncate">{d.name}</p>
                                                                     <p className="text-xs text-muted-foreground">Created {formatDate(d.createdTime)}</p>
@@ -999,12 +1807,523 @@ export default function UserSettings() {
                                                         </td>
                                                         <td className="py-3 px-4 text-right text-muted-foreground tabular-nums">{d.fileCount.toLocaleString()}</td>
                                                         <td className="py-3 px-4 text-right text-muted-foreground tabular-nums">{formatBytes(d.storageUsed)}</td>
+                                                        <td className="py-3 px-4 text-right">
+                                                            <a
+                                                                href={`https://drive.google.com/drive/u/0/folders/${d.id}`}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-border hover:border-primary/50 text-xs font-medium text-foreground hover:text-primary transition-colors bg-surface-1"
+                                                            >
+                                                                <span>Open</span>
+                                                                <ExternalLink className="w-3.5 h-3.5" />
+                                                            </a>
+                                                        </td>
                                                     </tr>
                                                 ))}
                                             </tbody>
                                         </table>
                                     </div>
                                 )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Google Drive Bin / Trash Recovery Card (Task 36) */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold">
+                                            <Trash2 className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Drive Bin & Trash Recovery</CardTitle>
+                                            <CardDescription className="text-xs">Browse deleted files in your Google Drive Bin and instantly restore them back to your Drive</CardDescription>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                            Task 36 • Data Recovery
+                                        </span>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={fetchDriveTrash}
+                                            disabled={trashLoading}
+                                            className="h-7 text-xs gap-1.5"
+                                        >
+                                            <RefreshCw className={`w-3.5 h-3.5 ${trashLoading ? "animate-spin" : ""}`} />
+                                            Refresh
+                                        </Button>
+                                    </div>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4">
+                                {trashLoading ? (
+                                    <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+                                ) : trashFiles.length === 0 ? (
+                                    <div className="flex flex-col items-center justify-center py-10 px-4 text-center space-y-2">
+                                        <div className="w-12 h-12 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-muted-foreground">
+                                            <Trash2 className="w-5 h-5" />
+                                        </div>
+                                        <p className="text-sm font-medium text-foreground">Your Drive Bin is Empty</p>
+                                        <p className="text-xs text-muted-foreground max-w-sm">
+                                            No deleted files found in your Google Drive trash. When you delete files or folders, they remain restorable here for 30 days.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="rounded-xl border border-border overflow-hidden">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-xs text-left">
+                                                <thead className="bg-surface-2/80 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
+                                                    <tr>
+                                                        <th className="px-4 py-3">File / Folder Name</th>
+                                                        <th className="px-4 py-3">Size</th>
+                                                        <th className="px-4 py-3">Deleted Date</th>
+                                                        <th className="px-4 py-3 text-right">Action</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-border/60">
+                                                    {trashFiles.map(file => (
+                                                        <tr key={file.id} className="hover:bg-surface-2/40 transition-colors">
+                                                            <td className="px-4 py-3 font-medium text-foreground">
+                                                                <div className="flex items-center gap-2">
+                                                                    {file.isFolder ? (
+                                                                        <FolderOpen className="w-4 h-4 text-primary shrink-0" />
+                                                                    ) : (
+                                                                        <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                                                                    )}
+                                                                    <span className="truncate max-w-xs sm:max-w-md font-medium" title={file.name}>
+                                                                        {file.name}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+                                                            <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                                                                {file.size ? formatBytes(file.size) : (file.isFolder ? "Folder" : "—")}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                                                                {file.trashedTime ? formatDate(file.trashedTime) : (file.modifiedTime ? formatDate(file.modifiedTime) : "Recent")}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    className="h-7 text-xs gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 text-emerald-600 hover:text-emerald-700"
+                                                                    disabled={restoringFileId === file.id}
+                                                                    onClick={() => handleRestoreFile(file.id, file.name)}
+                                                                >
+                                                                    {restoringFileId === file.id ? (
+                                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                    ) : (
+                                                                        <Undo2 className="w-3.5 h-3.5" />
+                                                                    )}
+                                                                    Restore to Drive
+                                                                </Button>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+
+                    {/* ── Email & Signature ─────────────────────────────────── */}
+                    <TabsContent value="email" className="space-y-4">
+                        {/* Gmail Signature Card (Tasks 11 & 12) */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                            <PenTool className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Official Gmail HTML Signature</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Design and update the signature appended to outgoing emails from your @{APP_DOMAIN} address
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                        Tasks 11 & 12 • Gmail Sync
+                                    </span>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-5">
+                                {signatureScopeNeeded ? (
+                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                                        <div className="flex items-start gap-2.5">
+                                            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                                            <div className="space-y-1">
+                                                <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">Gmail Settings Scope Required in Google Admin Console</h4>
+                                                <p className="text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
+                                                    To sync email signatures live to Gmail, the Google Workspace administrator needs to add the Gmail Settings scope:
+                                                </p>
+                                                <code className="inline-block mt-1 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/20 font-mono text-[11px] text-amber-950 dark:text-amber-100 select-all">
+                                                    https://www.googleapis.com/auth/gmail.settings.basic
+                                                </code>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 pt-1">
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs border-amber-500/40 hover:bg-amber-500/10 text-amber-900 dark:text-amber-100"
+                                            >
+                                                <a href="https://mail.google.com/mail/u/0/#settings/general" target="_blank" rel="noopener noreferrer">
+                                                    <span>Open Gmail Signature Settings</span>
+                                                    <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-8 text-xs"
+                                                onClick={fetchSignatureAndForwarding}
+                                            >
+                                                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${signatureLoading ? "animate-spin" : ""}`} />
+                                                Check Again
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="grid sm:grid-cols-2 gap-4">
+                                            <div className="space-y-1.5">
+                                                <Label className="text-xs font-semibold">Sender Display Name (Send As)</Label>
+                                                <Input
+                                                    value={gmailDisplayName}
+                                                    onChange={e => setGmailDisplayName(e.target.value)}
+                                                    placeholder={user.name || "Your Full Name"}
+                                                    className="text-xs h-9"
+                                                />
+                                                <p className="text-[10px] text-muted-foreground">The friendly name recipients see in their inbox header.</p>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label className="text-xs font-semibold">Quick Signature Presets</Label>
+                                                <div className="flex flex-wrap gap-2 pt-0.5">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-7 text-xs"
+                                                        onClick={() => {
+                                                            const name = gmailDisplayName || user.name || "User";
+                                                            setGmailSignature(`<table style="font-family:Arial,sans-serif;font-size:13px;color:#333;line-height:1.4;"><tr><td style="padding-right:15px;border-right:2px solid #3b82f6;vertical-align:top;"><strong style="font-size:15px;color:#1e3a8a;">${name}</strong><br><span style="color:#64748b;font-size:12px;">Google Workspace Account</span><br><span style="color:#2563eb;font-weight:bold;font-size:11px;">WebMyDrive User</span></td><td style="padding-left:15px;vertical-align:top;font-size:12px;color:#475569;">📧 <a href="mailto:${user.email}" style="color:#2563eb;text-decoration:none;">${user.email}</a><br>🌐 <a href="https://webmydrive.com" style="color:#2563eb;text-decoration:none;">webmydrive.com</a><br>🔒 <em>Sent securely via WebMyDrive Workspace</em></td></tr></table>`);
+                                                        }}
+                                                    >
+                                                        Corporate Clean
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-7 text-xs"
+                                                        onClick={() => {
+                                                            const name = gmailDisplayName || user.name || "User";
+                                                            setGmailSignature(`<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:#1e293b;border-top:1px solid #e2e8f0;padding-top:10px;margin-top:15px;"><div style="font-weight:600;font-size:14px;color:#0f172a;">${name}</div><div style="color:#64748b;font-size:12px;margin-bottom:4px;">${user.email}</div><div style="font-size:11px;color:#94a3b8;">Protected by WebMyDrive Cloud Solutions</div></div>`);
+                                                        }}
+                                                    >
+                                                        Modern Minimal
+                                                    </Button>
+                                                </div>
+                                                <p className="text-[10px] text-muted-foreground">Click a preset to insert a pre-designed layout.</p>
+                                            </div>
+                                        </div>
+
+                                        {/* Editor and Preview Split */}
+                                        <div className="space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <Label className="text-xs font-semibold">Signature HTML Code & Live Preview</Label>
+                                                <div className="flex items-center gap-1 bg-surface-2 p-0.5 rounded-md border border-border">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSignaturePreviewTab("preview")}
+                                                        className={`px-2 py-1 text-[11px] rounded font-medium transition-colors ${signaturePreviewTab === "preview" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                                                    >
+                                                        Live Preview
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSignaturePreviewTab("code")}
+                                                        className={`px-2 py-1 text-[11px] rounded font-medium transition-colors ${signaturePreviewTab === "code" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                                                    >
+                                                        Edit HTML
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {signaturePreviewTab === "code" ? (
+                                                <textarea
+                                                    rows={6}
+                                                    value={gmailSignature}
+                                                    onChange={e => setGmailSignature(e.target.value)}
+                                                    placeholder="Enter HTML signature code here..."
+                                                    className="w-full p-3 rounded-lg border border-border bg-card font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                                                />
+                                            ) : (
+                                                <div className="p-4 rounded-xl border border-border bg-card/60 shadow-xs min-h-[140px] flex flex-col justify-center">
+                                                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2 pb-1 border-b border-border/40">
+                                                        Email Footer Preview:
+                                                    </div>
+                                                    {gmailSignature ? (
+                                                        <div
+                                                            className="prose prose-sm dark:prose-invert max-w-none text-foreground"
+                                                            dangerouslySetInnerHTML={{ __html: gmailSignature }}
+                                                        />
+                                                    ) : (
+                                                        <p className="text-xs text-muted-foreground italic">
+                                                            No signature configured yet. Use a preset above or type your signature.
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/50">
+                                            <Button
+                                                onClick={handleSaveSignature}
+                                                disabled={signatureSaving}
+                                                className="gap-1.5 text-xs h-8"
+                                            >
+                                                {signatureSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                                Save & Sync to Gmail
+                                            </Button>
+                                        </div>
+                                    </>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Email Forwarding Card (Task 28) */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                                            <Send className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Email Forwarding</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Automatically forward incoming messages from @{APP_DOMAIN} to an external email address
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                                        Task 28 • Routing
+                                    </span>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-4">
+                                <form onSubmit={handleAddForwarding} className="flex flex-col sm:flex-row gap-2">
+                                    <Input
+                                        type="email"
+                                        value={forwardingInput}
+                                        onChange={e => setForwardingInput(e.target.value)}
+                                        placeholder="forward-to@example.com"
+                                        className="text-xs h-9 flex-1"
+                                        required
+                                    />
+                                    <Button
+                                        type="submit"
+                                        disabled={forwardingAdding}
+                                        className="h-9 text-xs gap-1.5 shrink-0"
+                                    >
+                                        {forwardingAdding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                        Add Forwarding Address
+                                    </Button>
+                                </form>
+
+                                <div className="space-y-2 pt-2">
+                                    <Label className="text-xs font-semibold">Configured Forwarding Addresses</Label>
+                                    {forwardingLoading ? (
+                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                    ) : forwardingAddresses.length === 0 ? (
+                                        <p className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60">
+                                            No forwarding addresses configured. All incoming emails stay in your WebMyDrive Gmail inbox.
+                                        </p>
+                                    ) : (
+                                        <div className="rounded-xl border border-border divide-y divide-border/60">
+                                            {forwardingAddresses.map((item, idx) => (
+                                                <div key={idx} className="flex items-center justify-between p-3 text-xs bg-card">
+                                                    <div className="flex items-center gap-2">
+                                                        <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+                                                        <span className="font-mono font-medium text-foreground">{item.forwardingEmail}</span>
+                                                    </div>
+                                                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                                        item.verificationStatus === 'accepted'
+                                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                                            : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                                                    }`}>
+                                                        {item.verificationStatus === 'accepted' ? 'Verified' : 'Pending Confirmation'}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* ── Task 31: Send-As Account Setup Card ────────────── */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold">
+                                            <AtSign className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Send As (Custom Sender Addresses)</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Send emails from alternative addresses (like aliases, support@, or sales@) directly from your Gmail inbox
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
+                                        Task 31 • Send As
+                                    </span>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-4">
+                                <form onSubmit={handleAddSendAs} className="space-y-3 p-3.5 rounded-xl border border-border/70 bg-surface-2/30">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium">Send-As Email Address</Label>
+                                            <Input
+                                                type="email"
+                                                value={sendAsEmailInput}
+                                                onChange={e => setSendAsEmailInput(e.target.value)}
+                                                placeholder={`alias@${APP_DOMAIN}`}
+                                                className="text-xs h-8"
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium">Outbound Display Name</Label>
+                                            <Input
+                                                type="text"
+                                                value={sendAsNameInput}
+                                                onChange={e => setSendAsNameInput(e.target.value)}
+                                                placeholder="e.g. Support Team / Billing Dept"
+                                                className="text-xs h-8"
+                                                required
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium text-muted-foreground">Optional Reply-To Address</Label>
+                                            <Input
+                                                type="email"
+                                                value={sendAsReplyToInput}
+                                                onChange={e => setSendAsReplyToInput(e.target.value)}
+                                                placeholder="replies@example.com (optional)"
+                                                className="text-xs h-8"
+                                            />
+                                        </div>
+                                        <div className="flex items-center justify-between sm:justify-end gap-3 pt-1">
+                                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={sendAsTreatAsAlias}
+                                                    onChange={e => setSendAsTreatAsAlias(e.target.checked)}
+                                                    className="rounded border-border"
+                                                />
+                                                <span>Treat as alias</span>
+                                            </label>
+                                            <Button
+                                                type="submit"
+                                                disabled={sendAsSubmitting}
+                                                className="h-8 text-xs gap-1.5 shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white"
+                                            >
+                                                {sendAsSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                                Add Send-As Address
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </form>
+
+                                <div className="space-y-2 pt-1">
+                                    <Label className="text-xs font-semibold">Configured Sender Identities in Gmail</Label>
+                                    {sendAsLoading ? (
+                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                    ) : sendAsList.length === 0 ? (
+                                        <div className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60 space-y-1">
+                                            <p className="font-medium">No custom Send-As addresses configured yet.</p>
+                                            <p className="text-[11px]">Add an email alias from your WebMyDrive account above to send emails as that identity.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="rounded-xl border border-border divide-y divide-border/60">
+                                            {sendAsList.map((item, idx) => (
+                                                <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 text-xs bg-card gap-2">
+                                                    <div className="flex items-start gap-2.5">
+                                                        <div className="w-7 h-7 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                                                            <Mail className="w-3.5 h-3.5" />
+                                                        </div>
+                                                        <div>
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <span className="font-mono font-semibold text-foreground">{item.sendAsEmail}</span>
+                                                                {item.isPrimary && (
+                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                                                                        Primary
+                                                                    </span>
+                                                                )}
+                                                                {item.isDefault && (
+                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                                                        Default Sender
+                                                                    </span>
+                                                                )}
+                                                                {item.treatAsAlias && (
+                                                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
+                                                                        Alias
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-muted-foreground text-[11px] mt-0.5">
+                                                                Display Name: <strong className="text-foreground font-medium">{item.displayName || "Not set"}</strong>
+                                                                {item.replyToAddress && (
+                                                                    <span className="ml-2">| Reply-To: <span className="font-mono">{item.replyToAddress}</span></span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                                                        {!item.isDefault && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => handleSetDefaultSendAs(item.sendAsEmail)}
+                                                                className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                                                            >
+                                                                <Star className="w-3 h-3" />
+                                                                Set Default
+                                                            </Button>
+                                                        )}
+                                                        {!item.isPrimary && (
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                onClick={() => handleDeleteSendAs(item.sendAsEmail)}
+                                                                className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                                                                title="Delete Send-As address"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </CardContent>
                         </Card>
                     </TabsContent>
@@ -1044,6 +2363,144 @@ export default function UserSettings() {
                         </Card>
                     </TabsContent>
                 </Tabs>
+
+                {/* ── Create Shared Drive Dialog ─────────────────────── */}
+                <Dialog open={createDriveOpen} onOpenChange={setCreateDriveOpen}>
+                    <DialogContent className="sm:max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2">
+                                <FolderPlus className="w-5 h-5 text-primary" /> Create Shared Drive
+                            </DialogTitle>
+                            <DialogDescription>
+                                Shared drives belong to your team rather than an individual. Files stay even if members leave.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 p-3 text-xs text-foreground flex items-start gap-2.5">
+                            <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                            <div className="space-y-0.5">
+                                <p className="font-semibold text-foreground">Google Workspace Notice</p>
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    Creating new shared drives requires a Google Workspace Business Standard or Enterprise plan. You can always access and collaborate on shared drives shared with your account.
+                                </p>
+                            </div>
+                        </div>
+
+                        <form onSubmit={handleCreateSharedDrive} className="space-y-4 pt-2">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="driveName" className="text-xs font-medium">Drive Name <span className="text-destructive">*</span></Label>
+                                <Input
+                                    id="driveName"
+                                    placeholder="e.g. Marketing Projects, Finance Q4"
+                                    value={newDriveName}
+                                    onChange={e => setNewDriveName(e.target.value)}
+                                    disabled={creatingDrive}
+                                    autoFocus
+                                    maxLength={100}
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <Label className="text-xs font-medium flex items-center gap-1.5">
+                                        <Users className="w-3.5 h-3.5 text-muted-foreground" /> Add Initial Members (Optional)
+                                    </Label>
+                                    <span className="text-[11px] text-muted-foreground">You can also add members later</span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        type="email"
+                                        placeholder="colleague@example.com"
+                                        value={memberInputEmail}
+                                        onChange={e => setMemberInputEmail(e.target.value)}
+                                        disabled={creatingDrive}
+                                        className="text-xs"
+                                        onKeyDown={e => {
+                                            if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                handleAddMember();
+                                            }
+                                        }}
+                                    />
+                                    <select
+                                        value={memberInputRole}
+                                        onChange={e => setMemberInputRole(e.target.value)}
+                                        disabled={creatingDrive}
+                                        className="h-10 px-2.5 rounded-md border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring shrink-0"
+                                    >
+                                        <option value="fileOrganizer">Content Manager</option>
+                                        <option value="organizer">Manager</option>
+                                        <option value="writer">Contributor</option>
+                                        <option value="commenter">Commenter</option>
+                                        <option value="reader">Viewer</option>
+                                    </select>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleAddMember}
+                                        disabled={creatingDrive || !memberInputEmail.trim()}
+                                        className="shrink-0 h-10 px-3 text-xs"
+                                    >
+                                        <Plus className="w-3.5 h-3.5" />
+                                    </Button>
+                                </div>
+
+                                {driveMembers.length > 0 && (
+                                    <div className="rounded-md border border-border divide-y divide-border max-h-40 overflow-y-auto mt-2 bg-muted/20">
+                                        {driveMembers.map((m, idx) => {
+                                            const roleLabels: Record<string, string> = {
+                                                organizer: "Manager",
+                                                fileOrganizer: "Content Manager",
+                                                writer: "Contributor",
+                                                commenter: "Commenter",
+                                                reader: "Viewer",
+                                            };
+                                            return (
+                                                <div key={idx} className="flex items-center justify-between px-3 py-2 text-xs">
+                                                    <div className="min-w-0 pr-2">
+                                                        <p className="font-medium text-foreground truncate">{m.email}</p>
+                                                        <p className="text-[11px] text-muted-foreground">{roleLabels[m.role] || m.role}</p>
+                                                    </div>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                                                        onClick={() => handleRemoveMember(idx)}
+                                                        disabled={creatingDrive}
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </Button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <DialogFooter className="gap-2 sm:gap-0 pt-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setCreateDriveOpen(false)}
+                                    disabled={creatingDrive}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={creatingDrive || !newDriveName.trim()}
+                                    className="gap-2"
+                                >
+                                    {creatingDrive && <Loader2 className="w-4 h-4 animate-spin" />}
+                                    {creatingDrive ? "Creating Drive..." : "Create Shared Drive"}
+                                </Button>
+                            </DialogFooter>
+                        </form>
+                    </DialogContent>
+                </Dialog>
             </div>
         </UserLayout>
     );

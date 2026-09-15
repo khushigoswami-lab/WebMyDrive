@@ -252,6 +252,7 @@ class AuthController
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
+                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
             ],
         ]);
     }
@@ -485,6 +486,7 @@ class AuthController
                 'timezone' => $user['timezone'] ?? null,
                 'recoveryEmail' => $user['recoveryEmail'] ?? null,
                 'recoveryPhone' => $user['recoveryPhone'] ?? null,
+                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
             ],
         ]);
     }
