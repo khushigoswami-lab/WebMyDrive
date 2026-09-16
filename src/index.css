@@ -11,19 +11,19 @@
 @layer base {
 
   :root {
-    /* ── Base surfaces (Warm Cream / Soft Ivory / Yellowish Tone) ── */
-    --background: 44 35% 96%;
-    --foreground: 35 25% 13%;
+    /* ── Base surfaces (White / Light Blue) ── */
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
 
-    --surface-1: 45 42% 98.2%;
-    --surface-2: 43 35% 94%;
-    --surface-3: 44 28% 89%;
+    --surface-1: 0 0% 100%;
+    --surface-2: 214 32% 95%;
+    --surface-3: 214 28% 90%;
 
-    --card: 45 42% 98.2%;
-    --card-foreground: 35 25% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
 
-    --popover: 45 42% 98.2%;
-    --popover-foreground: 35 25% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
 
     --primary: 221 83% 53%;
     --primary-foreground: 0 0% 100%;
@@ -41,38 +41,38 @@
     --warning: 38 95% 48%;
     --warning-foreground: 0 0% 10%;
 
-    --secondary: 44 30% 92%;
-    --secondary-foreground: 35 25% 18%;
+    --secondary: 214 32% 93%;
+    --secondary-foreground: 222 47% 20%;
 
-    --muted: 44 28% 91%;
-    --muted-foreground: 38 16% 45%;
+    --muted: 214 32% 93%;
+    --muted-foreground: 215 16% 47%;
 
-    --accent: 44 32% 90%;
-    --accent-foreground: 35 25% 13%;
+    --accent: 214 32% 91%;
+    --accent-foreground: 222 47% 11%;
 
     --destructive: 4 86% 55%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 44 24% 86%;
-    --input: 44 24% 86%;
+    --border: 214 20% 87%;
+    --input: 214 20% 87%;
     --ring: 221 83% 53%;
 
     --radius: 0.625rem;
 
-    --sidebar-background: 45 42% 98.2%;
-    --sidebar-foreground: 35 25% 13%;
-    --sidebar-primary: 221 83% 53%;
+    --sidebar-background: 222 47% 12%;
+    --sidebar-foreground: 214 32% 70%;
+    --sidebar-primary: 213 94% 68%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 44 32% 90%;
-    --sidebar-accent-foreground: 35 25% 13%;
-    --sidebar-border: 44 24% 86%;
-    --sidebar-ring: 221 83% 53%;
+    --sidebar-accent: 222 40% 18%;
+    --sidebar-accent-foreground: 210 40% 96%;
+    --sidebar-border: 222 40% 18%;
+    --sidebar-ring: 213 94% 68%;
 
     --shadow-glow-primary: 0 0 20px hsl(221 83% 53% / 0.25), 0 0 60px hsl(221 83% 53% / 0.1);
     --shadow-glow-danger: 0 0 20px hsl(4 86% 55% / 0.3), 0 0 60px hsl(4 86% 55% / 0.15);
     --shadow-glow-success: 0 0 20px hsl(142 72% 38% / 0.25);
-    --shadow-card: 0 1px 4px hsl(35 25% 15% / 0.05), 0 4px 16px hsl(35 25% 15% / 0.03);
-    --shadow-card-hover: 0 4px 24px hsl(35 25% 15% / 0.08), 0 0 0 1px hsl(44 24% 86%);
+    --shadow-card: 0 1px 4px hsl(222 47% 11% / 0.06), 0 4px 16px hsl(222 47% 11% / 0.04);
+    --shadow-card-hover: 0 4px 24px hsl(221 83% 53% / 0.12), 0 0 0 1px hsl(221 83% 53% / 0.15);
   }
 
   /* Dark mode (toggled via .dark class) */
