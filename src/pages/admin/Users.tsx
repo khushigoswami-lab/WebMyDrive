@@ -580,12 +580,12 @@ export default function UsersPage() {
       <Card className="glass border-border/50 shadow-sm">
         <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="relative w-full md:w-96">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Search user name or email..."
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
-              className="pl-9.5 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
+              className="pl-10 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
             />
           </div>
           <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
