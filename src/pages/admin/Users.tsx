@@ -494,52 +494,46 @@ export default function UsersPage() {
           <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold shrink-0 ml-4">Import now →</span>
         </button>
       )}
-      {/* Top Header Banner */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-2xl p-6 md:p-8 bg-gradient-to-r from-blue-600/15 via-indigo-500/10 to-purple-600/15 border border-primary/20 backdrop-blur-md shadow-sm"
-      >
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold uppercase tracking-wider mb-2">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Domain Management Console</span>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
-              Organization & User Control
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-              Perform administrative operations across your domain accounts: rename account IDs, change passwords, manage email aliases, and monitor user statuses.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchUsers}
-              disabled={loading}
-              className="gap-2 bg-background/50 hover:bg-background border-border/80 text-xs h-9"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
-              <span>Sync Directory</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowProductPresentation(true)}
-              className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> Product Presentation
-            </Button>
-            {can("users", "create") && (
-              <Button size="sm" onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9">
-                <UserPlus className="w-4 h-4" /> Add User
-              </Button>
-            )}
-          </div>
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            Accounts
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Manage domain users, Google Workspace accounts, and access permissions
+          </p>
         </div>
-      </motion.div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchUsers}
+            disabled={loading}
+            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+            <span>Sync Directory</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowProductPresentation(true)}
+            className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Product Presentation
+          </Button>
+          {can("users", "create") && (
+            <Button
+              size="sm"
+              onClick={() => setShowAddUser(true)}
+              className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9 shadow-sm"
+            >
+              <UserPlus className="w-4 h-4" /> Add User
+            </Button>
+          )}
+        </div>
+      </div>
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
