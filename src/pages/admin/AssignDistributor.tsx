@@ -103,7 +103,15 @@ function AssignUserTab() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Distributor</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">Manually link accounts to a reseller partner for commission tracking</p>
+        </div>
+      </div>
+
       {/* Selection row */}
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-start">
         {/* User picker */}

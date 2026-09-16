@@ -68,11 +68,11 @@ export default function Settings() {
     };
 
     return (
-        <div className="p-6 max-w-[1200px] mx-auto space-y-6">
+        <div className="p-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Settings</h1>
-                    <p className="text-muted-foreground text-sm mt-0.5">
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Settings</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">
                         Manage global configuration, feature flags, and system parameters
                     </p>
                 </div>

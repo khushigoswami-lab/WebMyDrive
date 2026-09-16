@@ -309,16 +309,15 @@ export default function ChangePlan() {
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-6xl mx-auto">
+    <div className="p-6 space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
-          <ArrowLeftRight className="w-5 h-5 text-primary" />
-          Change Plan
-        </h1>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Manually assign or change a user's plan for offline payments (NEFT / cash / cheque).
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Change Plan</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Manually assign or change user subscription plans for offline payments (NEFT, bank transfer, or cash)
+          </p>
+        </div>
       </div>
 
       {/* Search */}

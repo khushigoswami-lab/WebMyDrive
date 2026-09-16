@@ -110,9 +110,11 @@ export default function Billing() {
 
     return (
         <div className="p-6 space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-foreground">Billing</h1>
-                <p className="text-muted-foreground text-sm mt-0.5">Order history · provisioning · refunds · manual overrides</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Orders</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Order history, provisioning status, refunds, and manual payment overrides</p>
+                </div>
             </div>
 
             {/* KPIs */}

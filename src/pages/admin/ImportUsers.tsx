@@ -357,30 +357,25 @@ export default function ImportUsersPage() {
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center">
-            <Download className="w-5 h-5 text-blue-500" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-foreground">Import Existing Users</h1>
-            <p className="text-sm text-muted-foreground">
-              {pending.length} pending · {imported.length} already imported
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Import Users</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {pending.length} pending import · {imported.length} already imported from Google Workspace
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
             onClick={handleSync}
             disabled={syncing || loading}
-            className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             {syncing
               ? <Loader2 className="w-4 h-4 animate-spin" />
               : <CloudDownload className="w-4 h-4" />}
             {syncing ? "Syncing…" : "Sync from Google"}
           </Button>
-          <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2">
+          <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2 h-9">
             <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
           </Button>
         </div>

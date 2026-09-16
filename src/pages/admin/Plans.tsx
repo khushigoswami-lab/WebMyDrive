@@ -1335,10 +1335,10 @@ export default function Plans() {
     return (
         <div className="p-6 space-y-6">
             {/* Header */}
-            <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center justify-between flex-wrap gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Plans</h1>
-                    <p className="text-muted-foreground text-sm mt-0.5">
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Plans</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">
                         {plans.length} plan{plans.length !== 1 ? "s" : ""} · Global features apply to all plans
                     </p>
                 </div>

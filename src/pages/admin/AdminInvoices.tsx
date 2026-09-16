@@ -365,16 +365,15 @@ export default function AdminInvoices() {
     };
 
     return (
-        <div className="space-y-6 p-6">
+        <div className="p-6 space-y-6">
             {/* Top Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                        <Receipt className="w-7 h-7 text-primary" />
-                        Invoice Management
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                        Invoices
                     </h1>
-                    <p className="text-muted-foreground text-sm mt-1">
-                        Comprehensive view of all customer invoices, Zoho Books billing, and manual attachments
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                        Manage customer invoices, Zoho Books billing synchronization, and manual attachments
                     </p>
                 </div>
                 <div className="flex items-center gap-2">

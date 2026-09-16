@@ -202,13 +202,10 @@ export default function AssignReferralPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-          <GitBranch className="w-5 h-5 text-primary" />
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-foreground">Referral Assignment</h1>
-          <p className="text-sm text-muted-foreground">Manually link a user to their referrer · each user can have only one referrer</p>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Referral</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">Manually link a user to their referrer for attribution and wallet credits</p>
         </div>
       </div>
 

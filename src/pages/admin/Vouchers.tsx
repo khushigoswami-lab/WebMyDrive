@@ -96,14 +96,14 @@ export default function AdminVouchers() {
     };
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
+        <div className="p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Vouchers</h1>
-                    <p className="text-sm text-muted-foreground mt-1">Generate and manage campaign voucher codes</p>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Vouchers</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Generate and manage promotional campaign voucher codes</p>
                 </div>
-                <Button onClick={() => setCreateOpen(true)}>
-                    <Plus className="w-4 h-4 mr-2" />
+                <Button onClick={() => setCreateOpen(true)} className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground">
+                    <Plus className="w-4 h-4" />
                     Create Vouchers
                 </Button>
             </div>

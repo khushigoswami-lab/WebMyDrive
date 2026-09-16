@@ -188,10 +188,10 @@ export default function ReferralEnginePage() {
             className="p-6 max-w-[900px] mx-auto pb-20"
         >
             {/* Header */}
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl font-bold text-foreground">Commission &amp; Referral System</h1>
-                    <p className="text-muted-foreground text-sm mt-0.5">Manage user referrals and the distributor partner program</p>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Referral Engine</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Manage user referrals and the distributor partner program</p>
                 </div>
                 {can("referralEngine", "edit") && (
                   <Button

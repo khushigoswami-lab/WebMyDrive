@@ -58,18 +58,21 @@ export default function DistributorPayoutsAdmin() {
     }
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-foreground">Distributor Payouts</h2>
-                <div className="flex gap-2">
+        <div className="p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributor Payouts</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Manage and verify commission payouts to distributors</p>
+                </div>
+                <div className="flex items-center gap-1.5 p-1 bg-surface-2 rounded-lg border border-border">
                     {["PENDING", "COMPLETED", "FAILED"].map(s => (
                         <button
                             key={s}
                             onClick={() => setStatusFilter(s)}
-                            className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
                                 statusFilter === s
-                                    ? "bg-primary text-white border-primary"
-                                    : "border-border text-muted-foreground hover:text-foreground"
+                                    ? "bg-surface-1 text-primary shadow-sm border border-border"
+                                    : "text-muted-foreground hover:text-foreground"
                             }`}
                         >
                             {s}

@@ -91,20 +91,17 @@ export default function RolePermissions() {
   }
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <ShieldCheck className="w-5 h-5 text-primary" />
-            <h1 className="text-xl font-bold text-foreground">Role Permissions</h1>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Configure what each admin role can access. SUPERADMIN always has full access.
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Role Permissions</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Configure what each admin role can access. SUPERADMIN always has full access
           </p>
         </div>
-        <Button onClick={handleSave} disabled={saving} className="shrink-0">
-          {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+        <Button onClick={handleSave} disabled={saving} className="shrink-0 gap-2 bg-primary hover:bg-primary/90 text-primary-foreground">
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           Save Permissions
         </Button>
       </div>

@@ -209,13 +209,10 @@ export default function PaymentAuditPage() {
 
       <div className="p-6 space-y-5">
         {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-            <FileText className="w-5 h-5 text-primary" />
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Payment Audit</h1>
-            <p className="text-sm text-muted-foreground">Last 100 paid orders — Google provisioning status + Zoho invoice</p>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Payment Audit</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">Paid orders reconciliation, Google provisioning status, and Zoho invoice verification</p>
           </div>
         </div>
 

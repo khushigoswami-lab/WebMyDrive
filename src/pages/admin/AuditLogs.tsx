@@ -96,12 +96,12 @@ export default function AuditLogs() {
   };
 
   return (
-    <div className="p-6 space-y-5">
+    <div className="p-6 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Audit Logs</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Immutable record of all admin actions · {filtered.length} entries
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Audit Logs</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Immutable record of all administrative actions · {filtered.length} entries
           </p>
         </div>
         <Button onClick={handleExport} variant="outline" className="border-border text-muted-foreground hover:text-foreground gap-2">
