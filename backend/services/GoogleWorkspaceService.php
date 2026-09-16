@@ -137,12 +137,13 @@ class GoogleWorkspaceService
         string $email,
         string $firstName,
         string $lastName,
-        string $orgUnitPath = '/'
+        string $orgUnitPath = '/',
+        ?string $password = null
     ): string {
         self::boot();
         $service = self::getService();
 
-        $tempPassword = self::generateTempPassword();
+        $tempPassword = $password ?: self::generateTempPassword();
 
         $user = new Google_Service_Directory_User();
         $user->setPrimaryEmail($email);

@@ -35,6 +35,7 @@ import ProductPresentationModal from "@/components/presentation/ProductPresentat
 import AdminBackupCodesModal from "@/components/admin/AdminBackupCodesModal";
 import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
 import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
+import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
   id: number;
@@ -209,8 +210,11 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
             <Input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="mt-1" />
           </div>
           <div>
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email</Label>
-            <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.com" className="mt-1" />
+            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email or Username</Label>
+            <Input value={email} onChange={e => setEmail(e.target.value)} placeholder={`user@${APP_DOMAIN} or username`} className="mt-1" />
+            {platformRole === "customer" && (
+              <p className="text-[11px] text-muted-foreground mt-1">Directly creates a Google Workspace account (@{APP_DOMAIN})</p>
+            )}
           </div>
           <div>
             <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Password (Optional)</Label>

@@ -247,10 +247,27 @@ class AdminController
     public function createUser(Request $req): void
     {
         $name = (string) ($req->body['name'] ?? '');
-        $email = strtolower(trim((string) ($req->body['email'] ?? '')));
+        $rawEmail = strtolower(trim((string) ($req->body['email'] ?? '')));
         $password = (string) ($req->body['password'] ?? '');
         $requestedRole = strtoupper((string) ($req->body['role'] ?? 'USER'));
         $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
+
+        if (!$rawEmail) {
+            Response::error('Email or username is required', 400);
+        }
+
+        // Auto-normalize email: if no domain provided, append @APP_DOMAIN
+        $recoveryEmail = null;
+        if (!str_contains($rawEmail, '@')) {
+            $email = $rawEmail . '@' . APP_DOMAIN;
+        } elseif (str_ends_with($rawEmail, '@' . APP_DOMAIN) || str_ends_with($rawEmail, '@webmydrive.com')) {
+            $email = $rawEmail;
+        } else {
+            // External email provided (e.g. user@gmail.com):
+            // The Google Workspace account is user@APP_DOMAIN, and external email is recoveryEmail
+            $recoveryEmail = $rawEmail;
+            $email = explode('@', $rawEmail)[0] . '@' . APP_DOMAIN;
+        }
 
         // Only SUPERADMIN may create ADMIN-role (support) users
         if ($requestedRole === 'ADMIN' && $callerRole !== 'SUPERADMIN') {
@@ -263,17 +280,14 @@ class AdminController
         // Never allow creating another SUPERADMIN via this endpoint
         $role = in_array($requestedRole, ['USER', 'ADMIN'], true) ? $requestedRole : 'USER';
 
-        if (!$email)
-            Response::error('Email is required', 400);
-
         $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
         if ($existing)
-            Response::error('User with this email already exists', 409);
+            Response::error('User with this email already exists: ' . $email, 409);
 
         $src = trim($name) ?: explode('@', $email)[0];
         $firstWord = preg_split('/\s+/', $src)[0];
         $basePass = preg_replace('/[^a-z0-9]/i', '', $firstWord);
-        $defaultPass = ucfirst(strtolower($basePass)) . date('Y');
+        $defaultPass = ucfirst(strtolower($basePass)) . date('Y') . '!';
         $plainPassword = $password ?: $defaultPass;
         $passwordHash = password_hash($plainPassword, PASSWORD_BCRYPT);
         // ADMIN portal users don't participate in referrals — use NULL to avoid UNIQUE collisions
@@ -284,34 +298,81 @@ class AdminController
         }
         $now = date('Y-m-d H:i:s');
 
+        // ── Direct Google Workspace Provisioning ──────────────────────────
+        $nameParts = explode(' ', trim($name ?: explode('@', $email)[0]), 2);
+        $firstName = $nameParts[0] ?? '';
+        $lastName  = $nameParts[1] ?? '.';
+
+        try {
+            GoogleWorkspaceService::createUser($email, $firstName, $lastName, '/', $plainPassword);
+            Logger::info("[AdminController] Google Workspace account created successfully: $email");
+
+            if ($recoveryEmail) {
+                try {
+                    GoogleWorkspaceService::updateRecovery($email, $recoveryEmail, null);
+                } catch (Throwable $re) {
+                    Logger::warn("[AdminController] Failed to set recovery email on Google account: " . $re->getMessage());
+                }
+            }
+        } catch (Throwable $ge) {
+            $msg = $ge->getMessage();
+            Logger::error("[AdminController] Google Workspace creation failed for $email: " . $msg);
+            if (str_contains($msg, 'Entity already exists') || str_contains($msg, 'duplicate')) {
+                Logger::info("[AdminController] User $email already exists in Google Workspace, proceeding to link in DB.");
+            } else {
+                Response::error('Google Workspace creation failed: ' . $msg, 400);
+            }
+        }
+
         $id = Database::insert(
-            'INSERT INTO `User` (name, email, passwordHash, role, referralCode, walletBalance, createdAt, updatedAt)
-             VALUES (:name, :email, :hash, :role, :code, 0, :now1, :now2)',
+            'INSERT INTO `User` (name, email, passwordHash, role, recoveryEmail, referralCode, walletBalance, createdAt, updatedAt)
+             VALUES (:name, :email, :hash, :role, :recEmail, :code, 0, :now1, :now2)',
             [
-                ':name' => $name,
-                ':email' => $email,
-                ':hash' => $passwordHash,
-                ':role' => $role,
-                ':code' => $referralCode,
-                ':now1' => $now,
-                ':now2' => $now,
+                ':name'     => $name,
+                ':email'    => $email,
+                ':hash'     => $passwordHash,
+                ':role'     => $role,
+                ':recEmail' => $recoveryEmail,
+                ':code'     => $referralCode,
+                ':now1'     => $now,
+                ':now2'     => $now,
             ]
         );
+
+        $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
+        Database::insert(
+            'INSERT INTO `Workspace` (userId, domain, primaryEmail, status, orgUnitPath, createdAt, updatedAt)
+             VALUES (:uid, :domain, :email, \'ACTIVE\', \'/\', :now1, :now2)',
+            [
+                ':uid'    => $id,
+                ':domain' => $domainPart,
+                ':email'  => $email,
+                ':now1'   => $now,
+                ':now2'   => $now,
+            ]
+        );
+
+        AuditService::log('CREATE_USER_AND_GOOGLE_WORKSPACE', null, null, [
+            'userId' => $id,
+            'email'  => $email,
+            'role'   => $role,
+        ]);
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
 
         // Dispatch welcome email with login credentials
         EmailService::sendAccountCreatedEmail(
-            $email,
+            $recoveryEmail ?: $email,
             $name,
             $plainPassword,
-            $user['recoveryEmail'] ?? null
+            $recoveryEmail
         );
 
         Response::json([
-            'user' => $user,
+            'user'          => $user,
             'plainPassword' => $plainPassword,
-            'message' => 'User created. Credentials saved and emailed to user.',
+            'googleAccount' => $email,
+            'message'       => 'User and Google Workspace account created successfully.',
         ]);
     }
 
