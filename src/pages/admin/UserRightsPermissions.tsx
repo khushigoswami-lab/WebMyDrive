@@ -352,17 +352,12 @@ export default function UserRightsPermissions() {
         </div>
       </div>
 
-      {/* Section 1: 12 User Actions (from Dropdown) */}
+      {/* Section 1: User Actions */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">User Actions (`···` Dropdown Menu)</h2>
-            <p className="text-[11px] text-muted-foreground">
-              Controls the 12 actions available in the Users table action dropdown.
-            </p>
-          </div>
-          <span className="text-[11px] font-mono text-muted-foreground">
-            {DROPDOWN_ACTIONS.filter((r) => rights[r.key]).length} / {DROPDOWN_ACTIONS.length} on
+          <h2 className="text-sm font-semibold text-foreground">User Actions</h2>
+          <span className="text-xs text-muted-foreground font-medium">
+            {DROPDOWN_ACTIONS.filter((r) => rights[r.key]).length} / {DROPDOWN_ACTIONS.length} enabled
           </span>
         </div>
 
@@ -411,17 +406,12 @@ export default function UserRightsPermissions() {
         </Card>
       </div>
 
-      {/* Section 2: Customer Portal Self-Service */}
+      {/* Section 2: Portal & Self-Service */}
       <div className="space-y-2 pt-2">
         <div className="flex items-center justify-between px-1">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground">User Portal &amp; Self-Service</h2>
-            <p className="text-[11px] text-muted-foreground">
-              Controls what features users can access on their dashboard and settings.
-            </p>
-          </div>
-          <span className="text-[11px] font-mono text-muted-foreground">
-            {PORTAL_FEATURES.filter((r) => rights[r.key]).length} / {PORTAL_FEATURES.length} on
+          <h2 className="text-sm font-semibold text-foreground">Portal &amp; Self-Service</h2>
+          <span className="text-xs text-muted-foreground font-medium">
+            {PORTAL_FEATURES.filter((r) => rights[r.key]).length} / {PORTAL_FEATURES.length} enabled
           </span>
         </div>
 
