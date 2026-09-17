@@ -31,6 +31,7 @@ export interface UserProfile {
     recoveryEmail?: string;
     recoveryPhone?: string;
     hasAdminAccess?: boolean;
+    idRenameCount?: number;
 }
 
 interface UserContextType {

@@ -131,7 +131,7 @@ export default function RenameIdModal({ open, user, onClose, onRenamed }: Rename
                 <p className="font-semibold">Important Notice</p>
                 <p>
                   Renaming an ID updates the login address for both the WebMyDrive portal and Google Workspace.
-                  The previous email address will automatically become an alias so incoming mail is preserved.
+                  The previous email address will temporarily remain an alias for 3 minutes before automatic deletion.
                 </p>
               </div>
             </div>

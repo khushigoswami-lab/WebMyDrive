@@ -215,10 +215,14 @@ export default function UserSettings() {
     const [renaming, setRenaming] = useState(false);
     const [showRename, setShowRename] = useState(false);
     const [newEmail, setNewEmail] = useState("");
+    const [showRenameWarningModal, setShowRenameWarningModal] = useState(false);
+    const [confirmRenameUnderstood, setConfirmRenameUnderstood] = useState(false);
     const [aliases, setAliases] = useState<any[]>([]);
     const [aliasesLoading, setAliasesLoading] = useState(false);
     const [addingAlias, setAddingAlias] = useState(false);
     const [newAlias, setNewAlias] = useState("");
+
+    const hasRenamedId = (user.idRenameCount ?? 0) >= 1;
 
     useEffect(() => {
         setAliasesLoading(true);
@@ -228,15 +232,33 @@ export default function UserSettings() {
             .finally(() => setAliasesLoading(false));
     }, []);
 
-    async function handleRename(e: React.FormEvent) {
+    function handleInitiateRename(e: React.FormEvent) {
         e.preventDefault();
+        const trimmed = newEmail.toLowerCase().trim();
+        if (!trimmed || !trimmed.includes("@")) {
+            toast.error("Please enter a valid email address.");
+            return;
+        }
+        if (trimmed === user.email.toLowerCase().trim()) {
+            toast.error("New email must be different from current email.");
+            return;
+        }
+        setConfirmRenameUnderstood(false);
+        setShowRenameWarningModal(true);
+    }
+
+    async function executeRename() {
         setRenaming(true);
         try {
-            await api.patch("/user/rename", { newEmail });
-            toast.success("Account renamed successfully. Please log in again with your new email.");
-            setTimeout(() => { window.location.href = "/user/login"; }, 1500);
-        } catch (err: any) { toast.error(err.message || "Failed to rename account"); }
-        finally { setRenaming(false); }
+            const res = await api.patch("/user/rename", { newEmail: newEmail.toLowerCase().trim() });
+            setShowRenameWarningModal(false);
+            toast.success(res.message || "Account renamed successfully! Please log in again with your new email.");
+            setTimeout(() => { window.location.href = "/user/login"; }, 2000);
+        } catch (err: any) {
+            toast.error(err.message || "Failed to rename account");
+        } finally {
+            setRenaming(false);
+        }
     }
 
     async function addAlias(e: React.FormEvent) {
@@ -1027,22 +1049,32 @@ export default function UserSettings() {
                                             <p className="font-mono text-sm font-semibold text-foreground mt-0.5">{user.email}</p>
                                         </div>
                                         {Boolean(user.hasAdminAccess) && (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={showRename ? "secondary" : "outline"}
-                                                onClick={() => setShowRename(!showRename)}
-                                                className="h-7 text-xs gap-1.5 shrink-0 border-border"
-                                            >
-                                                <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
-                                                {showRename ? "Cancel" : "Rename ID"}
-                                            </Button>
+                                            hasRenamedId ? (
+                                                <div
+                                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-xs border border-border shrink-0 select-none"
+                                                    title="Account ID can only be renamed once. You have already used your one-time rename."
+                                                >
+                                                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                                                    <span className="font-medium">Rename Limit Reached (1/1)</span>
+                                                </div>
+                                            ) : (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant={showRename ? "secondary" : "outline"}
+                                                    onClick={() => setShowRename(!showRename)}
+                                                    className="h-7 text-xs gap-1.5 shrink-0 border-border"
+                                                >
+                                                    <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
+                                                    {showRename ? "Cancel" : "Rename ID"}
+                                                </Button>
+                                            )
                                         )}
                                     </div>
 
-                                    {/* Inline Rename Form */}
-                                    {showRename && Boolean(user.hasAdminAccess) && (
-                                        <form onSubmit={handleRename} className="pt-3 border-t border-border/60 space-y-3">
+                                    {/* Inline Rename Form (only if rename not yet used) */}
+                                    {showRename && !hasRenamedId && Boolean(user.hasAdminAccess) && (
+                                        <form onSubmit={handleInitiateRename} className="pt-3 border-t border-border/60 space-y-3">
                                             <div className="space-y-1">
                                                 <Label className="text-xs font-medium">New Account Email</Label>
                                                 <Input
@@ -1051,19 +1083,19 @@ export default function UserSettings() {
                                                     onChange={(e) => setNewEmail(e.target.value)}
                                                     placeholder={`new-id@${APP_DOMAIN}`}
                                                     disabled={renaming}
-                                                    className="h-8 text-xs"
+                                                    className="h-8 text-xs font-mono"
                                                     required
                                                 />
                                             </div>
-                                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
+                                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-[11px] text-amber-800 dark:text-amber-300">
                                                 <p className="font-semibold mb-0.5 flex items-center gap-1.5">
-                                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Important note about renaming
+                                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> One-Time Rename Policy
                                                 </p>
-                                                Renaming updates your primary Google Workspace login ID and Google Drive identity. Your old address will automatically be preserved as an alias.
+                                                You can only rename your primary ID <strong>once</strong>. After this, your ID is permanent. The previous address will temporarily remain an alias for 3 minutes before automatic deletion.
                                             </div>
                                             <div className="flex gap-2">
-                                                <Button type="submit" size="sm" disabled={renaming} className="h-8 text-xs">
-                                                    {renaming ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Renaming...</> : "Confirm Rename"}
+                                                <Button type="submit" size="sm" disabled={renaming} className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white gap-1.5">
+                                                    <ArrowRightLeft className="w-3.5 h-3.5" /> Review &amp; Rename ID
                                                 </Button>
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => setShowRename(false)} className="h-8 text-xs">
                                                     Cancel
@@ -1071,6 +1103,83 @@ export default function UserSettings() {
                                             </div>
                                         </form>
                                     )}
+
+                                    {/* One-Time Rename Disclaimer Warning Dialog */}
+                                    <Dialog open={showRenameWarningModal} onOpenChange={setShowRenameWarningModal}>
+                                        <DialogContent className="sm:max-w-md">
+                                            <DialogHeader>
+                                                <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+                                                    <AlertTriangle className="w-5 h-5" />
+                                                    <DialogTitle className="text-base font-semibold">
+                                                        Warning: One-Time Account ID Rename
+                                                    </DialogTitle>
+                                                </div>
+                                                <DialogDescription className="text-xs text-muted-foreground pt-1">
+                                                    Please review this critical policy disclaimer carefully before confirming your rename.
+                                                </DialogDescription>
+                                            </DialogHeader>
+
+                                            <div className="space-y-3 py-2 text-xs">
+                                                <div className="p-3 bg-surface-2 rounded-lg space-y-1 font-mono">
+                                                    <div className="text-muted-foreground text-[11px]">Current ID: <span className="text-foreground font-semibold">{user.email}</span></div>
+                                                    <div className="text-primary text-[11px]">New ID: <span className="font-bold">{newEmail}</span></div>
+                                                </div>
+
+                                                <div className="p-3.5 bg-amber-500/10 border border-amber-500/25 rounded-xl space-y-2 text-amber-900 dark:text-amber-200">
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">1.</span>
+                                                        <p><strong>One-Time Limit:</strong> You can only rename your Account ID <strong>once</strong>. After this, your ID will be permanently locked and cannot be changed again.</p>
+                                                    </div>
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">2.</span>
+                                                        <p><strong>Primary Google Workspace Login:</strong> Your new ID will become your official Google Drive, Gmail, and WebMyDrive login identity.</p>
+                                                    </div>
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">3.</span>
+                                                        <p><strong>Alias Deleted After 3 Minutes:</strong> Your old address will remain active as a temporary alias for <strong>3 minutes</strong> so in-flight emails don't bounce, after which it will be <strong>permanently deleted</strong>.</p>
+                                                    </div>
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">4.</span>
+                                                        <p><strong>Automatic Sign Out:</strong> You will be logged out upon confirmation and must sign back in using your new email address.</p>
+                                                    </div>
+                                                </div>
+
+                                                <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-border bg-card cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={confirmRenameUnderstood}
+                                                        onChange={(e) => setConfirmRenameUnderstood(e.target.checked)}
+                                                        className="mt-0.5 w-4 h-4 rounded text-primary focus:ring-primary border-border"
+                                                    />
+                                                    <span className="text-xs font-medium text-foreground leading-snug">
+                                                        I understand that this change can only be done <strong>once</strong> and my old ID alias will be permanently deleted after 3 minutes.
+                                                    </span>
+                                                </label>
+                                            </div>
+
+                                            <DialogFooter className="gap-2 sm:gap-0">
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => setShowRenameWarningModal(false)}
+                                                    disabled={renaming}
+                                                    className="text-xs"
+                                                >
+                                                    Cancel
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    disabled={renaming || !confirmRenameUnderstood}
+                                                    onClick={executeRename}
+                                                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1.5"
+                                                >
+                                                    {renaming ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Renaming...</> : <><ArrowRightLeft className="w-3.5 h-3.5" />Confirm &amp; Rename ID</>}
+                                                </Button>
+                                            </DialogFooter>
+                                        </DialogContent>
+                                    </Dialog>
                                 </div>
 
                                 {/* Secondary Email Aliases */}

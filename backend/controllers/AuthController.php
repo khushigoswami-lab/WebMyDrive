@@ -487,6 +487,7 @@ class AuthController
                 'recoveryEmail' => $user['recoveryEmail'] ?? null,
                 'recoveryPhone' => $user['recoveryPhone'] ?? null,
                 'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
+                'idRenameCount' => (int) ($user['idRenameCount'] ?? 0),
             ],
         ]);
     }

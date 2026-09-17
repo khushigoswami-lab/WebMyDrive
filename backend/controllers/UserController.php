@@ -1316,6 +1316,11 @@ class UserController
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot rename a SUPERADMIN account', 403);
 
+        $renameCount = (int) ($user['idRenameCount'] ?? 0);
+        if ($renameCount >= 1) {
+            Response::error('You have already used your one-time Account ID rename limit. Account ID cannot be changed again.', 422);
+        }
+
         $newEmail = strtolower(trim((string) ($req->body['newEmail'] ?? '')));
         if (!$newEmail || !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
             Response::error('Valid new email address is required', 400);
@@ -1346,10 +1351,10 @@ class UserController
         // Attempt Google Workspace rename if provisioned
         $googleSyncResult = GoogleWorkspaceService::renameUser($oldEmail, $newEmail);
 
-        // Update database records
+        // Update database records and increment one-time rename count
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE `User` SET email = :newEmail1, displayEmail = :newEmail2, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET email = :newEmail1, displayEmail = :newEmail2, idRenameCount = idRenameCount + 1, updatedAt = :now WHERE id = :id',
             [':newEmail1' => $newEmail, ':newEmail2' => $newEmail, ':now' => $now, ':id' => $id]
         );
 
@@ -1359,7 +1364,7 @@ class UserController
             [':newEmail' => $newEmail, ':oldEmail' => $oldEmail, ':now' => $now, ':id' => $id]
         );
 
-        // Record old email as an alias in UserAlias if it was provisioned
+        // Record old email as a temporary alias in UserAlias
         try {
             $aliasExists = Database::queryOne('SELECT id FROM `UserAlias` WHERE aliasEmail = :a', [':a' => $oldEmail]);
             if (!$aliasExists) {
@@ -1369,6 +1374,38 @@ class UserController
                 );
             }
         } catch (Throwable $ignore) {}
+
+        // Schedule automatic deletion of the old email alias after 3 minutes (180s)
+        try {
+            self::ensurePendingAliasDeletionTable();
+            $scheduledAt = date('Y-m-d H:i:s', time() + 180);
+            Database::execute(
+                "INSERT INTO `PendingAliasDeletion` (userId, workspaceEmail, aliasEmail, scheduledAt, status, createdAt, updatedAt)
+                 VALUES (:uid, :ws, :alias, :sched, 'PENDING', :now1, :now2)",
+                [
+                    ':uid'   => $id,
+                    ':ws'    => $newEmail,
+                    ':alias' => $oldEmail,
+                    ':sched' => $scheduledAt,
+                    ':now1'  => $now,
+                    ':now2'  => $now,
+                ]
+            );
+
+            // Detached worker execution
+            $workerPath = dirname(__DIR__) . '/cron/delayed_alias_worker.php';
+            if (file_exists($workerPath)) {
+                $cmd = sprintf(
+                    'nohup php %s --workspaceEmail=%s --aliasEmail=%s --delay=180 > /dev/null 2>&1 &',
+                    escapeshellarg($workerPath),
+                    escapeshellarg($newEmail),
+                    escapeshellarg($oldEmail)
+                );
+                @exec($cmd);
+            }
+        } catch (Throwable $pe) {
+            Logger::error("Failed to schedule pending alias deletion: " . $pe->getMessage());
+        }
 
         AuditService::log('USER_RENAMED_SELF', $id, $req->ip, [
             'oldEmail'     => $oldEmail,
@@ -1382,7 +1419,7 @@ class UserController
             'newEmail'     => $newEmail,
             'googleSynced' => (bool) ($googleSyncResult['success'] ?? false),
             'googleNote'   => $googleSyncResult['error'] ?? null,
-            'message'      => "Account ID successfully renamed to $newEmail",
+            'message'      => "Account ID successfully renamed to $newEmail. Previous address alias will be automatically removed after 3 minutes.",
         ]);
     }
 
@@ -1438,8 +1475,74 @@ class UserController
             Logger::error("Failed to ensure UserAlias table: " . $e->getMessage());
         }
 
+        try {
+            self::processPendingAliasDeletions();
+        } catch (Throwable $ignore) {}
+
         $aliases = Database::query('SELECT * FROM `UserAlias` WHERE userId = :uid ORDER BY createdAt DESC', [':uid' => $userId]);
         Response::json(['aliases' => $aliases]);
+    }
+
+    public static function ensurePendingAliasDeletionTable(): void
+    {
+        try {
+            Database::execute(
+                "CREATE TABLE IF NOT EXISTS `PendingAliasDeletion` (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    userId INT NOT NULL,
+                    workspaceEmail VARCHAR(255) NOT NULL,
+                    aliasEmail VARCHAR(255) NOT NULL,
+                    scheduledAt DATETIME NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                    attempts INT NOT NULL DEFAULT 0,
+                    error TEXT NULL,
+                    createdAt DATETIME NOT NULL,
+                    updatedAt DATETIME NOT NULL,
+                    INDEX idx_pad_status_sched (status, scheduledAt)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+        } catch (Throwable $ignore) {}
+    }
+
+    public static function processPendingAliasDeletions(): void
+    {
+        try {
+            self::ensurePendingAliasDeletionTable();
+            $matured = Database::query(
+                "SELECT id, workspaceEmail, aliasEmail FROM `PendingAliasDeletion`
+                 WHERE status = 'PENDING' AND scheduledAt <= NOW()
+                 LIMIT 10"
+            );
+            if (empty($matured)) return;
+
+            foreach ($matured as $item) {
+                $wsEmail = $item['workspaceEmail'];
+                $aEmail  = $item['aliasEmail'];
+                $gwsResult = GoogleWorkspaceService::deleteUserAlias($wsEmail, $aEmail);
+                $now = date('Y-m-d H:i:s');
+                $errMsg = $gwsResult['error'] ?? '';
+                $isSuccess = $gwsResult['success']
+                    || ($gwsResult['skipped'] ?? false)
+                    || str_contains(strtolower($errMsg), 'not found')
+                    || str_contains(strtolower($errMsg), 'does not exist');
+
+                if ($isSuccess) {
+                    Database::execute(
+                        "UPDATE `PendingAliasDeletion` SET status = 'COMPLETED', updatedAt = :now WHERE id = :id",
+                        [':now' => $now, ':id' => $item['id']]
+                    );
+                    Database::execute("DELETE FROM `UserAlias` WHERE aliasEmail = :a", [':a' => $aEmail]);
+                    Logger::info("[PendingAliasDeletion] Cleaned up matured alias $aEmail from $wsEmail");
+                } else {
+                    Database::execute(
+                        "UPDATE `PendingAliasDeletion` SET status = 'FAILED', attempts = attempts + 1, error = :err, updatedAt = :now WHERE id = :id",
+                        [':err' => $errMsg ?: 'Unknown error', ':now' => $now, ':id' => $item['id']]
+                    );
+                }
+            }
+        } catch (Throwable $e) {
+            // Non-fatal
+        }
     }
 
     public function createAlias(Request $req): void
