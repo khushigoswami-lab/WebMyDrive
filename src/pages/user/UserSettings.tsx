@@ -363,7 +363,15 @@ export default function UserSettings() {
     const [signatureLoading, setSignatureLoading] = useState(false);
     const [signatureSaving, setSignatureSaving] = useState(false);
     const [signatureScopeNeeded, setSignatureScopeNeeded] = useState(false);
-    const [signaturePreviewTab, setSignaturePreviewTab] = useState<"preview" | "code">("preview");
+    const [sigEditorMode, setSigEditorMode] = useState<"builder" | "simple">("builder");
+    const [sigName, setSigName] = useState("");
+    const [sigTitle, setSigTitle] = useState("");
+    const [sigCompany, setSigCompany] = useState("");
+    const [sigPhone, setSigPhone] = useState("");
+    const [sigWebsite, setSigWebsite] = useState("webmydrive.com");
+    const [sigNote, setSigNote] = useState("Sent securely via WebMyDrive Workspace");
+    const [sigStyle, setSigStyle] = useState<"corporate" | "minimal" | "compact">("corporate");
+    const [sigSimpleText, setSigSimpleText] = useState("");
     interface AutoForwardingConfig {
         enabled: boolean;
         email: string;
@@ -456,6 +464,68 @@ export default function UserSettings() {
     useEffect(() => {
         fetchSignatureAndForwarding();
     }, []);
+
+    function buildSignatureHtml(params: {
+        name?: string;
+        title?: string;
+        company?: string;
+        phone?: string;
+        website?: string;
+        note?: string;
+        style?: "corporate" | "minimal" | "compact";
+    }) {
+        const name = params.name !== undefined ? params.name : (sigName || gmailDisplayName || user.name || "Your Name");
+        const email = user.email || "";
+        const title = params.title !== undefined ? params.title : sigTitle;
+        const company = params.company !== undefined ? params.company : sigCompany;
+        const phone = params.phone !== undefined ? params.phone : sigPhone;
+        const website = params.website !== undefined ? params.website : sigWebsite;
+        const note = params.note !== undefined ? params.note : sigNote;
+        const style = params.style !== undefined ? params.style : sigStyle;
+
+        const cleanWeb = website ? website.replace(/^https?:\/\//, '') : '';
+        const webUrl = website ? (website.startsWith('http') ? website : `https://${website}`) : '';
+
+        if (style === "corporate") {
+            return `<table style="font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #334155; line-height: 1.45; border-collapse: collapse;"><tr><td style="padding-right: 14px; border-right: 2px solid #2563eb; vertical-align: top;"><strong style="font-size: 15px; color: #1e3a8a; display: block; margin-bottom: 2px;">${name}</strong>${title ? `<span style="color: #64748b; font-size: 12px; display: block;">${title}</span>` : ''}${company ? `<span style="color: #2563eb; font-weight: 600; font-size: 11px; display: block; margin-top: 2px;">${company}</span>` : ''}</td><td style="padding-left: 14px; vertical-align: top; font-size: 12px; color: #475569;">📧 <a href="mailto:${email}" style="color: #2563eb; text-decoration: none;">${email}</a><br/>${phone ? `📞 <span style="color: #334155;">${phone}</span><br/>` : ''}${cleanWeb ? `🌐 <a href="${webUrl}" style="color: #2563eb; text-decoration: none;">${cleanWeb}</a><br/>` : ''}${note ? `<span style="color: #94a3b8; font-size: 11px; font-style: italic;">${note}</span>` : ''}</td></tr></table>`;
+        }
+
+        if (style === "compact") {
+            return `<div style="font-family: Arial, sans-serif; font-size: 12px; color: #334155; line-height: 1.5; padding-top: 8px; border-top: 1px solid #e2e8f0;"><strong>${name}</strong>${title ? ` | ${title}` : ''}${company ? ` | <em>${company}</em>` : ''}<br/>📧 <a href="mailto:${email}" style="color: #2563eb; text-decoration: none;">${email}</a>${phone ? ` • 📞 ${phone}` : ''}${cleanWeb ? ` • 🌐 <a href="${webUrl}" style="color: #2563eb; text-decoration: none;">${cleanWeb}</a>` : ''}${note ? `<br/><span style="color: #64748b; font-size: 11px; font-style: italic;">${note}</span>` : ''}</div>`;
+        }
+
+        // Minimal default
+        return `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #1e293b; border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 12px;"><div style="font-weight: 700; font-size: 14px; color: #0f172a;">${name}</div>${(title || company) ? `<div style="color: #64748b; font-size: 12px; margin-top: 2px;">${[title, company].filter(Boolean).join(' • ')}</div>` : ''}<div style="color: #2563eb; font-size: 12px; margin-top: 4px;"><a href="mailto:${email}" style="color: #2563eb; text-decoration: none;">${email}</a>${phone ? ` <span style="color: #cbd5e1;">|</span> <span style="color: #475569;">${phone}</span>` : ''}${cleanWeb ? ` <span style="color: #cbd5e1;">|</span> <a href="${webUrl}" style="color: #2563eb; text-decoration: none;">${cleanWeb}</a>` : ''}</div>${note ? `<div style="font-size: 11px; color: #94a3b8; margin-top: 4px; font-style: italic;">${note}</div>` : ''}</div>`;
+    }
+
+    function updateBuilderField(field: string, val: string) {
+        let newName = sigName || gmailDisplayName || user.name || "";
+        let newTitle = sigTitle;
+        let newCompany = sigCompany;
+        let newPhone = sigPhone;
+        let newWeb = sigWebsite;
+        let newNote = sigNote;
+        let newStyle = sigStyle;
+
+        if (field === "name") { newName = val; setSigName(val); setGmailDisplayName(val); }
+        if (field === "title") { newTitle = val; setSigTitle(val); }
+        if (field === "company") { newCompany = val; setSigCompany(val); }
+        if (field === "phone") { newPhone = val; setSigPhone(val); }
+        if (field === "website") { newWeb = val; setSigWebsite(val); }
+        if (field === "note") { newNote = val; setSigNote(val); }
+        if (field === "style") { newStyle = val as any; setSigStyle(val as any); }
+
+        const html = buildSignatureHtml({
+            name: newName,
+            title: newTitle,
+            company: newCompany,
+            phone: newPhone,
+            website: newWeb,
+            note: newNote,
+            style: newStyle,
+        });
+        setGmailSignature(html);
+    }
 
     async function handleSaveSignature() {
         setSignatureSaving(true);
@@ -2042,9 +2112,9 @@ export default function UserSettings() {
                                             <PenTool className="w-4 h-4" />
                                         </div>
                                         <div>
-                                            <CardTitle className="text-base font-semibold">Official Gmail HTML Signature</CardTitle>
+                                            <CardTitle className="text-base font-semibold">Official Gmail Email Signature</CardTitle>
                                             <CardDescription className="text-xs">
-                                                Design and update the signature appended to outgoing emails from your @{APP_DOMAIN} address
+                                                Design and personalize your signature appended to outgoing emails from your @{APP_DOMAIN} address
                                             </CardDescription>
                                         </div>
                                     </div>
@@ -2093,96 +2163,170 @@ export default function UserSettings() {
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="grid sm:grid-cols-2 gap-4">
-                                            <div className="space-y-1.5">
-                                                <Label className="text-xs font-semibold">Sender Display Name (Send As)</Label>
-                                                <Input
-                                                    value={gmailDisplayName}
-                                                    onChange={e => setGmailDisplayName(e.target.value)}
-                                                    placeholder={user.name || "Your Full Name"}
-                                                    className="text-xs h-9"
-                                                />
-                                                <p className="text-[10px] text-muted-foreground">The friendly name recipients see in their inbox header.</p>
+                                        {/* Editor Mode Selector */}
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-surface-2/60 border border-border/60">
+                                            <div>
+                                                <Label className="text-xs font-semibold text-foreground">Signature Editor Mode</Label>
+                                                <p className="text-[10px] text-muted-foreground">Customize your signature using easy form fields or write normal text.</p>
                                             </div>
-                                            <div className="space-y-1.5">
-                                                <Label className="text-xs font-semibold">Quick Signature Presets</Label>
-                                                <div className="flex flex-wrap gap-2 pt-0.5">
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-7 text-xs"
-                                                        onClick={() => {
-                                                            const name = gmailDisplayName || user.name || "User";
-                                                            setGmailSignature(`<table style="font-family:Arial,sans-serif;font-size:13px;color:#333;line-height:1.4;"><tr><td style="padding-right:15px;border-right:2px solid #3b82f6;vertical-align:top;"><strong style="font-size:15px;color:#1e3a8a;">${name}</strong><br><span style="color:#64748b;font-size:12px;">Google Workspace Account</span><br><span style="color:#2563eb;font-weight:bold;font-size:11px;">WebMyDrive User</span></td><td style="padding-left:15px;vertical-align:top;font-size:12px;color:#475569;">📧 <a href="mailto:${user.email}" style="color:#2563eb;text-decoration:none;">${user.email}</a><br>🌐 <a href="https://webmydrive.com" style="color:#2563eb;text-decoration:none;">webmydrive.com</a><br>🔒 <em>Sent securely via WebMyDrive Workspace</em></td></tr></table>`);
-                                                        }}
-                                                    >
-                                                        Corporate Clean
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-7 text-xs"
-                                                        onClick={() => {
-                                                            const name = gmailDisplayName || user.name || "User";
-                                                            setGmailSignature(`<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:#1e293b;border-top:1px solid #e2e8f0;padding-top:10px;margin-top:15px;"><div style="font-weight:600;font-size:14px;color:#0f172a;">${name}</div><div style="color:#64748b;font-size:12px;margin-bottom:4px;">${user.email}</div><div style="font-size:11px;color:#94a3b8;">Protected by WebMyDrive Cloud Solutions</div></div>`);
-                                                        }}
-                                                    >
-                                                        Modern Minimal
-                                                    </Button>
-                                                </div>
-                                                <p className="text-[10px] text-muted-foreground">Click a preset to insert a pre-designed layout.</p>
+                                            <div className="flex items-center gap-1 bg-surface-3 p-1 rounded-lg border border-border/80">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSigEditorMode("builder")}
+                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
+                                                        sigEditorMode === "builder"
+                                                            ? "bg-primary text-primary-foreground shadow-xs"
+                                                            : "text-muted-foreground hover:text-foreground"
+                                                    }`}
+                                                >
+                                                    Visual Builder
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSigEditorMode("simple")}
+                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
+                                                        sigEditorMode === "simple"
+                                                            ? "bg-primary text-primary-foreground shadow-xs"
+                                                            : "text-muted-foreground hover:text-foreground"
+                                                    }`}
+                                                >
+                                                    Simple Text
+                                                </button>
                                             </div>
                                         </div>
 
-                                        {/* Editor and Preview Split */}
-                                        <div className="space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <Label className="text-xs font-semibold">Signature HTML Code & Live Preview</Label>
-                                                <div className="flex items-center gap-1 bg-surface-2 p-0.5 rounded-md border border-border">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setSignaturePreviewTab("preview")}
-                                                        className={`px-2 py-1 text-[11px] rounded font-medium transition-colors ${signaturePreviewTab === "preview" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-                                                    >
-                                                        Live Preview
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setSignaturePreviewTab("code")}
-                                                        className={`px-2 py-1 text-[11px] rounded font-medium transition-colors ${signaturePreviewTab === "code" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-                                                    >
-                                                        Edit HTML
-                                                    </button>
+                                        {sigEditorMode === "builder" ? (
+                                            <div className="space-y-4">
+                                                {/* Style Selector */}
+                                                <div className="space-y-1.5">
+                                                    <Label className="text-xs font-semibold">Choose Layout Style</Label>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {[
+                                                            { id: "corporate", label: "Corporate Clean" },
+                                                            { id: "minimal", label: "Modern Minimal" },
+                                                            { id: "compact", label: "Compact Line" },
+                                                        ].map(st => (
+                                                            <Button
+                                                                key={st.id}
+                                                                type="button"
+                                                                variant={sigStyle === st.id ? "default" : "outline"}
+                                                                size="sm"
+                                                                className="h-7 text-xs"
+                                                                onClick={() => updateBuilderField("style", st.id)}
+                                                            >
+                                                                {st.label}
+                                                            </Button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* Visual Form Inputs */}
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Your Full Name</Label>
+                                                        <Input
+                                                            value={sigName || gmailDisplayName || user.name || ""}
+                                                            onChange={e => updateBuilderField("name", e.target.value)}
+                                                            placeholder="e.g. Alex Smith"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Job Title / Role</Label>
+                                                        <Input
+                                                            value={sigTitle}
+                                                            onChange={e => updateBuilderField("title", e.target.value)}
+                                                            placeholder="e.g. Operations Specialist"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Company / Organization</Label>
+                                                        <Input
+                                                            value={sigCompany}
+                                                            onChange={e => updateBuilderField("company", e.target.value)}
+                                                            placeholder="e.g. WebMyDrive Cloud"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Phone / Mobile Number</Label>
+                                                        <Input
+                                                            value={sigPhone}
+                                                            onChange={e => updateBuilderField("phone", e.target.value)}
+                                                            placeholder="e.g. +91 98765 43210"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Website / Link</Label>
+                                                        <Input
+                                                            value={sigWebsite}
+                                                            onChange={e => updateBuilderField("website", e.target.value)}
+                                                            placeholder="e.g. webmydrive.com"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Sign-off / Footer Note</Label>
+                                                        <Input
+                                                            value={sigNote}
+                                                            onChange={e => updateBuilderField("note", e.target.value)}
+                                                            placeholder="e.g. Sent with Google Workspace"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
-
-                                            {signaturePreviewTab === "code" ? (
+                                        ) : (
+                                            <div className="space-y-2">
+                                                <Label className="text-xs font-semibold">Write Your Signature in Plain Text</Label>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    Simply type your closing and contact details. Line breaks will be preserved automatically.
+                                                </p>
                                                 <textarea
-                                                    rows={6}
-                                                    value={gmailSignature}
-                                                    onChange={e => setGmailSignature(e.target.value)}
-                                                    placeholder="Enter HTML signature code here..."
-                                                    className="w-full p-3 rounded-lg border border-border bg-card font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                                                    rows={5}
+                                                    value={sigSimpleText}
+                                                    onChange={e => {
+                                                        const text = e.target.value;
+                                                        setSigSimpleText(text);
+                                                        if (text.trim()) {
+                                                            const formatted = `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #1e293b; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</div>`;
+                                                            setGmailSignature(formatted);
+                                                        } else {
+                                                            setGmailSignature("");
+                                                        }
+                                                    }}
+                                                    placeholder={`Kind regards,\n${user.name || "Your Name"}\n${user.email || ""}\n+91 98765 43210`}
+                                                    className="w-full p-3 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-sans leading-relaxed"
                                                 />
-                                            ) : (
-                                                <div className="p-4 rounded-xl border border-border bg-card/60 shadow-xs min-h-[140px] flex flex-col justify-center">
-                                                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2 pb-1 border-b border-border/40">
-                                                        Email Footer Preview:
-                                                    </div>
-                                                    {gmailSignature ? (
-                                                        <div
-                                                            className="prose prose-sm dark:prose-invert max-w-none text-foreground"
-                                                            dangerouslySetInnerHTML={{ __html: gmailSignature }}
-                                                        />
-                                                    ) : (
-                                                        <p className="text-xs text-muted-foreground italic">
-                                                            No signature configured yet. Use a preset above or type your signature.
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            )}
+                                            </div>
+                                        )}
+
+                                        {/* Live Email Preview Box (Always Visible) */}
+                                        <div className="space-y-1.5 pt-2">
+                                            <div className="flex items-center justify-between">
+                                                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                    <Mail className="w-3.5 h-3.5 text-primary" />
+                                                    Live Email Preview
+                                                </Label>
+                                                <span className="text-[10px] text-muted-foreground">
+                                                    How recipients see this signature in Gmail
+                                                </span>
+                                            </div>
+
+                                            <div className="p-4 rounded-xl border border-border bg-card/70 shadow-xs min-h-[120px] flex flex-col justify-center">
+                                                {gmailSignature ? (
+                                                    <div
+                                                        className="prose prose-sm dark:prose-invert max-w-none text-foreground"
+                                                        dangerouslySetInnerHTML={{ __html: gmailSignature }}
+                                                    />
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground italic text-center py-4">
+                                                        No signature configured yet. Fill in your details above to build your signature.
+                                                    </p>
+                                                )}
+                                            </div>
                                         </div>
 
                                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">

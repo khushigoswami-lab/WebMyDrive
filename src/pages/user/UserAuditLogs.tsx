@@ -28,6 +28,26 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
+import UserLayout from "@/components/user/UserLayout";
+
+function safeFormatDate(dt?: string, fallback = "—"): string {
+  if (!dt) return fallback;
+  try {
+    const cleanDt = dt.includes(" ") && !dt.includes("T") ? dt.replace(" ", "T") : dt;
+    const d = new Date(cleanDt);
+    if (isNaN(d.getTime())) return dt;
+    return d.toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return dt || fallback;
+  }
+}
 
 const EVENT_MAP: Record<string, string> = {
   "PAYMENT_VERIFIED": "Payment successful",
@@ -191,16 +211,17 @@ export default function UserAuditLogs() {
   const lastActiveTimestamp = logs[0]?.createdAt;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Activity & Audit Logs</h1>
-            <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20">
-              Live Trail
-            </Badge>
-          </div>
+    <UserLayout>
+      <div className="space-y-6 max-w-7xl mx-auto pb-10">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Activity & Audit Logs</h1>
+              <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20">
+                Live Trail
+              </Badge>
+            </div>
           <p className="text-sm text-muted-foreground mt-0.5">
             Chronological security trail and activity log of all actions taken on your account.
           </p>
@@ -262,7 +283,7 @@ export default function UserAuditLogs() {
             <div>
               <p className="text-xs font-medium text-muted-foreground">Last Account Activity</p>
               <h3 className="text-sm font-semibold text-foreground mt-1 truncate max-w-[180px]">
-                {lastActiveTimestamp ? format(new Date(lastActiveTimestamp), "PP p") : "No activity"}
+                {lastActiveTimestamp ? safeFormatDate(lastActiveTimestamp) : "No activity"}
               </h3>
             </div>
             <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
@@ -394,7 +415,7 @@ export default function UserAuditLogs() {
                           <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1">
                             <span className="flex items-center gap-1">
                               <Clock className="w-3 h-3" />
-                              {format(new Date(log.createdAt), "MMM d, yyyy · HH:mm:ss")}
+                              {safeFormatDate(log.createdAt)}
                             </span>
                             {(log.ip || log.ipAddress) && (
                               <span className="font-mono bg-surface-2 px-1.5 py-0.2 rounded border border-border/60 text-[10px]">
@@ -481,5 +502,6 @@ export default function UserAuditLogs() {
         </CardContent>
       </Card>
     </div>
+    </UserLayout>
   );
 }

@@ -170,9 +170,7 @@ const App = () => (
                 } />
                 <Route path="/user/audit-logs" element={
                   <AuthGuard requiredRole="user" redirectTo="/login">
-                    <UserLayout>
-                      <UserAuditLogs />
-                    </UserLayout>
+                    <UserAuditLogs />
                   </AuthGuard>
                 } />
                 <Route path="/user/management" element={<Navigate to="/user/settings" replace />} />
