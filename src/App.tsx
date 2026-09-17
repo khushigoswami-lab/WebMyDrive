@@ -43,6 +43,7 @@ import UserBilling from "./pages/user/UserBilling";
 import UserPlans from "./pages/user/UserPlans";
 import UserReferrals from "./pages/user/UserReferrals";
 import UserSettings from "./pages/user/UserSettings";
+import UserAuditLogs from "./pages/user/UserAuditLogs";
 import UserManagement from "./pages/user/UserManagement";
 import DistributorDashboard from "./pages/distributor/DistributorDashboard";
 import DistributorReferrals from "./pages/distributor/DistributorReferrals";
@@ -165,6 +166,13 @@ const App = () => (
                 <Route path="/user/settings" element={
                   <AuthGuard requiredRole="user" redirectTo="/login">
                     <UserSettings />
+                  </AuthGuard>
+                } />
+                <Route path="/user/audit-logs" element={
+                  <AuthGuard requiredRole="user" redirectTo="/login">
+                    <UserLayout>
+                      <UserAuditLogs />
+                    </UserLayout>
                   </AuthGuard>
                 } />
                 <Route path="/user/management" element={<Navigate to="/user/settings" replace />} />

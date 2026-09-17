@@ -2303,5 +2303,76 @@ class UserController
 
         Response::json(['success' => true]);
     }
+
+    public function getAuditLogs(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT id, name, email FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $page     = max(1, (int)($req->query['page'] ?? 1));
+        $limit    = min(100, max(10, (int)($req->query['limit'] ?? 50)));
+        $offset   = ($page - 1) * $limit;
+        $category = trim((string)($req->query['category'] ?? ''));
+        $search   = trim((string)($req->query['search'] ?? ''));
+
+        $conditions = ['(a.userId = :uid OR a.details LIKE :uidPattern OR a.details LIKE :emailPattern)'];
+        $params = [
+            ':uid'          => $userId,
+            ':uidPattern'   => '%"targetUserId":' . $userId . '%',
+            ':emailPattern' => '%' . $user['email'] . '%',
+        ];
+
+        // Category filter
+        if ($category === 'auth') {
+            $conditions[] = "(a.action LIKE '%LOGIN%' OR a.action LIKE '%REGISTER%' OR a.action LIKE '%AUTH%' OR a.action LIKE '%PASSKEY%' OR a.action LIKE '%LOGOUT%')";
+        } elseif ($category === 'billing') {
+            $conditions[] = "(a.action LIKE '%PAYMENT%' OR a.action LIKE '%PLAN%' OR a.action LIKE '%RENEWAL%' OR a.action LIKE '%VOUCHER%' OR a.action LIKE '%MANDATE%')";
+        } elseif ($category === 'workspace') {
+            $conditions[] = "(a.action LIKE '%WORKSPACE%' OR a.action LIKE '%DRIVE%' OR a.action LIKE '%ALIAS%' OR a.action LIKE '%SIGNATURE%' OR a.action LIKE '%FORWARDING%' OR a.action LIKE '%SEND_AS%')";
+        } elseif ($category === 'security') {
+            $conditions[] = "(a.action LIKE '%PASSWORD%' OR a.action LIKE '%BACKUP_CODES%' OR a.action LIKE '%2FA%' OR a.action LIKE '%REVOKE%')";
+        }
+
+        if ($search !== '') {
+            $conditions[] = "(a.action LIKE :search OR a.details LIKE :search OR a.ip LIKE :search)";
+            $params[':search'] = '%' . $search . '%';
+        }
+
+        $whereClause = implode(' AND ', $conditions);
+
+        $total = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `AuditLog` a WHERE $whereClause",
+            $params
+        );
+
+        $sql = "SELECT 
+                    a.id,
+                    a.userId,
+                    a.action,
+                    a.action AS actionName,
+                    a.details,
+                    a.details AS payloadJson,
+                    a.ip,
+                    a.ip AS ipAddress,
+                    a.createdAt
+                FROM `AuditLog` a
+                WHERE $whereClause
+                ORDER BY a.createdAt DESC
+                LIMIT $limit OFFSET $offset";
+
+        $logs = Database::query($sql, $params);
+
+        Response::json([
+            'success' => true,
+            'logs'    => $logs,
+            'total'   => $total,
+            'page'    => $page,
+            'limit'   => $limit,
+            'pages'   => ceil($total / $limit),
+        ]);
+    }
 }
 

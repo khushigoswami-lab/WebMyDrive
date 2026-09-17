@@ -8,7 +8,7 @@ import {
     Clock, MapPin, ShieldAlert, ShieldCheck, ExternalLink,
     RefreshCw, CalendarClock, ArrowRightLeft, AtSign, Trash2, X,
     Eye, EyeOff, FolderPlus, Users, Plus,
-    Copy, Download, KeyRound, Mail, PenTool, Send, Check, Printer, FileText, Undo2, Star
+    Copy, Download, KeyRound, Mail, PenTool, Send, Check, Printer, FileText, Undo2, Star, History
 } from "lucide-react";
 import UserLayout from "@/components/user/UserLayout";
 import { Button } from "@/components/ui/button";
@@ -1432,7 +1432,16 @@ export default function UserSettings() {
                                                 <Clock className="w-3.5 h-3.5 text-muted-foreground" />
                                                 Recent Sign-in History
                                             </Label>
-                                            <span className="text-[10px] text-muted-foreground">{loginHistory.length} records</span>
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-[10px] text-muted-foreground">{loginHistory.length} records</span>
+                                                <Link
+                                                    to="/user/audit-logs"
+                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                                                >
+                                                    <History className="w-3 h-3" />
+                                                    Full Audit Trail &rarr;
+                                                </Link>
+                                            </div>
                                         </div>
 
                                         {historyLoading ? (
@@ -1453,6 +1462,18 @@ export default function UserSettings() {
                                             </div>
                                         )}
                                     </div>
+                                </div>
+
+                                <div className="mt-4 pt-3 border-t border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Looking for plan purchases, billing events, or workspace updates?
+                                    </p>
+                                    <Link to="/user/audit-logs">
+                                        <Button size="sm" variant="outline" className="gap-1.5 text-xs h-7 text-primary hover:text-primary">
+                                            <History className="w-3.5 h-3.5" />
+                                            Open Audit Logs
+                                        </Button>
+                                    </Link>
                                 </div>
                             </CardContent>
                         </Card>

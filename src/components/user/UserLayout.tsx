@@ -15,6 +15,7 @@ import {
     ChevronRight,
     Menu,
     Package,
+    History,
 } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ const navItems = [
     { label: "Plans", href: "/user/plans", icon: Package },
     { label: "Referrals", href: "/user/referrals", icon: Users },
     { label: "Billing", href: "/user/billing", icon: CreditCard },
+    { label: "Audit Logs", href: "/user/audit-logs", icon: History },
     { label: "Settings", href: "/user/settings", icon: Settings },
 ];
 

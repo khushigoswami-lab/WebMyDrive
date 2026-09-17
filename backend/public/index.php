@@ -267,6 +267,7 @@ $router->get('/api/user/email/send-as',          [UserController::class, 'listSe
 $router->post('/api/user/email/send-as',         [UserController::class, 'createSendAs'],           $auth);
 $router->delete('/api/user/email/send-as',       [UserController::class, 'deleteSendAs'],           $auth);
 $router->put('/api/user/email/send-as/default',  [UserController::class, 'setDefaultSendAs'],       $auth);
+$router->get('/api/user/audit-logs',             [UserController::class, 'getAuditLogs'],           $auth);
 
 // ── Referral ──────────────────────────────────────────────────────────────────
 $router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);
