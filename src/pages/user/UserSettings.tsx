@@ -743,41 +743,7 @@ export default function UserSettings() {
         totalItems?: number;
         itemLimit?: number;
         quotaPercent?: number;
-        isDemo?: boolean;
     }
-
-    const DEMO_SHARED_DRIVES: SharedDriveItem[] = [
-        {
-            id: "0AJk1_demo_marketing_team",
-            name: "Marketing & Brand Assets",
-            createdTime: "2026-08-01T10:00:00Z",
-            storageUsed: 36980000000,
-            activeBytes: 34850000000,
-            trashBytes: 2130000000,
-            fileCount: 2840,
-            folderCount: 145,
-            trashCount: 84,
-            totalItems: 3069,
-            itemLimit: 400000,
-            quotaPercent: 0.77,
-            isDemo: true,
-        },
-        {
-            id: "0AJk2_demo_client_projects",
-            name: "Client Deliverables & Projects",
-            createdTime: "2026-08-28T14:30:00Z",
-            storageUsed: 24260000000,
-            activeBytes: 23110000000,
-            trashBytes: 1150000000,
-            fileCount: 1920,
-            folderCount: 88,
-            trashCount: 32,
-            totalItems: 2040,
-            itemLimit: 400000,
-            quotaPercent: 0.51,
-            isDemo: true,
-        },
-    ];
 
     const [drivesLoading, setDrivesLoading] = useState(false);
     const [sharedDrives, setSharedDrives] = useState<SharedDriveItem[]>([]);
@@ -865,7 +831,6 @@ export default function UserSettings() {
     const totalTrashFiles = sharedDrives.reduce((acc, d) => acc + (d.trashCount ?? 0), 0);
     const totalItemsCount = sharedDrives.reduce((acc, d) => acc + (d.totalItems ?? d.fileCount ?? 0), 0);
     const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
-    const hasDemoDrives = sharedDrives.some(d => d.isDemo);
 
     // ── Render ────────────────────────────────────────────────────────────────
     return (
@@ -1622,11 +1587,9 @@ export default function UserSettings() {
                                     <CardTitle>Shared Drives Storage</CardTitle>
                                     <CardDescription>
                                         Current storage across collaborative Shared Drives.
-                                        {hasDemoDrives ? (
-                                            <span className="ml-2 text-blue-600 dark:text-blue-400 text-xs font-medium">● Demo data</span>
-                                        ) : drivesProvisioned ? (
+                                        {drivesProvisioned && (
                                             <span className="ml-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium">● Live data</span>
-                                        ) : null}
+                                        )}
                                     </CardDescription>
                                 </div>
                                 <Button
@@ -1711,11 +1674,7 @@ export default function UserSettings() {
                                                                                 <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                                                                     Shared Drive
                                                                                 </span>
-                                                                                {d.isDemo && (
-                                                                                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                                                                                        Demo
-                                                                                    </span>
-                                                                                )}
+
                                                                             </div>
                                                                             <p className="text-xs text-muted-foreground mt-0.5">Created {formatDate(d.createdTime)}</p>
                                                                         </div>

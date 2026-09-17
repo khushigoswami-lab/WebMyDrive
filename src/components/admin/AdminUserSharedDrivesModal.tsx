@@ -34,7 +34,6 @@ interface SharedDriveItem {
   totalItems?: number;
   itemLimit?: number;
   quotaPercent?: number;
-  isDemo?: boolean;
 }
 
 interface StorageData {
@@ -201,7 +200,6 @@ export default function AdminUserSharedDrivesModal({
   const totalTrashBytes = sharedDrives.reduce((acc, d) => acc + (d.trashBytes ?? 0), 0);
   const totalItemsCount = sharedDrives.reduce((acc, d) => acc + (d.totalItems ?? d.fileCount ?? 0), 0);
   const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
-  const hasDemoDrives = sharedDrives.some(d => d.isDemo);
 
   return (
     <Dialog open={open} onOpenChange={openState => !openState && onClose()}>
@@ -278,11 +276,6 @@ export default function AdminUserSharedDrivesModal({
                     <p className="font-medium text-foreground">{workspaceEmail}</p>
                   </div>
                 )}
-                {hasDemoDrives && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                    ● Demo Mode Active
-                  </span>
-                )}
               </div>
             </div>
 
@@ -324,13 +317,7 @@ export default function AdminUserSharedDrivesModal({
               <CardHeader className="pb-3 border-b border-border/50">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-base font-semibold">Shared Drives Storage</CardTitle>
-                  {hasDemoDrives ? (
-                    <span className="text-blue-600 dark:text-blue-400 text-xs font-medium px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20">
-                      ● Demo data
-                    </span>
-                  ) : (
-                    <span className="text-emerald-600 dark:text-emerald-400 text-xs font-medium">● Live data</span>
-                  )}
+                  <span className="text-emerald-600 dark:text-emerald-400 text-xs font-medium">● Live data</span>
                 </div>
                 <CardDescription className="text-xs">
                   Collaborative Shared Drives storage usage and file capacity.
@@ -406,11 +393,6 @@ export default function AdminUserSharedDrivesModal({
                                     <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                       Shared Drive
                                     </span>
-                                    {d.isDemo && (
-                                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                                        Demo
-                                      </span>
-                                    )}
                                   </div>
                                   <p className="text-xs text-muted-foreground mt-0.5">Created {formatDate(d.createdTime)}</p>
                                 </div>
