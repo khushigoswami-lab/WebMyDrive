@@ -4205,6 +4205,11 @@ class AdminController
         if ($wsEmail) {
             $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
             if ($info) {
+                Database::execute(
+                    'UPDATE `User` SET storageUsed = :used WHERE id = :id',
+                    [':used' => $info['used'], ':id' => $userId]
+                );
+
                 Response::json([
                     'used'          => $info['used'],
                     'limit'         => $planLimitBytes,

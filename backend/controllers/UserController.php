@@ -274,6 +274,11 @@ class UserController
             if (GoogleWorkspaceService::isProvisioned($wsEmail)) {
                 $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
                 if ($info) {
+                    Database::execute(
+                        'UPDATE `User` SET storageUsed = :used WHERE id = :id',
+                        [':used' => $info['used'], ':id' => $userId]
+                    );
+
                     Response::json([
                         'used'          => $info['used'],
                         'limit'         => $planLimitBytes,
@@ -501,6 +506,12 @@ class UserController
             $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
             if (GoogleWorkspaceService::isProvisioned($wsEmail)) {
                 $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
+                if ($storageInfo) {
+                    Database::execute(
+                        'UPDATE `User` SET storageUsed = :used WHERE id = :id',
+                        [':used' => $storageInfo['used'], ':id' => $userId]
+                    );
+                }
             }
         }
 

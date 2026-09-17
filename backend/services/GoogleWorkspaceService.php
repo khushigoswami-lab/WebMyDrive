@@ -281,7 +281,12 @@ class GoogleWorkspaceService
     }
 
     /**
-     * Fetch storage quota breakdown from Google Drive API.
+     * Fetch real individual storage usage for the workspace user from Google Drive API.
+     * In Google Workspace domains with pooled storage, drive.about.get returns the entire
+     * domain's pooled storage (~57+ GB) rather than the individual user's storage.
+     * To report ONLY real storage, we query files owned by the user ('me' in owners)
+     * and sum their quotaBytesUsed / size across active Drive and Trash.
+     *
      * Requires drive.readonly scope in domain-wide delegation.
      * Returns null if Drive API is not authorised or unavailable.
      */
@@ -291,22 +296,75 @@ class GoogleWorkspaceService
 
         try {
             $drive = self::getDriveServiceForUser($workspaceEmail);
-            $about = $drive->about->get(['fields' => 'storageQuota']);
-            $q     = $about->getStorageQuota();
 
-            $usage      = (int) ($q->getUsage()             ?? 0);
-            $limit      = (int) ($q->getLimit()             ?? 0);
-            $inDrive    = (int) ($q->getUsageInDrive()      ?? 0);
-            $inTrash    = (int) ($q->getUsageInDriveTrash() ?? 0);
-            $inMail     = max(0, $usage - $inDrive - $inTrash);
+            $realDriveBytes = 0;
+            $realTrashBytes = 0;
+            $fileCount      = 0;
+            $trashCount     = 0;
 
-            Logger::info("[GWS] getStorageInfo OK → $workspaceEmail");
+            // 1. Calculate active files owned by this user
+            $pageToken = null;
+            $pageCount = 0;
+            $maxPages  = 20; // Up to 20,000 files for responsive execution
+            do {
+                $pageCount++;
+                $params = [
+                    'q'        => "'me' in owners and trashed = false",
+                    'fields'   => 'nextPageToken,files(id,size,quotaBytesUsed)',
+                    'pageSize' => 1000,
+                    'spaces'   => 'drive',
+                ];
+                if ($pageToken) {
+                    $params['pageToken'] = $pageToken;
+                }
+
+                $res   = $drive->files->listFiles($params);
+                $files = $res->getFiles() ?? [];
+                foreach ($files as $f) {
+                    $bytes = (int) ($f->getQuotaBytesUsed() ?? $f->getSize() ?? 0);
+                    $realDriveBytes += $bytes;
+                    $fileCount++;
+                }
+                $pageToken = $res->getNextPageToken();
+            } while ($pageToken && $pageCount < $maxPages);
+
+            // 2. Calculate trashed files owned by this user
+            $pageToken = null;
+            $pageCount = 0;
+            do {
+                $pageCount++;
+                $params = [
+                    'q'        => "'me' in owners and trashed = true",
+                    'fields'   => 'nextPageToken,files(id,size,quotaBytesUsed)',
+                    'pageSize' => 1000,
+                    'spaces'   => 'drive',
+                ];
+                if ($pageToken) {
+                    $params['pageToken'] = $pageToken;
+                }
+
+                $res   = $drive->files->listFiles($params);
+                $files = $res->getFiles() ?? [];
+                foreach ($files as $f) {
+                    $bytes = (int) ($f->getQuotaBytesUsed() ?? $f->getSize() ?? 0);
+                    $realTrashBytes += $bytes;
+                    $trashCount++;
+                }
+                $pageToken = $res->getNextPageToken();
+            } while ($pageToken && $pageCount < 10);
+
+            $totalRealUsed = $realDriveBytes + $realTrashBytes;
+
+            Logger::info("[GWS] getStorageInfo OK → $workspaceEmail: realDrive={$realDriveBytes}B ({$fileCount} files), realTrash={$realTrashBytes}B ({$trashCount} files), total={$totalRealUsed}B");
+
             return [
-                'used'       => $usage,
-                'limit'      => $limit,
-                'drive'      => $inDrive,
-                'driveTrash' => $inTrash,
-                'mail'       => $inMail,
+                'used'       => $totalRealUsed,
+                'limit'      => 0, // Limit is defined by planLimit in UserController/AdminController
+                'drive'      => $realDriveBytes,
+                'driveTrash' => $realTrashBytes,
+                'mail'       => 0,
+                'fileCount'  => $fileCount,
+                'trashCount' => $trashCount,
             ];
         } catch (Throwable $e) {
             Logger::error("[GWS] getStorageInfo FAILED → $workspaceEmail: " . $e->getMessage());
