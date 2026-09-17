@@ -125,8 +125,8 @@ export default function UserReferrals() {
 
     const handleSaveCode = async () => {
         const code = customCode.toUpperCase().trim();
-        if (!code || !/^[A-Z0-9]{6,16}$/.test(code)) {
-            toast.error("Code must be 6–16 alphanumeric characters.");
+        if (!code || !/^[A-Z0-9]{8}$/.test(code)) {
+            toast.error("Code must be exactly 8 alphanumeric characters.");
             return;
         }
         if (changesRemaining <= 0) {
@@ -353,12 +353,12 @@ export default function UserReferrals() {
                                                     setCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
                                                     setShowWarning(false);
                                                 }}
-                                                placeholder="E.g. VIRAL2026"
-                                                maxLength={16}
+                                                placeholder="E.g. USER2026"
+                                                maxLength={8}
                                                 disabled={savingCode}
                                                 className="w-full font-mono font-bold tracking-widest text-lg h-12 px-4 rounded-xl border-2 border-primary/30 bg-primary/5 text-primary focus:outline-none focus:border-primary disabled:opacity-50"
                                             />
-                                            <p className="text-xs text-muted-foreground">6–16 characters, letters and numbers only.</p>
+                                            <p className="text-xs text-muted-foreground">Exactly 8 characters, letters and numbers only.</p>
                                         </div>
                                     )}
 

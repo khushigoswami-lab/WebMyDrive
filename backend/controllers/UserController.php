@@ -1188,8 +1188,8 @@ class UserController
         $body = $req->body;
         $newCode = strtoupper(trim((string)($body['code'] ?? '')));
 
-        if (!$newCode || !preg_match('/^[A-Z0-9]{6,16}$/', $newCode)) {
-            Response::error('Code must be 6–16 alphanumeric characters.', 422);
+        if (!$newCode || !preg_match('/^[A-Z0-9]{8}$/', $newCode)) {
+            Response::error('User referral code must be exactly 8 alphanumeric characters.', 422);
         }
 
         $user = Database::queryOne(

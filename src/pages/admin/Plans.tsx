@@ -694,7 +694,7 @@ function PromoCodeModal({
 
     const handleSubmit = async () => {
         if (!code.trim()) { toast.error("Code is required"); return; }
-        if (!/^[A-Z0-9_\-]{2,50}$/.test(code)) { toast.error("Code must be uppercase letters, numbers, _ or - (2–50 chars)"); return; }
+        if (!/^[A-Z0-9]{4}$/.test(code.trim())) { toast.error("Company promo code must be exactly 4 uppercase alphanumeric characters (e.g. SAVE, WMD4)"); return; }
         if (discountPercent < 1 || discountPercent > 100) { toast.error("Discount must be 1–100%"); return; }
         if (!allPlans && selectedPlans.length === 0) { toast.error("Select at least one plan or choose All Plans"); return; }
         setSaving(true);
@@ -732,13 +732,15 @@ function PromoCodeModal({
                 <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                            <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Code *</label>
+                            <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Code (4 Chars) *</label>
                             <Input
                                 value={code}
-                                onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_\-]/g, ""))}
-                                placeholder="PROMO10"
-                                className="bg-surface-2 border-border/60 text-sm h-9 font-mono"
+                                onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4))}
+                                maxLength={4}
+                                placeholder="WMD4"
+                                className="bg-surface-2 border-border/60 text-sm h-9 font-mono tracking-widest font-bold"
                             />
+                            <p className="text-[10px] text-muted-foreground">Exactly 4 letters or numbers.</p>
                         </div>
                         <div className="space-y-1">
                             <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Discount % *</label>

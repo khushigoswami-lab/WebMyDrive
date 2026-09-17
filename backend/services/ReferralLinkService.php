@@ -43,7 +43,10 @@ class ReferralLinkService
             $userRow = Database::queryOne('SELECT referralCode FROM "Distributor" WHERE id = :id', [':id' => $referrerId]);
         }
 
-        $code = ($userRow && $userRow['referralCode']) ? $userRow['referralCode'] : strtoupper(bin2hex(random_bytes(8)));
+        $fallbackCode = ($role === 'USER')
+            ? strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))
+            : strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+        $code = ($userRow && !empty($userRow['referralCode'])) ? $userRow['referralCode'] : $fallbackCode;
         $now = date('Y-m-d H:i:s');
 
         $id = Database::insert(

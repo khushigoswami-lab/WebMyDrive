@@ -390,14 +390,20 @@ class PaymentController
                 $name = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''))
                     ?: explode('@', $username)[0];
 
-                // Generate referral code
+                // Generate standardized 8-character user referral code
                 $refBase = strtoupper(preg_replace('/[^A-Z0-9]/', '', strtoupper(preg_split('/\s+/', $name)[0])));
-                $refCode = substr($refBase, 0, 8) . date('Y');
+                if (strlen($refBase) < 4) {
+                    $refBase = str_pad($refBase, 4, 'U');
+                } else {
+                    $refBase = substr($refBase, 0, 4);
+                }
+                $refCode = $refBase . date('Y');
 
-                // Ensure unique
+                // Ensure unique 8-character code
                 $attempt = 1;
                 while (Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c', [':c' => $refCode])) {
-                    $refCode = substr($refBase, 0, 8) . $attempt++;
+                    $refCode = $refBase . mt_rand(1000, 9999);
+                    if (++$attempt > 10) break;
                 }
 
                 $userId = Database::insert(

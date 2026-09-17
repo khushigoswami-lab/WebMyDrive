@@ -288,7 +288,20 @@ class DistributorApplicationController
 
                     if (!$existing) {
                         $name = trim(($app['firstName'] ?? '') . ' ' . ($app['lastName'] ?? '')) ?: $user['name'];
-                        $refCode = strtoupper(substr(preg_replace('/[^A-Z0-9]/', '', strtoupper($name)), 0, 6)) . rand(10, 99);
+                        $rawLetters = strtoupper(preg_replace('/[^A-Z]/', '', $name));
+                        if (strlen($rawLetters) >= 4) {
+                            $prefix = substr($rawLetters, 0, 4);
+                            $suffixLen = 2;
+                        } else {
+                            $prefix = str_pad($rawLetters, 3, 'D');
+                            $suffixLen = 3;
+                        }
+                        $refCode = $prefix . str_pad('1', $suffixLen, '0', STR_PAD_LEFT);
+                        for ($attempt = 1; $attempt <= 10; $attempt++) {
+                            $conflict = Database::queryOne('SELECT id FROM "Distributor" WHERE referralCode = :code', [':code' => $refCode]);
+                            if (!$conflict) break;
+                            $refCode = $prefix . mt_rand((int) pow(10, $suffixLen - 1), (int) (pow(10, $suffixLen) - 1));
+                        }
                         $now = date('Y-m-d H:i:s');
 
                         $newDistId = Database::insert(

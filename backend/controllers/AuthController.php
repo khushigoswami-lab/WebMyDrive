@@ -20,32 +20,44 @@ class AuthController
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /**
-     * Name-based referral code: first word of name + year (e.g. "Priya Sharma" → PRIYA2026)
+     * Name-based referral code: 4-letter name base + 4-digit suffix = exactly 8 chars (e.g. PRIY2026, JOHN2026)
      */
     private static function generateReferralCode(string $name, string $email): string
     {
         $src = trim($name) ?: explode('@', $email)[0];
         $firstWord = preg_split('/\s+/', $src)[0];
-        $base = strtoupper(preg_replace('/[^a-z0-9]/i', '', $firstWord));
-        $base = substr($base, 0, 12);
+        $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', $firstWord));
+        if (strlen($base) < 4) {
+            $base = str_pad($base, 4, 'U');
+        } else {
+            $base = substr($base, 0, 4);
+        }
         return $base . date('Y');
     }
 
     /**
-     * Generate a unique referral code (collision-safe, up to 10 attempts).
+     * Generate a unique 8-character referral code (collision-safe, up to 10 attempts).
      */
     private static function uniqueReferralCode(string $name, string $email): string
     {
-        $base = self::generateReferralCode($name, $email);
-        $code = $base;
+        $src = trim($name) ?: explode('@', $email)[0];
+        $firstWord = preg_split('/\s+/', $src)[0];
+        $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', $firstWord));
+        if (strlen($base) < 4) {
+            $base = str_pad($base, 4, 'U');
+        } else {
+            $base = substr($base, 0, 4);
+        }
+
         for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $suffix = ($attempt === 1) ? date('Y') : (string) mt_rand(1000, 9999);
+            $code = $base . $suffix;
             $conflict = Database::queryOne(
                 'SELECT id FROM `User` WHERE referralCode = :code',
                 [':code' => $code]
             );
             if (!$conflict)
                 return $code;
-            $code = $base . $attempt;
             if ($attempt === 10)
                 throw new RuntimeException('Could not generate unique referral code.');
         }

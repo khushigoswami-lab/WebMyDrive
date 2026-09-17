@@ -297,8 +297,18 @@ class AdminController
         // ADMIN portal users don't participate in referrals — use NULL to avoid UNIQUE collisions
         $referralCode = null;
         if ($role === 'USER') {
-            $baseRef = strtoupper(preg_replace('/[^a-z0-9]/i', '', $basePass));
-            $referralCode = substr($baseRef, 0, 12) . date('Y');
+            $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $basePass));
+            if (strlen($baseRef) < 4) {
+                $baseRef = str_pad($baseRef, 4, 'U');
+            } else {
+                $baseRef = substr($baseRef, 0, 4);
+            }
+            $referralCode = $baseRef . date('Y');
+            for ($attempt = 1; $attempt <= 10; $attempt++) {
+                $conflict = Database::queryOne('SELECT id FROM `User` WHERE referralCode = :code', [':code' => $referralCode]);
+                if (!$conflict) break;
+                $referralCode = $baseRef . mt_rand(1000, 9999);
+            }
         }
         $now = date('Y-m-d H:i:s');
 
@@ -1475,9 +1485,15 @@ class AdminController
         $plainPassword = $password ?: 'Dist@' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
         $passwordHash = password_hash($plainPassword, PASSWORD_BCRYPT);
 
-        $baseCode = strtoupper(substr(preg_replace('/[^A-Z0-9]/i', '', $name ?: $email), 0, 6));
-        $baseCode = str_pad($baseCode, 4, 'X');
-        $referralCode = $baseCode . '001';
+        $rawLetters = strtoupper(preg_replace('/[^A-Z]/', '', $name ?: $email));
+        if (strlen($rawLetters) >= 4) {
+            $prefix = substr($rawLetters, 0, 4);
+            $suffixLen = 2;
+        } else {
+            $prefix = str_pad($rawLetters, 3, 'D');
+            $suffixLen = 3;
+        }
+        $referralCode = $prefix . str_pad('1', $suffixLen, '0', STR_PAD_LEFT);
 
         for ($attempt = 1; $attempt <= 10; $attempt++) {
             $conflict = Database::queryOne(
@@ -1486,9 +1502,10 @@ class AdminController
             );
             if (!$conflict)
                 break;
-            $referralCode = $baseCode . strtoupper(dechex(time()))[-4];
+            $randNum = mt_rand((int) pow(10, $suffixLen - 1), (int) (pow(10, $suffixLen) - 1));
+            $referralCode = $prefix . $randNum;
             if ($attempt === 10)
-                throw new RuntimeException('Could not generate unique referral code.');
+                throw new RuntimeException('Could not generate unique distributor referral code.');
         }
 
         $now = date('Y-m-d H:i:s');
@@ -2055,7 +2072,7 @@ class AdminController
         $expiresAt = $req->body['expiresAt'] ?? null;
 
         if (!$code) Response::error('Code is required', 400);
-        if (!preg_match('/^[A-Z0-9_\-]{2,50}$/', $code)) Response::error('Code must be alphanumeric (A-Z, 0-9, _, -), 2-50 chars', 400);
+        if (!preg_match('/^[A-Z0-9]{4}$/', $code)) Response::error('Company promo code must be exactly 4 alphanumeric characters (e.g. SAVE, WMD4).', 400);
         if ($discountPercent === null || $discountPercent === '') Response::error('Discount percent is required', 400);
         $discountFloat = (float)$discountPercent;
         if ($discountFloat <= 0 || $discountFloat > 100) Response::error('Discount must be between 1 and 100', 400);
@@ -3093,9 +3110,15 @@ class AdminController
             Response::error('A distributor account already exists for this email.', 409);
 
         $nameParts = explode(' ', trim($user['name'] ?? $user['email']));
-        $baseCode = strtoupper(substr(preg_replace('/[^A-Z0-9]/i', '', $nameParts[0] ?: $user['email']), 0, 6));
-        $baseCode = str_pad($baseCode, 4, 'X');
-        $referralCode = $baseCode . '001';
+        $rawLetters = strtoupper(preg_replace('/[^A-Z]/', '', $nameParts[0] ?: $user['email']));
+        if (strlen($rawLetters) >= 4) {
+            $prefix = substr($rawLetters, 0, 4);
+            $suffixLen = 2;
+        } else {
+            $prefix = str_pad($rawLetters, 3, 'D');
+            $suffixLen = 3;
+        }
+        $referralCode = $prefix . str_pad('1', $suffixLen, '0', STR_PAD_LEFT);
 
         for ($attempt = 1; $attempt <= 10; $attempt++) {
             $conflict = Database::queryOne(
@@ -3104,9 +3127,10 @@ class AdminController
             );
             if (!$conflict)
                 break;
-            $referralCode = $baseCode . strtoupper(substr(bin2hex(random_bytes(2)), 0, 3));
+            $randNum = mt_rand((int) pow(10, $suffixLen - 1), (int) (pow(10, $suffixLen) - 1));
+            $referralCode = $prefix . $randNum;
             if ($attempt === 10)
-                throw new RuntimeException('Could not generate unique referral code.');
+                throw new RuntimeException('Could not generate unique distributor referral code.');
         }
 
         $now = date('Y-m-d H:i:s');
