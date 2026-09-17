@@ -471,10 +471,26 @@ export default function UserSettings() {
     const [signatureSaving, setSignatureSaving] = useState(false);
     const [signatureScopeNeeded, setSignatureScopeNeeded] = useState(false);
     const [signaturePreviewTab, setSignaturePreviewTab] = useState<"preview" | "code">("preview");
+    interface AutoForwardingConfig {
+        enabled: boolean;
+        email: string;
+        disposition: "leaveInInbox" | "archive" | "markRead" | "trash";
+        liveSynced?: boolean;
+    }
+
     const [forwardingAddresses, setForwardingAddresses] = useState<any[]>([]);
     const [forwardingInput, setForwardingInput] = useState("");
     const [forwardingLoading, setForwardingLoading] = useState(false);
     const [forwardingAdding, setForwardingAdding] = useState(false);
+    const [autoForwarding, setAutoForwarding] = useState<AutoForwardingConfig>({
+        enabled: false,
+        email: "",
+        disposition: "leaveInInbox"
+    });
+    const [forwardingTargetEmail, setForwardingTargetEmail] = useState("");
+    const [forwardingDisposition, setForwardingDisposition] = useState<"leaveInInbox" | "archive" | "markRead" | "trash">("leaveInInbox");
+    const [autoForwardingSaving, setAutoForwardingSaving] = useState(false);
+    const [forwardingDeletingEmail, setForwardingDeletingEmail] = useState<string | null>(null);
 
     // ── Task 31: Send-As Addresses ───────────────────────────────────────────
     interface SendAsItem {
@@ -513,7 +529,21 @@ export default function UserSettings() {
         api.get("/user/email/forwarding")
             .then(d => {
                 if (d.success) {
-                    setForwardingAddresses(d.addresses || []);
+                    const addrs = d.addresses || [];
+                    setForwardingAddresses(addrs);
+                    if (d.autoForwarding) {
+                        setAutoForwarding(d.autoForwarding);
+                        if (d.autoForwarding.email) {
+                            setForwardingTargetEmail(d.autoForwarding.email);
+                        } else if (addrs.length > 0) {
+                            setForwardingTargetEmail(addrs[0].forwardingEmail);
+                        }
+                        if (d.autoForwarding.disposition) {
+                            setForwardingDisposition(d.autoForwarding.disposition);
+                        }
+                    } else if (addrs.length > 0) {
+                        setForwardingTargetEmail(addrs[0].forwardingEmail);
+                    }
                 }
             })
             .catch(() => {})
@@ -579,6 +609,68 @@ export default function UserSettings() {
             }
         } finally {
             setForwardingAdding(false);
+        }
+    }
+
+    async function handleSaveAutoForwarding(enableState: boolean, targetEmail?: string, disp?: "leaveInInbox" | "archive" | "markRead" | "trash") {
+        const emailToUse = targetEmail !== undefined ? targetEmail : forwardingTargetEmail;
+        const dispToUse = disp !== undefined ? disp : forwardingDisposition;
+
+        if (enableState && !emailToUse) {
+            toast.error("Please select or add a forwarding destination email address.");
+            return;
+        }
+
+        setAutoForwardingSaving(true);
+        try {
+            const res = await api.put("/user/email/forwarding/auto", {
+                enabled: enableState,
+                forwardingEmail: enableState ? emailToUse : "",
+                disposition: dispToUse,
+            });
+            if (res.success && res.autoForwarding) {
+                setAutoForwarding(res.autoForwarding);
+                if (enableState) {
+                    toast.success(`Auto-forwarding active! Incoming emails forwarded to ${emailToUse}`);
+                } else {
+                    toast.success("Auto-forwarding disabled. All incoming mail stays in your inbox.");
+                }
+                api.get("/user/email/forwarding").then(d => {
+                    if (d.success) {
+                        setForwardingAddresses(d.addresses || []);
+                        if (d.autoForwarding) setAutoForwarding(d.autoForwarding);
+                    }
+                });
+            } else {
+                toast.error(res.error || "Failed to update forwarding settings");
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.error || err.message || "Failed to update forwarding settings");
+        } finally {
+            setAutoForwardingSaving(false);
+        }
+    }
+
+    async function handleDeleteForwarding(email: string) {
+        if (!confirm(`Are you sure you want to delete ${email} from forwarding addresses?`)) return;
+        setForwardingDeletingEmail(email);
+        try {
+            const res = await api.delete("/user/email/forwarding", {
+                forwardingEmail: email,
+            });
+            if (res.success) {
+                toast.success(`Removed ${email} from forwarding addresses`);
+                setForwardingAddresses(prev => prev.filter(item => item.forwardingEmail.toLowerCase() !== email.toLowerCase()));
+                if (autoForwarding.email.toLowerCase() === email.toLowerCase()) {
+                    setAutoForwarding(prev => ({ ...prev, enabled: false, email: "" }));
+                }
+            } else {
+                toast.error(res.error || "Failed to remove forwarding address");
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.error || err.message || "Failed to remove forwarding address");
+        } finally {
+            setForwardingDeletingEmail(null);
         }
     }
 
@@ -2310,64 +2402,252 @@ export default function UserSettings() {
                                             <Send className="w-4 h-4" />
                                         </div>
                                         <div>
-                                            <CardTitle className="text-base font-semibold">Email Forwarding</CardTitle>
+                                            <CardTitle className="text-base font-semibold">Automatic Email Forwarding</CardTitle>
                                             <CardDescription className="text-xs">
-                                                Automatically forward incoming messages from @{APP_DOMAIN} to an external email address
+                                                Manage automatic mail forwarding directly from WebMyDrive without opening Gmail settings
                                             </CardDescription>
                                         </div>
                                     </div>
-                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                                        Task 28 • Routing
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        {autoForwarding.enabled ? (
+                                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center gap-1.5">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                Forwarding Active
+                                            </span>
+                                        ) : (
+                                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                                Forwarding Disabled
+                                            </span>
+                                        )}
+                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                                            Task 28 • Routing
+                                        </span>
+                                    </div>
                                 </div>
                             </CardHeader>
-                            <CardContent className="pt-4 space-y-4">
-                                <form onSubmit={handleAddForwarding} className="flex flex-col sm:flex-row gap-2">
-                                    <Input
-                                        type="email"
-                                        value={forwardingInput}
-                                        onChange={e => setForwardingInput(e.target.value)}
-                                        placeholder="forward-to@example.com"
-                                        className="text-xs h-9 flex-1"
-                                        required
-                                    />
-                                    <Button
-                                        type="submit"
-                                        disabled={forwardingAdding}
-                                        className="h-9 text-xs gap-1.5 shrink-0"
-                                    >
-                                        {forwardingAdding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                                        Add Forwarding Address
-                                    </Button>
-                                </form>
+                            <CardContent className="pt-4 space-y-5">
+                                {/* 1. Active Auto-Forwarding Rule Controller */}
+                                <div className={`p-4 rounded-xl border transition-all ${
+                                    autoForwarding.enabled
+                                        ? "bg-emerald-500/[0.04] border-emerald-500/30"
+                                        : "bg-surface-2/40 border-border/70"
+                                }`}>
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
+                                        <div className="space-y-0.5">
+                                            <div className="flex items-center gap-2">
+                                                <h4 className="text-sm font-semibold text-foreground">Auto-Forwarding Rule</h4>
+                                                {autoForwarding.enabled ? (
+                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-md">
+                                                        Active
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
+                                                        Disabled
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">
+                                                {autoForwarding.enabled
+                                                    ? `Currently forwarding all incoming emails to ${autoForwarding.email}.`
+                                                    : "When enabled, incoming emails received by your WebMyDrive account will automatically be forwarded to your selected destination."}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            {autoForwarding.enabled ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={autoForwardingSaving}
+                                                    onClick={() => handleSaveAutoForwarding(false)}
+                                                    className="h-8 text-xs text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5"
+                                                >
+                                                    {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                                                    Disable Forwarding
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    </div>
 
-                                <div className="space-y-2 pt-2">
-                                    <Label className="text-xs font-semibold">Configured Forwarding Addresses</Label>
+                                    {/* Forwarding Settings Configuration Controls */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs font-medium text-foreground">
+                                                Forward incoming mail to:
+                                            </Label>
+                                            {forwardingAddresses.length === 0 ? (
+                                                <p className="text-xs text-amber-600 bg-amber-500/10 p-2.5 rounded-lg border border-amber-500/20">
+                                                    No forwarding addresses added yet. Add a destination address below first.
+                                                </p>
+                                            ) : (
+                                                <select
+                                                    value={forwardingTargetEmail}
+                                                    onChange={e => setForwardingTargetEmail(e.target.value)}
+                                                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                                                >
+                                                    {forwardingAddresses.map((item, idx) => (
+                                                        <option key={idx} value={item.forwardingEmail}>
+                                                            {item.forwardingEmail} {item.verificationStatus === 'accepted' ? '(Verified)' : '(Pending Confirmation)'}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            )}
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs font-medium text-foreground">
+                                                WebMyDrive Gmail inbox copy action:
+                                            </Label>
+                                            <select
+                                                value={forwardingDisposition}
+                                                onChange={e => setForwardingDisposition(e.target.value as any)}
+                                                className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                                            >
+                                                <option value="leaveInInbox">Keep WebMyDrive Mail's copy in the Inbox (Recommended)</option>
+                                                <option value="markRead">Mark WebMyDrive Mail's copy as read</option>
+                                                <option value="archive">Archive WebMyDrive Mail's copy</option>
+                                                <option value="trash">Delete WebMyDrive Mail's copy (Move to Trash)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-3 mt-1">
+                                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                            <span>Configured and applied directly to Google Workspace from WebMyDrive.</span>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={autoForwardingSaving || forwardingAddresses.length === 0}
+                                            onClick={() => handleSaveAutoForwarding(true)}
+                                            className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0 ml-auto"
+                                        >
+                                            {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                            {autoForwarding.enabled ? "Update Forwarding Rule" : "Save & Enable Forwarding"}
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {/* 2. Configured Forwarding Addresses List */}
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs font-semibold text-foreground">Configured Forwarding Destinations</Label>
+                                        <span className="text-[11px] text-muted-foreground">
+                                            {forwardingAddresses.length} address{forwardingAddresses.length === 1 ? '' : 'es'}
+                                        </span>
+                                    </div>
+
                                     {forwardingLoading ? (
                                         <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
                                     ) : forwardingAddresses.length === 0 ? (
                                         <p className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60">
-                                            No forwarding addresses configured. All incoming emails stay in your WebMyDrive Gmail inbox.
+                                            No forwarding addresses configured yet. Add your external email below.
                                         </p>
                                     ) : (
                                         <div className="rounded-xl border border-border divide-y divide-border/60">
-                                            {forwardingAddresses.map((item, idx) => (
-                                                <div key={idx} className="flex items-center justify-between p-3 text-xs bg-card">
-                                                    <div className="flex items-center gap-2">
-                                                        <Mail className="w-3.5 h-3.5 text-muted-foreground" />
-                                                        <span className="font-mono font-medium text-foreground">{item.forwardingEmail}</span>
+                                            {forwardingAddresses.map((item, idx) => {
+                                                const isTarget = autoForwarding.enabled && autoForwarding.email.toLowerCase() === item.forwardingEmail.toLowerCase();
+                                                const isVerified = item.verificationStatus === 'accepted';
+                                                return (
+                                                    <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 gap-2.5 text-xs bg-card hover:bg-surface-2/30 transition-colors">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                                                                isTarget
+                                                                    ? "bg-emerald-500/10 text-emerald-600"
+                                                                    : "bg-surface-2 text-muted-foreground"
+                                                            }`}>
+                                                                <Mail className="w-3.5 h-3.5" />
+                                                            </div>
+                                                            <div>
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="font-mono font-medium text-foreground">{item.forwardingEmail}</span>
+                                                                    {isTarget && (
+                                                                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                                                                            Active Target
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="flex items-center gap-2 pt-0.5">
+                                                                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                                                        isVerified
+                                                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                                                            : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                                                                    }`}>
+                                                                        {isVerified ? 'Verified' : 'Pending Confirmation'}
+                                                                    </span>
+                                                                    {!isVerified && (
+                                                                        <span className="text-[10px] text-muted-foreground">
+                                                                            (Google emailed a verification link to this address)
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                                                            {!isTarget && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={autoForwardingSaving}
+                                                                    onClick={() => {
+                                                                        setForwardingTargetEmail(item.forwardingEmail);
+                                                                        handleSaveAutoForwarding(true, item.forwardingEmail);
+                                                                    }}
+                                                                    className="h-7 text-[11px] gap-1 px-2.5 text-blue-600 border-blue-500/30 hover:bg-blue-500/10"
+                                                                >
+                                                                    Forward to this
+                                                                </Button>
+                                                            )}
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                disabled={forwardingDeletingEmail === item.forwardingEmail}
+                                                                onClick={() => handleDeleteForwarding(item.forwardingEmail)}
+                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                                                title="Delete forwarding address"
+                                                            >
+                                                                {forwardingDeletingEmail === item.forwardingEmail ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </Button>
+                                                        </div>
                                                     </div>
-                                                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                                                        item.verificationStatus === 'accepted'
-                                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                                                            : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-                                                    }`}>
-                                                        {item.verificationStatus === 'accepted' ? 'Verified' : 'Pending Confirmation'}
-                                                    </span>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
+                                </div>
+
+                                {/* 3. Add New Forwarding Address Form */}
+                                <div className="space-y-2 pt-1 border-t border-border/50">
+                                    <Label className="text-xs font-semibold text-foreground">Add Forwarding Address</Label>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Google security requires sending a one-time verification link to any external destination before forwarding mail to it. Once clicked, you can activate forwarding with one click from WebMyDrive.
+                                    </p>
+                                    <form onSubmit={handleAddForwarding} className="flex flex-col sm:flex-row gap-2 pt-1">
+                                        <Input
+                                            type="email"
+                                            value={forwardingInput}
+                                            onChange={e => setForwardingInput(e.target.value)}
+                                            placeholder="forward-to@example.com"
+                                            className="text-xs h-9 flex-1"
+                                            required
+                                        />
+                                        <Button
+                                            type="submit"
+                                            disabled={forwardingAdding}
+                                            className="h-9 text-xs gap-1.5 shrink-0"
+                                        >
+                                            {forwardingAdding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                            Add Forwarding Address
+                                        </Button>
+                                    </form>
                                 </div>
                             </CardContent>
                         </Card>

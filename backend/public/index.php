@@ -258,6 +258,8 @@ $router->get('/api/user/email/signature',        [UserController::class, 'getGma
 $router->put('/api/user/email/signature',        [UserController::class, 'updateGmailSignature'],   $auth);
 $router->get('/api/user/email/forwarding',       [UserController::class, 'getEmailForwarding'],     $auth);
 $router->post('/api/user/email/forwarding',      [UserController::class, 'addEmailForwarding'],     $auth);
+$router->put('/api/user/email/forwarding/auto',  [UserController::class, 'updateAutoForwarding'],   $auth);
+$router->delete('/api/user/email/forwarding',    [UserController::class, 'deleteEmailForwarding'],  $auth);
 $router->get('/api/user/email/send-as',          [UserController::class, 'listSendAs'],             $auth);
 $router->post('/api/user/email/send-as',         [UserController::class, 'createSendAs'],           $auth);
 $router->delete('/api/user/email/send-as',       [UserController::class, 'deleteSendAs'],           $auth);

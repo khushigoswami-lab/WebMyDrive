@@ -1328,10 +1328,12 @@ class GoogleWorkspaceService
             $service = self::getGmailServiceForUser($workspaceEmail);
             $autoFw = new Google_Service_Gmail_AutoForwarding();
             $autoFw->setEnabled($enabled);
-            if ($forwardingEmail) {
-                $autoFw->setEmailAddress($forwardingEmail);
+            if ($enabled) {
+                if ($forwardingEmail) {
+                    $autoFw->setEmailAddress($forwardingEmail);
+                }
+                $autoFw->setDisposition($disposition);
             }
-            $autoFw->setDisposition($disposition);
             $res = $service->users_settings->updateAutoForwarding('me', $autoFw);
             Logger::info("[GWS] updateAutoForwarding OK → enabled=" . ($enabled ? '1' : '0') . " for $workspaceEmail");
             return [

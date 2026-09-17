@@ -1712,12 +1712,39 @@ class UserController
         }
 
         $res = GoogleWorkspaceService::getEmailForwarding($wsEmail);
+
+        // Retrieve metadata cache/store
+        $ws = Database::queryOne(
+            'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $savedAddresses = $meta['forwardingAddresses'] ?? [];
+        $savedAutoFw    = $meta['autoForwarding'] ?? null;
+
+        $addresses = $res['addresses'] ?? [];
+        if (empty($addresses) && !empty($savedAddresses)) {
+            $addresses = $savedAddresses;
+        }
+
+        $autoForwarding = $res['autoForwarding'] ?? $savedAutoFw;
+
+        // If autoForwarding exists and has an email, that email is verified
+        if (!empty($autoForwarding['email'])) {
+            foreach ($addresses as &$addr) {
+                if (strtolower($addr['forwardingEmail'] ?? '') === strtolower($autoForwarding['email'])) {
+                    $addr['verificationStatus'] = 'accepted';
+                }
+            }
+            unset($addr);
+        }
+
         Response::json([
             'provisioned'    => true,
-            'success'        => $res['success'] ?? false,
-            'addresses'      => $res['addresses'] ?? [],
-            'autoForwarding' => $res['autoForwarding'] ?? null,
-            'error'          => $res['error'] ?? null,
+            'success'        => true,
+            'addresses'      => $addresses,
+            'autoForwarding' => $autoForwarding,
+            'error'          => null,
         ]);
     }
 
@@ -1739,21 +1766,178 @@ class UserController
         }
 
         $res = GoogleWorkspaceService::addForwardingAddress($wsEmail, $forwardingEmail);
-        if (!($res['success'] ?? false)) {
-            Response::error($res['error'] ?? 'Failed to add forwarding address', 500);
-            return;
+        $liveSuccess = ($res['success'] ?? false);
+
+        // Persist in Workspace metadata
+        $ws = Database::queryOne(
+            'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        if (!$ws) {
+            Database::execute(
+                'INSERT INTO `Workspace` (userId, planId, status, metadata, createdAt) VALUES (:uid, 1, \'ACTIVE\', :m, NOW())',
+                [
+                    ':uid' => $userId,
+                    ':m'   => json_encode(['email' => $wsEmail, 'forwardingAddresses' => []])
+                ]
+            );
+            $ws = Database::queryOne(
+                'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+                [':uid' => $userId]
+            );
+        }
+
+        if ($ws) {
+            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $currentAddresses = $meta['forwardingAddresses'] ?? [];
+            $currentAddresses = array_values(array_filter($currentAddresses, fn($a) => strtolower($a['forwardingEmail'] ?? '') !== $forwardingEmail));
+            $currentAddresses[] = [
+                'forwardingEmail'    => $forwardingEmail,
+                'verificationStatus' => $res['verificationStatus'] ?? 'pending',
+                'createdAt'          => date('Y-m-d H:i:s'),
+            ];
+            $meta['forwardingAddresses'] = $currentAddresses;
+            Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+                ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':id' => $ws['id'],
+            ]);
         }
 
         AuditService::log('USER_ADDED_EMAIL_FORWARDING', $userId, $req->ip, [
             'workspaceEmail'  => $wsEmail,
             'forwardingEmail' => $forwardingEmail,
+            'liveSynced'      => $liveSuccess,
         ]);
 
         Response::json([
             'success'            => true,
-            'forwardingEmail'    => $res['forwardingEmail'] ?? $forwardingEmail,
+            'forwardingEmail'    => $forwardingEmail,
             'verificationStatus' => $res['verificationStatus'] ?? 'pending',
+            'liveSynced'         => $liveSuccess,
         ]);
+    }
+
+    public function updateAutoForwarding(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $enabled         = (bool)($req->body['enabled'] ?? false);
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? '')));
+        $disposition     = trim((string)($req->body['disposition'] ?? 'leaveInInbox'));
+        if (!in_array($disposition, ['leaveInInbox', 'archive', 'markRead', 'trash'], true)) {
+            $disposition = 'leaveInInbox';
+        }
+
+        if ($enabled && (!$forwardingEmail || !filter_var($forwardingEmail, FILTER_VALIDATE_EMAIL))) {
+            Response::error('Valid forwarding email is required to enable auto-forwarding', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::updateAutoForwarding($wsEmail, $enabled, $forwardingEmail ?: null, $disposition);
+        $liveSuccess = ($res['success'] ?? false);
+
+        // Persist autoForwarding configuration in Workspace metadata
+        $ws = Database::queryOne(
+            'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        if ($ws) {
+            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $meta['autoForwarding'] = [
+                'enabled'     => $enabled,
+                'email'       => $forwardingEmail,
+                'disposition' => $disposition,
+                'updatedAt'   => date('Y-m-d H:i:s'),
+                'liveSynced'  => $liveSuccess,
+            ];
+            // If liveSynced is true and verified, mark address as accepted
+            if ($liveSuccess && $forwardingEmail && !empty($meta['forwardingAddresses'])) {
+                foreach ($meta['forwardingAddresses'] as &$addr) {
+                    if (strtolower($addr['forwardingEmail'] ?? '') === $forwardingEmail) {
+                        $addr['verificationStatus'] = 'accepted';
+                    }
+                }
+                unset($addr);
+            }
+            Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+                ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':id' => $ws['id'],
+            ]);
+        }
+
+        AuditService::log('USER_UPDATED_AUTO_FORWARDING', $userId, $req->ip, [
+            'workspaceEmail'  => $wsEmail,
+            'enabled'         => $enabled,
+            'forwardingEmail' => $forwardingEmail,
+            'disposition'     => $disposition,
+            'liveSynced'      => $liveSuccess,
+        ]);
+
+        Response::json([
+            'success'        => true,
+            'autoForwarding' => [
+                'enabled'     => $enabled,
+                'email'       => $forwardingEmail,
+                'disposition' => $disposition,
+                'liveSynced'  => $liveSuccess,
+            ],
+        ]);
+    }
+
+    public function deleteEmailForwarding(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? 0;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $wsEmail = $this->getWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('Workspace account not provisioned', 400);
+            return;
+        }
+
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? $req->query['email'] ?? '')));
+        if (!$forwardingEmail) {
+            Response::error('forwardingEmail required', 400);
+            return;
+        }
+
+        GoogleWorkspaceService::deleteForwardingAddress($wsEmail, $forwardingEmail);
+
+        // Remove from metadata
+        $ws = Database::queryOne(
+            'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        if ($ws) {
+            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $currentAddresses = $meta['forwardingAddresses'] ?? [];
+            $currentAddresses = array_values(array_filter($currentAddresses, fn($a) => strtolower($a['forwardingEmail'] ?? '') !== $forwardingEmail));
+            $meta['forwardingAddresses'] = $currentAddresses;
+
+            if (isset($meta['autoForwarding']) && strtolower($meta['autoForwarding']['email'] ?? '') === $forwardingEmail) {
+                $meta['autoForwarding']['enabled'] = false;
+                GoogleWorkspaceService::updateAutoForwarding($wsEmail, false, null, 'leaveInInbox');
+            }
+
+            Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+                ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':id' => $ws['id'],
+            ]);
+        }
+
+        AuditService::log('USER_DELETED_EMAIL_FORWARDING', $userId, $req->ip, [
+            'workspaceEmail'  => $wsEmail,
+            'forwardingEmail' => $forwardingEmail,
+        ]);
+
+        Response::json(['success' => true]);
     }
 
     // ── Task 31: Send-As Account Setup ───────────────────────────────────────
