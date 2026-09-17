@@ -439,14 +439,14 @@ export default function UserBilling() {
                     </CardContent>
                 </Card>
 
-                {/* Orders & Invoices (Merged Unified Card) */}
+                {/* Invoices (Merged Unified Card) */}
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                             <FileText className="w-5 h-5 text-primary" />
-                            Orders & Invoices
+                            Invoices
                         </CardTitle>
-                        <CardDescription>Your past orders, payment receipts, and downloadable GST tax invoices</CardDescription>
+                        <CardDescription>Download your GST invoices and view payment records</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {pageLoading ? (
@@ -456,19 +456,19 @@ export default function UserBilling() {
                         ) : billingRecords.length === 0 ? (
                             <div className="flex flex-col items-center gap-2 py-10 text-center">
                                 <FileText className="w-8 h-8 text-muted-foreground" />
-                                <p className="text-sm text-muted-foreground">No orders or invoices yet.</p>
+                                <p className="text-sm text-muted-foreground">No invoices yet.</p>
                             </div>
                         ) : (
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead>Order / Invoice #</TableHead>
+                                        <TableHead>Invoice #</TableHead>
                                         <TableHead>Date</TableHead>
                                         <TableHead>Plan</TableHead>
                                         <TableHead>Amount</TableHead>
                                         <TableHead>Status</TableHead>
                                         <TableHead>Transaction Ref</TableHead>
-                                        <TableHead className="text-right">Receipt / Invoice</TableHead>
+                                        <TableHead className="text-right">Invoice</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
