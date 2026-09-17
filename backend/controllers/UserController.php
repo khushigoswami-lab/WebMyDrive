@@ -555,7 +555,11 @@ class UserController
         }
 
         $twoFA = GoogleWorkspaceService::get2FAStatus($wsEmail);
-        Response::json(['provisioned' => true, 'twoFAEnabled' => $twoFA, 'workspaceEmail' => $wsEmail]);
+        Response::json([
+            'provisioned'    => true,
+            'twoFAEnabled'   => $twoFA,
+            'workspaceEmail' => $wsEmail,
+        ]);
     }
 
     // ── Plan lifecycle helpers ─────────────────────────────────────────────────

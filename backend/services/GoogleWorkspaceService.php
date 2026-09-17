@@ -31,12 +31,10 @@ class GoogleWorkspaceService
     }
 
     private static function getAdminEmail(): string {
-        return env('GOOGLE_ADMIN_EMAIL', 'admin@' . APP_DOMAIN);
+        return env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN);
     }
     private const SCOPES           = [
         'https://www.googleapis.com/auth/admin.directory.user',
-        'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
-        'https://www.googleapis.com/auth/admin.directory.user.security',
     ];
     private const DRIVE_SCOPE      = 'https://www.googleapis.com/auth/drive.readonly';
     private const DRIVE_FULL_SCOPE = 'https://www.googleapis.com/auth/drive';
@@ -565,17 +563,27 @@ class GoogleWorkspaceService
         }
     }
 
+    public static ?string $last2FAError = null;
+
     public static function get2FAStatus(string $workspaceEmail): ?bool
     {
         if (!self::isProvisioned($workspaceEmail)) return null;
 
         try {
-            $service = self::getService();
+            self::boot();
+            $client = new Google_Client();
+            $client->setApplicationName('WebMyDrive');
+            $client->setAuthConfig(self::getCredentialsFile());
+            $client->setScopes(['https://www.googleapis.com/auth/admin.directory.user']);
+            $client->setSubject('support@edgecom.co.in');
+            $service = new Google_Service_Directory($client);
+
             $user    = $service->users->get($workspaceEmail, ['fields' => 'isEnrolledIn2Sv']);
             $result  = $user->getIsEnrolledIn2Sv();
             Logger::info("[GWS] get2FAStatus → $workspaceEmail: " . ($result ? 'enabled' : 'disabled'));
             return (bool) $result;
         } catch (Throwable $e) {
+            self::$last2FAError = $e->getMessage();
             Logger::error("[GWS] get2FAStatus FAILED → $workspaceEmail: " . $e->getMessage());
             return null;
         }
@@ -1235,29 +1243,41 @@ class GoogleWorkspaceService
         try {
             $service = self::getGmailServiceForUser($workspaceEmail);
             
-            // Get configured forwarding addresses
-            $listRes = $service->users_settings_forwardingAddresses->listUsersSettingsForwardingAddresses('me');
             $addresses = [];
-            $items = $listRes->getForwardingAddresses();
-            if (is_array($items) || is_iterable($items)) {
-                foreach ($items as $item) {
-                    $addresses[] = [
-                        'forwardingEmail'    => $item->getForwardingEmail(),
-                        'verificationStatus' => $item->getVerificationStatus(),
-                    ];
+            try {
+                $listRes = $service->users_settings_forwardingAddresses->listUsersSettingsForwardingAddresses('me');
+                $items = $listRes->getForwardingAddresses();
+                if (is_array($items) || is_iterable($items)) {
+                    foreach ($items as $item) {
+                        $addresses[] = [
+                            'forwardingEmail'    => $item->getForwardingEmail(),
+                            'verificationStatus' => $item->getVerificationStatus(),
+                        ];
+                    }
                 }
+            } catch (Throwable $e1) {
+                Logger::warning("[GWS] listUsersSettingsForwardingAddresses error: " . $e1->getMessage());
             }
 
-            // Get current autoForwarding state
-            $autoForwarding = $service->users_settings->getAutoForwarding('me');
-            return [
-                'success'        => true,
-                'addresses'      => $addresses,
-                'autoForwarding' => [
+            $liveAutoFw = null;
+            $autoFwErr = null;
+            try {
+                $autoForwarding = $service->users_settings->getAutoForwarding('me');
+                $liveAutoFw = [
                     'enabled'     => (bool)$autoForwarding->getEnabled(),
                     'email'       => $autoForwarding->getEmailAddress() ?? '',
                     'disposition' => $autoForwarding->getDisposition() ?? 'leaveInInbox',
-                ],
+                ];
+            } catch (Throwable $e2) {
+                $autoFwErr = $e2->getMessage();
+                Logger::warning("[GWS] getAutoForwarding error: " . $e2->getMessage());
+            }
+
+            return [
+                'success'        => true,
+                'addresses'      => $addresses,
+                'autoForwarding' => $liveAutoFw,
+                'error'          => $autoFwErr,
             ];
         } catch (Throwable $e) {
             Logger::error("[GWS] getEmailForwarding FAILED for $workspaceEmail: " . $e->getMessage());
