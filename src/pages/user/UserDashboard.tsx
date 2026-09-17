@@ -49,6 +49,7 @@ import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { APP_DOMAIN } from "@/lib/api-config";
+import { cn } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
