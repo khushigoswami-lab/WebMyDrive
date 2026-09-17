@@ -96,6 +96,7 @@ class GoogleWorkspaceService
         $client->setApplicationName('WebMyDrive');
         $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes([
+            self::GMAIL_SETTINGS_BASIC,
             self::GMAIL_SETTINGS_SHARING,
         ]);
         $client->setSubject($userEmail);
