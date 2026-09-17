@@ -333,16 +333,20 @@ export default function UserDashboard() {
                                 </Card>
                             </a>
                         ) : twoFAEnabled === true ? (
-                            <Card className="border-emerald-400/50 dark:border-emerald-600/40 shadow-sm h-full bg-emerald-50/50 dark:bg-emerald-950/20">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-emerald-700 dark:text-emerald-400">2-Step Verification</CardTitle>
-                                    <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                </CardHeader>
-                                <CardContent>
-                                    <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">Enabled</p>
-                                    <p className="text-xs text-emerald-600/70 dark:text-emerald-400/60 mt-1">Your Google account is protected</p>
-                                </CardContent>
-                            </Card>
+                            <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener noreferrer" className="block group">
+                                <Card className="border-emerald-400/50 dark:border-emerald-600/40 shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer bg-emerald-50/50 dark:bg-emerald-950/20">
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                        <CardTitle className="text-sm font-medium text-emerald-700 dark:text-emerald-400">2-Step Verification</CardTitle>
+                                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                            Enabled <ExternalLink className="w-3.5 h-3.5" />
+                                        </p>
+                                        <p className="text-xs text-emerald-600/70 dark:text-emerald-400/60 mt-1">Your Google account is protected. Tap to manage or turn off →</p>
+                                    </CardContent>
+                                </Card>
+                            </a>
                         ) : (
                             <Card className="border-border shadow-sm h-full">
                                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

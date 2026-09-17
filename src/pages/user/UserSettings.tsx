@@ -1283,6 +1283,18 @@ export default function UserSettings() {
                                                     ? "Protect your account from unauthorized access with 2-Step verification."
                                                     : "Checking Google Workspace 2-Step Verification status..."}
                                         </p>
+                                        {twoFAEnabled === true && (
+                                            <div>
+                                                <a
+                                                    href="https://myaccount.google.com/signinoptions/two-step-verification"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-medium transition-colors"
+                                                >
+                                                    Manage or Turn Off 2FA <ExternalLink className="w-3 h-3" />
+                                                </a>
+                                            </div>
+                                        )}
                                         {twoFAEnabled === false && (
                                             <div>
                                                 <a
