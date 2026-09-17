@@ -6,7 +6,7 @@ import {
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
-  CheckCircle2, AlertTriangle, Users as UsersIcon, KeyRound,
+  Users as UsersIcon, KeyRound,
   FolderOpen, History,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -538,45 +538,6 @@ export default function UsersPage() {
             </Button>
           )}
         </div>
-      </div>
-
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Managed Accounts</p>
-              <h3 className="text-2xl font-bold mt-1 text-foreground">{users.length}</h3>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center border border-blue-500/20">
-              <UsersIcon className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active Users</p>
-              <h3 className="text-2xl font-bold mt-1 text-emerald-500">{activeCount}</h3>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center border border-emerald-500/20">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Suspended Accounts</p>
-              <h3 className="text-2xl font-bold mt-1 text-amber-500">{suspendedCount}</h3>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center border border-amber-500/20">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       {/* Search and Filters Bar */}
