@@ -36,11 +36,24 @@ export interface UserProfile {
 }
 
 export interface UserRights {
+    // ── 12 User Operations (from Admin Users dropdown) ──
+    canEditProfile?: boolean;
+    canRenameId?: boolean;
+    canManageAliases?: boolean;
+    canSetNewPassword?: boolean;
+    canGenerateResetLink?: boolean;
+    canManage2FABackupCodes?: boolean;
+    canDriveBinRecovery?: boolean;
+    canManageSendAs?: boolean;
+    canManageSharedDrives?: boolean;
+    canSuspendUser?: boolean;
+    canForceLogout?: boolean;
+    canDeleteUser?: boolean;
+
+    // ── Self-Service & Portal Privileges ──
     canManage2FA?: boolean;
     canChangePassword?: boolean;
     canManageSessions?: boolean;
-    canRenameId?: boolean;
-    canManageAliases?: boolean;
     canManageForwarding?: boolean;
     canRefreshStorage?: boolean;
     canAccessWorkspaceApps?: boolean;

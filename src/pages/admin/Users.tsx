@@ -261,6 +261,7 @@ export default function UsersPage() {
   const { can } = usePermissions();
   const { user: adminUser } = useUser();
   const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
+  const userRights = adminUser?.userRights;
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -749,62 +750,88 @@ export default function UsersPage() {
                         <DropdownMenuContent align="end" className="bg-card border-border w-52">
                           {user.role !== "DISTRIBUTOR" && (
                             <>
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
-                                <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
-                              </DropdownMenuItem>
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setRenameIdModal(user)}>
-                                <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
-                              </DropdownMenuItem>
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
-                                <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setChangePasswordModal(user)}>
-                                <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
+                              {userRights?.canEditProfile !== false && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
+                                  <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
+                                </DropdownMenuItem>
+                              )}
+                              {userRights?.canRenameId !== false && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setRenameIdModal(user)}>
+                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
+                                </DropdownMenuItem>
+                              )}
+                              {userRights?.canManageAliases !== false && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
+                                  <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
+                                </DropdownMenuItem>
+                              )}
+                              {(userRights?.canEditProfile !== false || userRights?.canRenameId !== false || userRights?.canManageAliases !== false) && (
+                                <DropdownMenuSeparator />
+                              )}
+                              {userRights?.canSetNewPassword !== false && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setChangePasswordModal(user)}>
+                                  <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
+                                </DropdownMenuItem>
+                              )}
+                              {userRights?.canSetNewPassword !== false && (
+                                <DropdownMenuSeparator />
+                              )}
                             </>
                           )}
 
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "reset-password")}>
-                            <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
-                          </DropdownMenuItem>
-
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
-                            <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
-                          </DropdownMenuItem>
-
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-amber-600 focus:text-amber-600" onClick={() => setDriveTrashModal(user)}>
-                            <Trash2 className="w-3.5 h-3.5" /> Drive Bin Recovery
-                          </DropdownMenuItem>
-
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
-                            <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
-                          </DropdownMenuItem>
-
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setUserSharedDrivesModal(user)}>
-                            <FolderOpen className="w-3.5 h-3.5" /> Shared Drives & Storage
-                          </DropdownMenuItem>
-
-                          <DropdownMenuSeparator />
-
-                          {user.isDisabled ? (
-                            <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
-                              onClick={() => handleAction(user, "activate")}>
-                              <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs cursor-pointer"
-                              onClick={() => handleAction(user, "suspend")}>
-                              <UserX className="w-3.5 h-3.5" /> Suspend User
+                          {userRights?.canGenerateResetLink !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "reset-password")}>
+                              <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
                             </DropdownMenuItem>
                           )}
 
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "force-logout")}>
-                            <LogOut className="w-3.5 h-3.5" /> Force Logout
-                          </DropdownMenuItem>
+                          {userRights?.canManage2FABackupCodes !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
+                              <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
+                            </DropdownMenuItem>
+                          )}
 
-                          {can("users", "delete") && (
+                          {userRights?.canDriveBinRecovery !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-amber-600 focus:text-amber-600" onClick={() => setDriveTrashModal(user)}>
+                              <Trash2 className="w-3.5 h-3.5" /> Drive Bin Recovery
+                            </DropdownMenuItem>
+                          )}
+
+                          {userRights?.canManageSendAs !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
+                              <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
+                            </DropdownMenuItem>
+                          )}
+
+                          {userRights?.canManageSharedDrives !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setUserSharedDrivesModal(user)}>
+                              <FolderOpen className="w-3.5 h-3.5" /> Shared Drives & Storage
+                            </DropdownMenuItem>
+                          )}
+
+                          <DropdownMenuSeparator />
+
+                          {userRights?.canSuspendUser !== false && (
+                            user.isDisabled ? (
+                              <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
+                                onClick={() => handleAction(user, "activate")}>
+                                <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs cursor-pointer"
+                                onClick={() => handleAction(user, "suspend")}>
+                                <UserX className="w-3.5 h-3.5" /> Suspend User
+                              </DropdownMenuItem>
+                            )
+                          )}
+
+                          {userRights?.canForceLogout !== false && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "force-logout")}>
+                              <LogOut className="w-3.5 h-3.5" /> Force Logout
+                            </DropdownMenuItem>
+                          )}
+
+                          {userRights?.canDeleteUser !== false && can("users", "delete") && (
                             <>
                               <DropdownMenuSeparator />
                               {user.deletedAt ? (

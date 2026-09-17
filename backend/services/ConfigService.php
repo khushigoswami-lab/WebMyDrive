@@ -179,11 +179,24 @@ class ConfigService
     public static function defaultUserRightsConfig(): array
     {
         return [
+            // User Operations (from Admin Users dropdown)
+            'canEditProfile'          => true,
+            'canRenameId'             => true,
+            'canManageAliases'        => true,
+            'canSetNewPassword'       => true,
+            'canGenerateResetLink'    => true,
+            'canManage2FABackupCodes' => true,
+            'canDriveBinRecovery'     => true,
+            'canManageSendAs'         => true,
+            'canManageSharedDrives'   => true,
+            'canSuspendUser'          => true,
+            'canForceLogout'          => true,
+            'canDeleteUser'           => true,
+
+            // Self-Service & Portal Privileges
             'canManage2FA'            => true,
             'canChangePassword'       => true,
             'canManageSessions'       => true,
-            'canRenameId'             => true,
-            'canManageAliases'        => true,
             'canManageForwarding'     => true,
             'canRefreshStorage'       => true,
             'canAccessWorkspaceApps'  => true,
