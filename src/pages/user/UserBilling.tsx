@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, Zap, AlertCircle, CalendarClock, ShieldCheck, CheckCircle2, Clock, Wallet, Tag, TrendingUp, TrendingDown, ArrowRightLeft, FileText, Download } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +55,7 @@ interface Order {
 
 interface Invoice {
     id: number;
+    orderId?: number;
     invoiceNumber: string;
     invoiceDate: string;
     paymentDate?: string;
@@ -70,6 +71,21 @@ interface Invoice {
     source: string;
     hasPdf: number;
     createdAt: string;
+}
+
+interface BillingRecord {
+    id: string;
+    orderId?: number;
+    invoiceId?: number;
+    number: string;
+    date: string;
+    planName: string;
+    amount: number;
+    status: string;
+    gatewayTxId?: string;
+    hasPdf?: boolean;
+    isHistorical?: boolean;
+    invoiceObj?: Invoice;
 }
 
 export default function UserBilling() {
@@ -127,6 +143,60 @@ export default function UserBilling() {
             setPageLoading(false);
         });
     }, []);
+
+    const billingRecords: BillingRecord[] = useMemo(() => {
+        const records: BillingRecord[] = [];
+        const matchedOrderIds = new Set<number>();
+
+        // 1. Process invoices
+        invoices.forEach(inv => {
+            if (inv.orderId) {
+                matchedOrderIds.add(inv.orderId);
+            }
+            const matchingOrder = orders.find(o =>
+                (inv.orderId && o.id === inv.orderId) ||
+                (!inv.orderId && Math.abs(o.amount - (inv.totalAmount || 0)) < 1 &&
+                 Math.abs(new Date(o.createdAt).getTime() - new Date(inv.invoiceDate || inv.createdAt).getTime()) < 86400000)
+            );
+            if (matchingOrder) {
+                matchedOrderIds.add(matchingOrder.id);
+            }
+
+            records.push({
+                id: `inv-${inv.id}`,
+                orderId: inv.orderId || matchingOrder?.id,
+                invoiceId: inv.id,
+                number: inv.invoiceNumber || (matchingOrder ? `#${matchingOrder.id}` : `INV-${inv.id}`),
+                date: inv.invoiceDate || inv.createdAt || matchingOrder?.createdAt || "",
+                planName: inv.planName || matchingOrder?.planName || "Cloud Storage Plan",
+                amount: Number(inv.totalAmount ?? matchingOrder?.amount ?? 0),
+                status: inv.status || matchingOrder?.status || "PAID",
+                gatewayTxId: matchingOrder?.gatewayTxId,
+                hasPdf: !!inv.hasPdf,
+                isHistorical: inv.source === "MANUAL",
+                invoiceObj: inv,
+            });
+        });
+
+        // 2. Add remaining orders that don't have matching invoices
+        orders.forEach(order => {
+            if (matchedOrderIds.has(order.id)) return;
+            records.push({
+                id: `order-${order.id}`,
+                orderId: order.id,
+                number: `#${order.id}`,
+                date: order.createdAt,
+                planName: order.planName || "Cloud Storage Plan",
+                amount: order.amount,
+                status: order.status,
+                gatewayTxId: order.gatewayTxId,
+                hasPdf: false,
+                isHistorical: false,
+            });
+        });
+
+        return records.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [orders, invoices]);
 
     const handleDownloadInvoice = async (invoice: Invoice) => {
         setDownloadingId(invoice.id);
@@ -369,127 +439,92 @@ export default function UserBilling() {
                     </CardContent>
                 </Card>
 
-                {/* Order History */}
-                <Card className="border-border shadow-sm">
-                    <CardHeader>
-                        <CardTitle>Order History</CardTitle>
-                        <CardDescription>Your past orders and payments</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        {pageLoading ? (
-                            <div className="flex justify-center py-8">
-                                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-                            </div>
-                        ) : orders.length === 0 ? (
-                            <div className="flex flex-col items-center gap-2 py-10 text-center">
-                                <AlertCircle className="w-8 h-8 text-muted-foreground" />
-                                <p className="text-sm text-muted-foreground">No orders yet.</p>
-                            </div>
-                        ) : (
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-[100px]">Order</TableHead>
-                                        <TableHead>Date</TableHead>
-                                        <TableHead>Amount</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead className="text-right">Ref</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {orders.map((order) => (
-                                        <TableRow key={order.id}>
-                                            <TableCell className="font-medium text-foreground font-mono">#{order.id}</TableCell>
-                                            <TableCell className="text-muted-foreground text-xs">{formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}</TableCell>
-                                            <TableCell className="text-foreground font-semibold">₹{order.amount.toLocaleString("en-IN")}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="secondary" className={order.status === "PAID" ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}>
-                                                    {order.status}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell className="text-right text-xs font-mono text-muted-foreground truncate max-w-[100px]">{order.gatewayTxId || "—"}</TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        )}
-                    </CardContent>
-                </Card>
-
-                {/* Invoice History */}
+                {/* Orders & Invoices (Merged Unified Card) */}
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                             <FileText className="w-5 h-5 text-primary" />
-                            Invoice History
+                            Orders & Invoices
                         </CardTitle>
-                        <CardDescription>Download your GST invoices — including historical records</CardDescription>
+                        <CardDescription>Your past orders, payment receipts, and downloadable GST tax invoices</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {pageLoading ? (
                             <div className="flex justify-center py-8">
                                 <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                             </div>
-                        ) : invoices.length === 0 ? (
+                        ) : billingRecords.length === 0 ? (
                             <div className="flex flex-col items-center gap-2 py-10 text-center">
                                 <FileText className="w-8 h-8 text-muted-foreground" />
-                                <p className="text-sm text-muted-foreground">No invoices yet.</p>
+                                <p className="text-sm text-muted-foreground">No orders or invoices yet.</p>
                             </div>
                         ) : (
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead>Invoice #</TableHead>
+                                        <TableHead>Order / Invoice #</TableHead>
                                         <TableHead>Date</TableHead>
                                         <TableHead>Plan</TableHead>
                                         <TableHead>Amount</TableHead>
                                         <TableHead>Status</TableHead>
-                                        <TableHead className="text-right">PDF</TableHead>
+                                        <TableHead>Transaction Ref</TableHead>
+                                        <TableHead className="text-right">Receipt / Invoice</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {invoices.map((inv) => (
-                                        <TableRow key={inv.id}>
+                                    {billingRecords.map((item) => (
+                                        <TableRow key={item.id}>
                                             <TableCell className="font-mono text-sm text-foreground">
-                                                {inv.invoiceNumber}
-                                                {inv.source === "MANUAL" && (
-                                                    <Badge variant="secondary" className="ml-2 text-[10px] py-0 px-1.5 bg-muted text-muted-foreground">Historical</Badge>
-                                                )}
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span>{item.number}</span>
+                                                    {item.isHistorical && (
+                                                        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 bg-muted text-muted-foreground">
+                                                            Historical
+                                                        </Badge>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell className="text-xs text-muted-foreground">
-                                                {inv.invoiceDate ? format(new Date(inv.invoiceDate), "dd MMM yyyy") : "—"}
+                                                {item.date ? (
+                                                    <span>{format(new Date(item.date), "dd MMM yyyy")}</span>
+                                                ) : "—"}
                                             </TableCell>
-                                            <TableCell className="text-xs text-foreground max-w-[140px] truncate">
-                                                {inv.planName || "—"}
+                                            <TableCell className="text-xs text-foreground max-w-[150px] truncate">
+                                                {item.planName || "—"}
                                             </TableCell>
                                             <TableCell className="font-semibold text-sm">
-                                                {inv.totalAmount != null
-                                                    ? `₹${Number(inv.totalAmount).toLocaleString("en-IN")}`
+                                                {item.amount != null
+                                                    ? `₹${Number(item.amount).toLocaleString("en-IN")}`
                                                     : "—"}
                                             </TableCell>
                                             <TableCell>
                                                 <Badge variant="secondary" className={
-                                                    inv.status === "PAID" ? "bg-success/10 text-success" :
-                                                    inv.status === "CANCELLED" ? "bg-destructive/10 text-destructive" :
+                                                    item.status === "PAID" ? "bg-success/10 text-success" :
+                                                    item.status === "CANCELLED" ? "bg-destructive/10 text-destructive" :
                                                     "bg-muted text-muted-foreground"
                                                 }>
-                                                    {inv.status}
+                                                    {item.status}
                                                 </Badge>
                                             </TableCell>
+                                            <TableCell className="text-xs font-mono text-muted-foreground truncate max-w-[120px]">
+                                                {item.gatewayTxId || "—"}
+                                            </TableCell>
                                             <TableCell className="text-right">
-                                                {inv.hasPdf ? (
+                                                {item.hasPdf && item.invoiceObj ? (
                                                     <Button
                                                         size="sm"
                                                         variant="outline"
-                                                        className="gap-1"
-                                                        disabled={downloadingId === inv.id}
-                                                        onClick={() => handleDownloadInvoice(inv)}
+                                                        className="gap-1 h-8 text-xs"
+                                                        disabled={downloadingId === item.invoiceId}
+                                                        onClick={() => handleDownloadInvoice(item.invoiceObj!)}
                                                     >
-                                                        {downloadingId === inv.id
+                                                        {downloadingId === item.invoiceId
                                                             ? <Loader2 className="w-3 h-3 animate-spin" />
                                                             : <Download className="w-3 h-3" />}
-                                                        PDF
+                                                        Invoice PDF
                                                     </Button>
+                                                ) : item.status === "PAID" ? (
+                                                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">Paid</span>
                                                 ) : (
                                                     <span className="text-xs text-muted-foreground">—</span>
                                                 )}

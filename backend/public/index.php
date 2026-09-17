@@ -159,6 +159,7 @@ $router->post('/api/admin/distributors/:id/adjust-wallet', [AdminController::cla
 $router->get('/api/admin/referrals', [AdminController::class, 'getAllReferrals'], $adminOnly);
 $router->patch('/api/admin/referrals/:id/override-commission', [AdminController::class, 'overrideCommission'], $adminOnly);
 $router->get('/api/admin/audit-logs', [AdminController::class, 'getAuditLogs'], $adminOnly);
+$router->get('/api/admin/users/:id/audit-logs', [AdminController::class, 'getUserAuditLogs'], $adminOnly);
 $router->get('/api/admin/referral-analytics', [AdminController::class, 'getReferralAnalytics'], $adminOnly);
 $router->get('/api/admin/plans', [AdminController::class, 'getPlans'], $adminOnly);
 $router->post('/api/admin/plans', [AdminController::class, 'upsertPlan'], $adminOnly);

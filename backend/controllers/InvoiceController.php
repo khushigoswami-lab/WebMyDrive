@@ -26,7 +26,7 @@ class InvoiceController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $rows = Database::query(
-            'SELECT id, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
+            'SELECT id, orderId, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, createdAt,
                     CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf

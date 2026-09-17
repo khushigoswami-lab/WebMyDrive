@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Filter, Loader2 } from "lucide-react";
+import { Search, Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Filter, Loader2, X, User as UserIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -16,16 +17,43 @@ const severityConfig: Record<string, string> = {
 
 const EVENT_MAP: Record<string, string> = {
   "PAYMENT_VERIFIED": "Payment successful",
+  "PAYMENT_COMPLETED": "Payment completed",
   "CHECKOUT_PROMO_CODE": "Promo code applied at checkout",
+  "PLAN_PURCHASE_REQUEST": "Plan purchase requested",
+  "PLAN_UPGRADE_INITIATED": "Plan upgrade initiated",
+  "PLAN_UPGRADED": "Plan upgraded successfully",
+  "PLAN_DOWNGRADE_SCHEDULED": "Plan downgrade scheduled",
+  "PLAN_DOWNGRADE_CANCELLED": "Plan downgrade cancelled",
+  "PLAN_DOWNGRADE_ACTIVATED": "Plan downgrade activated",
+  "AUTO_RENEWAL_ENABLED": "Auto-renewal enabled",
+  "AUTO_RENEWAL_DISABLED": "Auto-renewal disabled",
+  "MANDATE_CONFIRMED": "Mandate confirmed",
+  "VOUCHER_REDEEMED": "Voucher redeemed",
   "REFERRAL_COMMISSION_CREDITED": "Referral commission credited",
   "REFERRAL_RENEWAL_COMMISSION_CREDITED": "Renewal referral commission credited",
   "DISTRIBUTOR_COMMISSION_CREDITED": "Distributor commission credited",
   "WEBMYDRIVE_ACCOUNT_CREATED": "WebMyDrive account created",
+  "REGISTER": "User registration",
   "LOGIN": "User login success",
   "LOGIN_ATTEMPT": "Login attempt / failed",
   "GOOGLE_LOGIN": "Google OAuth login",
   "TEMP_LOGIN": "Temporary passkey login",
   "LOGOUT": "User logout",
+  "SHARED_DRIVE_CREATED": "Shared Drive created",
+  "WORKSPACE_REFRESH": "Workspace synchronized",
+  "USER_RENAMED_SELF": "Profile name updated",
+  "USER_ADDED_ALIAS": "Email alias added",
+  "USER_REMOVED_ALIAS": "Email alias removed",
+  "USER_GENERATED_BACKUP_CODES": "2FA backup codes generated",
+  "USER_RESTORED_DRIVE_FILE": "Drive bin file restored",
+  "USER_UPDATED_GMAIL_SIGNATURE": "Gmail signature updated",
+  "USER_ADDED_EMAIL_FORWARDING": "Email forwarding added",
+  "USER_CREATED_SEND_AS": "Send-As created",
+  "USER_DELETED_SEND_AS": "Send-As deleted",
+  "USER_SET_DEFAULT_SEND_AS": "Default Send-As updated",
+  "ADMIN_USER_UPDATED": "Admin updated user",
+  "ADMIN_USER_PASSWORD_RESET": "Admin reset password",
+  "ADMIN_USER_STATUS_CHANGED": "Admin changed status",
   "IMPORT_EXISTING_USER": "Import user account",
   "WORKSPACE_PROVISIONED": "Workspace provisioned",
 };
@@ -84,35 +112,52 @@ const getEventBadgeClass = (action: string) => {
 const PAGE_SIZE = 15;
 
 export default function AuditLogs() {
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<"all" | "logins" | "payments" | "admin">("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = useState(searchParams.get("search") || "");
+  const [category, setCategory] = useState<"all" | "user" | "logins" | "payments" | "admin">(
+    (searchParams.get("category") as any) || "all"
+  );
+  const [userIdFilter, setUserIdFilter] = useState<string>(searchParams.get("userId") || "");
   const [actionFilter, setActionFilter] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [logs, setLogs] = useState<any[]>([]);
+  const [serverActions, setServerActions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchLogs = () => {
     setLoading(true);
-    api.get(`/admin/audit-logs?page=${page}&limit=200&category=${category}`)
-      .then(data => setLogs(data.logs || []))
+    let url = `/admin/audit-logs?page=${page}&limit=200&category=${category}`;
+    if (userIdFilter) url += `&userId=${userIdFilter}`;
+    api.get(url)
+      .then(data => {
+        setLogs(data.logs || []);
+        if (data.distinctActions && Array.isArray(data.distinctActions)) {
+          setServerActions(data.distinctActions);
+        }
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     fetchLogs();
-  }, [page, category]);
+  }, [page, category, userIdFilter]);
 
-  const actionTypes = useMemo(() => Array.from(new Set(logs.map(l => l.actionName || l.action))).sort(), [logs]);
+  const actionTypes = useMemo(() => {
+    const fromLogs = logs.map(l => l.actionName || l.action).filter(Boolean);
+    return Array.from(new Set([...serverActions, ...fromLogs])).sort();
+  }, [logs, serverActions]);
 
   const filtered = useMemo(() => {
     return logs.filter(l => {
       const q = search.toLowerCase();
       const act = (l.actionName || l.action || "").toLowerCase();
       const actor = String(l.actorId || l.userId || "");
+      const email = String(l.userEmail || "").toLowerCase();
+      const name = String(l.userName || "").toLowerCase();
       const ip = l.ipAddress || l.ip || "";
-      const matchesSearch = !q || act.includes(q) || actor.includes(q) || ip.includes(q);
+      const matchesSearch = !q || act.includes(q) || actor.includes(q) || email.includes(q) || name.includes(q) || ip.includes(q);
       const matchesAction = !actionFilter || (l.actionName || l.action) === actionFilter;
       return matchesSearch && matchesAction;
     });
@@ -123,8 +168,18 @@ export default function AuditLogs() {
 
   const handleExport = () => {
     const csv = [
-      ["ID", "ActorId", "Action", "IP", "Timestamp", "Payload"].join(","),
-      ...filtered.map(l => [l.id, l.actorId || l.userId, l.actionName || l.action, l.ipAddress || l.ip, l.createdAt, JSON.stringify(l.payloadJson || l.details || "")].join(","))
+      ["ID", "ActorId", "UserName", "UserEmail", "UserRole", "Action", "IP", "Timestamp", "Payload"].join(","),
+      ...filtered.map(l => [
+        l.id,
+        l.actorId || l.userId,
+        `"${(l.userName || "").replace(/"/g, '""')}"`,
+        l.userEmail || "",
+        l.userRole || "",
+        l.actionName || l.action,
+        l.ipAddress || l.ip,
+        l.createdAt,
+        `"${JSON.stringify(l.payloadJson || l.details || "").replace(/"/g, '""')}"`
+      ].join(","))
     ].join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -141,7 +196,7 @@ export default function AuditLogs() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Audit Logs</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Immutable log of user logins, payments, and administrative actions · {filtered.length} entries
+            Immutable log of user actions, authentication events, and administrative operations · {filtered.length} entries
           </p>
         </div>
         <Button onClick={handleExport} variant="outline" className="border-border text-muted-foreground hover:text-foreground gap-2">
@@ -150,13 +205,35 @@ export default function AuditLogs() {
         </Button>
       </div>
 
+      {/* Active User Filter Badge */}
+      {userIdFilter && (
+        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-600 dark:text-blue-400 w-fit">
+          <UserIcon className="w-4 h-4" />
+          <span>Filtered by User ID #{userIdFilter}</span>
+          <button
+            onClick={() => {
+              setUserIdFilter("");
+              setSearchParams(prev => {
+                const next = new URLSearchParams(prev);
+                next.delete("userId");
+                return next;
+              });
+            }}
+            className="hover:opacity-75 p-0.5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Category Tabs */}
       <div className="flex gap-1.5 bg-surface-2/60 border border-border/50 p-1 rounded-xl w-fit flex-wrap">
         {[
-          { key: "all", label: "All Events" },
+          { key: "all", label: "⚡ All Actions" },
+          { key: "user", label: "👤 User Audit Logs" },
           { key: "logins", label: "🔑 User & Admin Logins" },
-          { key: "payments", label: "💳 Payments & Billing" },
           { key: "admin", label: "⚙️ Admin Operations" },
+          { key: "payments", label: "💳 Payments & Billing" },
         ].map(tab => (
           <button
             key={tab.key}
@@ -178,7 +255,7 @@ export default function AuditLogs() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search actor, action, email, IP..."
+            placeholder="Search user, email, action, IP..."
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
             className="pl-9 bg-surface-1 border-border/50 h-9 text-sm"
@@ -211,7 +288,7 @@ export default function AuditLogs() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-border bg-surface-2/50">
-                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Actor ID</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">User / Actor</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Action</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">IP</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Timestamp</th>
@@ -236,7 +313,24 @@ export default function AuditLogs() {
                         className="border-b border-border/30 hover:bg-surface-2/40 transition-colors cursor-pointer"
                         onClick={() => setExpandedId(expandedId === String(log.id) ? null : String(log.id))}
                       >
-                        <td className="px-4 py-3 text-sm text-foreground font-mono text-xs">{log.actorId || log.userId || "system"}</td>
+                        <td className="px-4 py-3">
+                          {log.userEmail || log.userName ? (
+                            <div className="flex flex-col">
+                              <span className="font-semibold text-xs text-foreground">{log.userName || log.userEmail?.split("@")[0]}</span>
+                              <span className="text-[11px] text-muted-foreground font-mono">{log.userEmail}</span>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface-2 border border-border text-muted-foreground uppercase font-medium">
+                                  {log.userRole || "USER"}
+                                </span>
+                                {log.actorId && (
+                                  <span className="text-[9px] text-muted-foreground font-mono">#{log.actorId}</span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="font-mono text-xs text-muted-foreground">ID #{log.actorId || log.userId || "system"}</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <span className={cn("px-2 py-0.5 rounded-md text-[11px] font-medium border inline-block", getEventBadgeClass(log.actionName || log.action))}>
                             {formatEventName(log.actionName || log.action)}

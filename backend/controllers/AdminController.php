@@ -1807,50 +1807,126 @@ class AdminController
         $skip = ($page - 1) * $limit;
         $category = strtolower(trim($req->query['category'] ?? 'all'));
         $search = trim($req->query['search'] ?? '');
+        $userId = (int) ($req->query['userId'] ?? 0);
+        $action = trim($req->query['action'] ?? '');
 
         $where = '1=1';
         $params = [];
 
-        if ($category === 'logins') {
-            $where .= " AND (action LIKE '%LOGIN%' OR action LIKE '%AUTH%' OR action LIKE '%PASSKEY%')";
-        } elseif ($category === 'payments') {
-            $keywords = ['PAYMENT', 'CHECKOUT', 'COMMISSION', 'WALLET', 'ORDER', 'PURCHASE', 'REFERRAL', 'RAZORPAY', 'PLAN_PURCHASE', 'BILLING', 'PAYOUT'];
-            $where .= ' AND (' . implode(' OR ', array_map(fn($k) => "action LIKE '%$k%'", $keywords)) . ')';
-        } elseif ($category === 'admin') {
-            $where .= " AND (action NOT LIKE '%LOGIN%' AND action NOT LIKE '%PAYMENT%' AND action NOT LIKE '%CHECKOUT%' AND action NOT LIKE '%COMMISSION%' AND action NOT LIKE '%WALLET%')";
+        if ($userId > 0) {
+            $where .= " AND (a.userId = :uid OR a.details LIKE :uidPattern)";
+            $params[':uid'] = $userId;
+            $params[':uidPattern'] = '%"targetUserId":' . $userId . '%';
         }
 
+        if ($action !== '') {
+            $where .= " AND a.action = :act";
+            $params[':act'] = $action;
+        }
+
+        if ($category === 'logins') {
+            $where .= " AND (a.action LIKE '%LOGIN%' OR a.action LIKE '%AUTH%' OR a.action LIKE '%PASSKEY%')";
+        } elseif ($category === 'user' || $category === 'users' || $category === 'user_audit') {
+            // User Audit Logs: All actions performed by users or user-side activities
+            $where .= " AND (a.action NOT LIKE 'ADMIN_%' AND a.action NOT LIKE 'CRON_%' AND a.action NOT LIKE '[Cron]%')";
+        } elseif ($category === 'admin') {
+            // Superadmin Operations
+            $where .= " AND (a.action LIKE 'ADMIN_%' OR a.action LIKE '%IMPORT%' OR a.action LIKE '%SUPERADMIN%')";
+        } elseif ($category === 'payments') {
+            $keywords = ['PAYMENT', 'CHECKOUT', 'COMMISSION', 'WALLET', 'ORDER', 'PURCHASE', 'REFERRAL', 'RAZORPAY', 'PLAN_PURCHASE', 'BILLING', 'PAYOUT'];
+            $where .= ' AND (' . implode(' OR ', array_map(fn($k) => "a.action LIKE '%$k%'", $keywords)) . ')';
+        }
+        // 'all' category shows all actions without category restriction
+
         if ($search !== '') {
-            $where .= " AND (action LIKE :search OR details LIKE :search OR ip LIKE :search)";
+            $where .= " AND (a.action LIKE :search OR a.details LIKE :search OR a.ip LIKE :search OR u.email LIKE :search OR u.name LIKE :search)";
             $params[':search'] = "%$search%";
         }
 
-        $total = (int) Database::scalar("SELECT COUNT(*) FROM `AuditLog` WHERE $where", $params);
+        $total = (int) Database::scalar(
+            "SELECT COUNT(*) 
+             FROM `AuditLog` a 
+             LEFT JOIN `User` u ON u.id = a.userId 
+             WHERE $where", 
+            $params
+        );
+
         $logs = Database::query(
             "SELECT 
-                id,
-                userId AS actorId,
-                userId,
-                action AS actionName,
-                action,
-                details AS payloadJson,
-                details,
-                ip AS ipAddress,
-                ip,
-                createdAt
-             FROM `AuditLog`
+                a.id,
+                a.userId AS actorId,
+                a.userId,
+                u.email AS userEmail,
+                u.name AS userName,
+                u.role AS userRole,
+                a.action AS actionName,
+                a.action,
+                a.details AS payloadJson,
+                a.details,
+                a.ip AS ipAddress,
+                a.ip,
+                a.createdAt
+             FROM `AuditLog` a
+             LEFT JOIN `User` u ON u.id = a.userId
              WHERE $where
-             ORDER BY createdAt DESC
+             ORDER BY a.createdAt DESC
              LIMIT :lim OFFSET :off",
             array_merge($params, [':lim' => $limit, ':off' => $skip])
         );
 
+        // Fetch distinct action types for the All Actions dropdown filter
+        $allActions = Database::query("SELECT DISTINCT action FROM `AuditLog` WHERE action IS NOT NULL AND action != '' ORDER BY action ASC");
+        $distinctActions = array_values(array_filter(array_column($allActions, 'action')));
+
         Response::json([
-            'logs'       => $logs,
-            'total'      => $total,
-            'page'       => $page,
-            'totalPages' => (int) ceil($total / $limit),
-            'category'   => $category,
+            'logs'            => $logs,
+            'total'           => $total,
+            'page'            => $page,
+            'totalPages'      => (int) ceil($total / $limit),
+            'category'        => $category,
+            'distinctActions' => $distinctActions,
+        ]);
+    }
+
+    public function getUserAuditLogs(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) Response::error('User ID required', 400);
+
+        $user = Database::queryOne('SELECT id, name, email, role FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $logs = Database::query(
+            "SELECT 
+                a.id,
+                a.userId AS actorId,
+                a.userId,
+                u.email AS userEmail,
+                u.name AS userName,
+                u.role AS userRole,
+                a.action AS actionName,
+                a.action,
+                a.details AS payloadJson,
+                a.details,
+                a.ip AS ipAddress,
+                a.ip,
+                a.createdAt
+             FROM `AuditLog` a
+             LEFT JOIN `User` u ON u.id = a.userId
+             WHERE a.userId = :uid OR a.details LIKE :uidPattern OR a.details LIKE :emailPattern
+             ORDER BY a.createdAt DESC
+             LIMIT 100",
+            [
+                ':uid' => $userId,
+                ':uidPattern' => '%"targetUserId":' . $userId . '%',
+                ':emailPattern' => '%' . $user['email'] . '%',
+            ]
+        );
+
+        Response::json([
+            'user'  => $user,
+            'logs'  => $logs,
+            'total' => count($logs),
         ]);
     }
 
