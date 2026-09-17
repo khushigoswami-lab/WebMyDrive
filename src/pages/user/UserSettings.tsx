@@ -25,6 +25,9 @@ import {
     DialogFooter, DialogHeader, DialogTitle
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import UserRenameIdModal from "@/components/user/UserRenameIdModal";
+import User2FAModal from "@/components/user/User2FAModal";
+import UserAliasesModal from "@/components/user/UserAliasesModal";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -211,76 +214,11 @@ export default function UserSettings() {
         }
     }
 
-    // ── Account Rights (Rename & Aliases) ─────────────────────────────────────
-    const [renaming, setRenaming] = useState(false);
-    const [showRename, setShowRename] = useState(false);
-    const [newEmail, setNewEmail] = useState("");
-    const [showRenameWarningModal, setShowRenameWarningModal] = useState(false);
-    const [confirmRenameUnderstood, setConfirmRenameUnderstood] = useState(false);
-    const [aliases, setAliases] = useState<any[]>([]);
-    const [aliasesLoading, setAliasesLoading] = useState(false);
-    const [addingAlias, setAddingAlias] = useState(false);
-    const [newAlias, setNewAlias] = useState("");
-
+    // ── Shared User Action Modals State ───────────────────────────────────────
+    const [showRenameModal, setShowRenameModal] = useState(false);
+    const [show2FAModal, setShow2FAModal] = useState(false);
+    const [showAliasesModal, setShowAliasesModal] = useState(false);
     const hasRenamedId = (user.idRenameCount ?? 0) >= 1;
-
-    useEffect(() => {
-        setAliasesLoading(true);
-        api.get("/user/aliases")
-            .then(d => setAliases(d.aliases || []))
-            .catch(() => setAliases([]))
-            .finally(() => setAliasesLoading(false));
-    }, []);
-
-    function handleInitiateRename(e: React.FormEvent) {
-        e.preventDefault();
-        const trimmed = newEmail.toLowerCase().trim();
-        if (!trimmed || !trimmed.includes("@")) {
-            toast.error("Please enter a valid email address.");
-            return;
-        }
-        if (trimmed === user.email.toLowerCase().trim()) {
-            toast.error("New email must be different from current email.");
-            return;
-        }
-        setConfirmRenameUnderstood(false);
-        setShowRenameWarningModal(true);
-    }
-
-    async function executeRename() {
-        setRenaming(true);
-        try {
-            const res = await api.patch("/user/rename", { newEmail: newEmail.toLowerCase().trim() });
-            setShowRenameWarningModal(false);
-            toast.success(res.message || "Account renamed successfully! Please log in again with your new email.");
-            setTimeout(() => { window.location.href = "/user/login"; }, 2000);
-        } catch (err: any) {
-            toast.error(err.message || "Failed to rename account");
-        } finally {
-            setRenaming(false);
-        }
-    }
-
-    async function addAlias(e: React.FormEvent) {
-        e.preventDefault();
-        setAddingAlias(true);
-        try {
-            const res = await api.post("/user/aliases", { aliasEmail: newAlias });
-            setAliases([res.alias, ...aliases]);
-            setNewAlias("");
-            toast.success("Alias added successfully");
-        } catch (err: any) { toast.error(err.message || "Failed to add alias"); }
-        finally { setAddingAlias(false); }
-    }
-
-    async function removeAlias(id: number) {
-        if (!confirm("Are you sure you want to remove this alias?")) return;
-        try {
-            await api.delete(`/user/aliases/${id}`);
-            setAliases(aliases.filter(a => a.id !== id));
-            toast.success("Alias removed");
-        } catch (err: any) { toast.error(err.message || "Failed to remove alias"); }
-    }
 
     // ── Security tab ──────────────────────────────────────────────────────────
     const [pwTarget, setPwTarget] = useState<PwTarget>("portal");
@@ -378,75 +316,7 @@ export default function UserSettings() {
             .catch(() => { setTwoFAProvisioned(false); setTwoFAEnabled(null); });
     }, []);
 
-    // ── Task 34: 2FA Backup Codes ─────────────────────────────────────────────
-    const [backupCodes, setBackupCodes] = useState<string[]>([]);
-    const [backupCodesLoading, setBackupCodesLoading] = useState(false);
-    const [backupCodesGenerating, setBackupCodesGenerating] = useState(false);
-    const [backupCodesCopied, setBackupCodesCopied] = useState(false);
-    const [backupCodesScopeNeeded, setBackupCodesScopeNeeded] = useState(false);
 
-    const fetchBackupCodes = () => {
-        setBackupCodesLoading(true);
-        api.get("/user/backup-codes")
-            .then(d => {
-                if (d.success) {
-                    setBackupCodes(d.codes || []);
-                    setBackupCodesScopeNeeded(false);
-                } else if (d.error && (d.error.includes("unauthorized_client") || d.error.includes("insufficientPermissions") || d.error.includes("PERMISSION_DENIED"))) {
-                    setBackupCodesScopeNeeded(true);
-                }
-            })
-            .catch(() => {})
-            .finally(() => setBackupCodesLoading(false));
-    };
-
-    useEffect(() => {
-        fetchBackupCodes();
-    }, []);
-
-    async function handleGenerateBackupCodes() {
-        setBackupCodesGenerating(true);
-        try {
-            const d = await api.post("/user/backup-codes/generate", {});
-            if (d.success) {
-                setBackupCodes(d.codes || []);
-                setBackupCodesScopeNeeded(false);
-                toast.success("10 new emergency backup codes generated!");
-            } else {
-                toast.error(d.error || "Failed to generate backup codes");
-            }
-        } catch (err: any) {
-            if (err.message?.includes("unauthorized_client") || err.message?.includes("PERMISSION_DENIED")) {
-                setBackupCodesScopeNeeded(true);
-                toast.error("Google Admin scope required: admin.directory.user.security");
-            } else {
-                toast.error(err.message || "Failed to generate backup codes");
-            }
-        } finally {
-            setBackupCodesGenerating(false);
-        }
-    }
-
-    function copyBackupCodes() {
-        if (!backupCodes.length) return;
-        navigator.clipboard.writeText(backupCodes.join("\n"));
-        setBackupCodesCopied(true);
-        toast.success("All 10 backup codes copied to clipboard");
-        setTimeout(() => setBackupCodesCopied(false), 2500);
-    }
-
-    function downloadBackupCodes() {
-        if (!backupCodes.length) return;
-        const content = `Google Workspace 2-Step Verification Backup Codes\nAccount: ${user.email}\nGenerated: ${new Date().toLocaleString()}\n\nEach code can only be used once:\n` + backupCodes.map((c, i) => `${i + 1}. ${c}`).join("\n") + "\n\nStore these codes in a safe, confidential place.";
-        const blob = new Blob([content], { type: "text/plain" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `google-backup-codes-${user.email}.txt`;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success("Backup codes downloaded");
-    }
 
     // ── Task 36: Drive Trash / Bin Restoration ────────────────────────────────
     const [trashFiles, setTrashFiles] = useState<any[]>([]);
@@ -1069,183 +939,40 @@ export default function UserSettings() {
                                                 <Button
                                                     type="button"
                                                     size="sm"
-                                                    variant={showRename ? "secondary" : "outline"}
-                                                    onClick={() => setShowRename(!showRename)}
+                                                    variant="outline"
+                                                    onClick={() => setShowRenameModal(true)}
                                                     className="h-7 text-xs gap-1.5 shrink-0 border-border"
                                                 >
                                                     <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" />
-                                                    {showRename ? "Cancel" : "Rename ID"}
+                                                    Rename ID
                                                 </Button>
                                             )
                                         )}
                                     </div>
-
-                                    {/* Inline Rename Form (only if rename not yet used and allowed) */}
-                                    {showRename && (user.userRights?.canRenameId !== false) && !hasRenamedId && Boolean(user.hasAdminAccess) && (
-                                        <form onSubmit={handleInitiateRename} className="pt-3 border-t border-border/60 space-y-3">
-                                            <div className="space-y-1">
-                                                <Label className="text-xs font-medium">New Account Email</Label>
-                                                <Input
-                                                    type="email"
-                                                    value={newEmail}
-                                                    onChange={(e) => setNewEmail(e.target.value)}
-                                                    placeholder={`new-id@${APP_DOMAIN}`}
-                                                    disabled={renaming}
-                                                    className="h-8 text-xs font-mono"
-                                                    required
-                                                />
-                                            </div>
-                                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-[11px] text-amber-800 dark:text-amber-300">
-                                                <p className="font-semibold mb-0.5 flex items-center gap-1.5">
-                                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> One-Time Rename Policy
-                                                </p>
-                                                You can only rename your primary ID <strong>once</strong>. After this, your ID is permanent. The previous address will temporarily remain an alias for 3 minutes before automatic deletion.
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <Button type="submit" size="sm" disabled={renaming} className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white gap-1.5">
-                                                    <ArrowRightLeft className="w-3.5 h-3.5" /> Review &amp; Rename ID
-                                                </Button>
-                                                <Button type="button" size="sm" variant="ghost" onClick={() => setShowRename(false)} className="h-8 text-xs">
-                                                    Cancel
-                                                </Button>
-                                            </div>
-                                        </form>
-                                    )}
-
-                                    {/* One-Time Rename Disclaimer Warning Dialog */}
-                                    <Dialog open={showRenameWarningModal} onOpenChange={setShowRenameWarningModal}>
-                                        <DialogContent className="sm:max-w-md">
-                                            <DialogHeader>
-                                                <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-                                                    <AlertTriangle className="w-5 h-5" />
-                                                    <DialogTitle className="text-base font-semibold">
-                                                        Warning: One-Time Account ID Rename
-                                                    </DialogTitle>
-                                                </div>
-                                                <DialogDescription className="text-xs text-muted-foreground pt-1">
-                                                    Please review this critical policy disclaimer carefully before confirming your rename.
-                                                </DialogDescription>
-                                            </DialogHeader>
-
-                                            <div className="space-y-3 py-2 text-xs">
-                                                <div className="p-3 bg-surface-2 rounded-lg space-y-1 font-mono">
-                                                    <div className="text-muted-foreground text-[11px]">Current ID: <span className="text-foreground font-semibold">{user.email}</span></div>
-                                                    <div className="text-primary text-[11px]">New ID: <span className="font-bold">{newEmail}</span></div>
-                                                </div>
-
-                                                <div className="p-3.5 bg-amber-500/10 border border-amber-500/25 rounded-xl space-y-2 text-amber-900 dark:text-amber-200">
-                                                    <div className="flex items-start gap-2">
-                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">1.</span>
-                                                        <p><strong>One-Time Limit:</strong> You can only rename your Account ID <strong>once</strong>. After this, your ID will be permanently locked and cannot be changed again.</p>
-                                                    </div>
-                                                    <div className="flex items-start gap-2">
-                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">2.</span>
-                                                        <p><strong>Primary Google Workspace Login:</strong> Your new ID will become your official Google Drive, Gmail, and WebMyDrive login identity.</p>
-                                                    </div>
-                                                    <div className="flex items-start gap-2">
-                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">3.</span>
-                                                        <p><strong>Alias Deleted After 3 Minutes:</strong> Your old address will remain active as a temporary alias for <strong>3 minutes</strong> so in-flight emails don't bounce, after which it will be <strong>permanently deleted</strong>.</p>
-                                                    </div>
-                                                    <div className="flex items-start gap-2">
-                                                        <span className="font-bold text-amber-600 dark:text-amber-400 shrink-0">4.</span>
-                                                        <p><strong>Automatic Sign Out:</strong> You will be logged out upon confirmation and must sign back in using your new email address.</p>
-                                                    </div>
-                                                </div>
-
-                                                <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-border bg-card cursor-pointer select-none">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={confirmRenameUnderstood}
-                                                        onChange={(e) => setConfirmRenameUnderstood(e.target.checked)}
-                                                        className="mt-0.5 w-4 h-4 rounded text-primary focus:ring-primary border-border"
-                                                    />
-                                                    <span className="text-xs font-medium text-foreground leading-snug">
-                                                        I understand that this change can only be done <strong>once</strong> and my old ID alias will be permanently deleted after 3 minutes.
-                                                    </span>
-                                                </label>
-                                            </div>
-
-                                            <DialogFooter className="gap-2 sm:gap-0">
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => setShowRenameWarningModal(false)}
-                                                    disabled={renaming}
-                                                    className="text-xs"
-                                                >
-                                                    Cancel
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={renaming || !confirmRenameUnderstood}
-                                                    onClick={executeRename}
-                                                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1.5"
-                                                >
-                                                    {renaming ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Renaming...</> : <><ArrowRightLeft className="w-3.5 h-3.5" />Confirm &amp; Rename ID</>}
-                                                </Button>
-                                            </DialogFooter>
-                                        </DialogContent>
-                                    </Dialog>
                                 </div>
 
                                 {/* Secondary Email Aliases */}
                                 {Boolean(user.hasAdminAccess) && (
-                                    <div className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <div>
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-2/70 border border-border/70">
+                                        <div className="space-y-0.5">
+                                            <div className="flex items-center gap-2">
+                                                <AtSign className="w-4 h-4 text-primary" />
                                                 <Label className="text-xs font-semibold text-foreground">Secondary Email Aliases</Label>
-                                                <p className="text-[11px] text-muted-foreground">Alternative addresses delivering into your primary inbox</p>
                                             </div>
-                                            <span className="text-[11px] font-mono text-muted-foreground">{aliases.length} alias{aliases.length === 1 ? "" : "es"}</span>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Alternative email addresses delivering directly into your primary inbox.
+                                            </p>
                                         </div>
-
-                                        <form onSubmit={addAlias} className="flex gap-2">
-                                            <Input
-                                                type="email"
-                                                placeholder={`alias@${APP_DOMAIN}`}
-                                                value={newAlias}
-                                                onChange={(e) => setNewAlias(e.target.value)}
-                                                disabled={addingAlias}
-                                                className="h-8 text-xs flex-1"
-                                                required
-                                            />
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                disabled={addingAlias || !newAlias}
-                                                className="h-8 text-xs shrink-0 px-3"
-                                            >
-                                                {addingAlias ? <Loader2 className="w-3 h-3 animate-spin" /> : "Add Alias"}
-                                            </Button>
-                                        </form>
-
-                                        <div className="space-y-1.5">
-                                            {aliasesLoading ? (
-                                                <div className="flex items-center justify-center py-3 text-xs text-muted-foreground gap-2">
-                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading aliases...
-                                                </div>
-                                            ) : aliases.length === 0 ? (
-                                                <p className="text-xs text-muted-foreground italic py-2">No secondary aliases configured.</p>
-                                            ) : (
-                                                <div className="grid sm:grid-cols-2 gap-2">
-                                                    {aliases.map((a) => (
-                                                        <div key={a.id} className="flex items-center justify-between bg-surface-2 p-2 rounded-lg border border-border/60 text-xs">
-                                                            <span className="font-mono text-foreground truncate pr-2">{a.aliasEmail}</span>
-                                                            <Button
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                onClick={() => removeAlias(a.id)}
-                                                                className="h-6 px-2 text-danger hover:text-danger hover:bg-danger/10 text-[11px] shrink-0"
-                                                            >
-                                                                <Trash2 className="w-3 h-3 mr-1" /> Remove
-                                                            </Button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => setShowAliasesModal(true)}
+                                            className="h-8 text-xs gap-1.5 shrink-0 border-border"
+                                        >
+                                            <AtSign className="w-3.5 h-3.5 text-primary" />
+                                            Manage Aliases
+                                        </Button>
                                     </div>
                                 )}
                             </CardContent>
@@ -1400,30 +1127,25 @@ export default function UserSettings() {
                                                     ? "Protect your account from unauthorized access with 2-Step verification."
                                                     : "Checking Google Workspace 2-Step Verification status..."}
                                         </p>
-                                        {twoFAEnabled === true && (
-                                            <div>
-                                                <a
-                                                    href="https://myaccount.google.com/signinoptions/two-step-verification"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-medium transition-colors"
-                                                >
-                                                    Manage or Turn Off 2FA <ExternalLink className="w-3 h-3" />
-                                                </a>
-                                            </div>
-                                        )}
-                                        {twoFAEnabled === false && (
-                                            <div>
-                                                <a
-                                                    href="https://myaccount.google.com/signinoptions/two-step-verification"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium transition-colors"
-                                                >
-                                                    Enable 2-Step Verification <ExternalLink className="w-3 h-3" />
-                                                </a>
-                                            </div>
-                                        )}
+                                        <div className="flex items-center gap-2 flex-wrap pt-1">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={() => setShow2FAModal(true)}
+                                                className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            >
+                                                <KeyRound className="w-3.5 h-3.5" />
+                                                Manage 2FA &amp; Backup Codes
+                                            </Button>
+                                            <a
+                                                href="https://myaccount.google.com/signinoptions/two-step-verification"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border text-muted-foreground hover:text-foreground text-xs transition-colors"
+                                            >
+                                                Google Settings <ExternalLink className="w-3 h-3" />
+                                            </a>
+                                        </div>
                                     </div>
 
                                     {/* Auto-Renewal Status & Toggle */}
@@ -1756,140 +1478,44 @@ export default function UserSettings() {
                         {/* 4. Google 2FA Emergency Backup Codes Card */}
                         <Card className="border-border shadow-sm">
                             <CardHeader className="pb-3 border-b border-border/50">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div className="flex items-center gap-2.5">
                                         <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
                                             <KeyRound className="w-4 h-4" />
                                         </div>
                                         <div>
                                             <CardTitle className="text-base font-semibold">2-Step Verification Backup Codes</CardTitle>
-                                            <CardDescription className="text-xs">Emergency 8-digit single-use codes to log into your Google account if your phone or 2FA app is unavailable</CardDescription>
+                                            <CardDescription className="text-xs">Emergency single-use codes to log into your account if your phone or 2FA authenticator is unavailable</CardDescription>
                                         </div>
                                     </div>
-                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                                        Task 34 • Recovery
-                                    </span>
+                                    <Button
+                                        size="sm"
+                                        onClick={() => setShow2FAModal(true)}
+                                        className="h-8 text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
+                                    >
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                        Open 2FA &amp; Backup Codes Modal
+                                    </Button>
                                 </div>
                             </CardHeader>
-                            <CardContent className="pt-4 space-y-4">
-                                {backupCodesScopeNeeded ? (
-                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
-                                        <div className="flex items-start gap-2.5">
-                                            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                                            <div className="space-y-1">
-                                                <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">Google Admin Authorization Scope Required</h4>
-                                                <p className="text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
-                                                    To generate and view 2FA backup codes via WebMyDrive, the Google Workspace domain administrator needs to add the security scope to the API client:
-                                                </p>
-                                                <code className="inline-block mt-1 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/20 font-mono text-[11px] text-amber-950 dark:text-amber-100 select-all">
-                                                    https://www.googleapis.com/auth/admin.directory.user.security
-                                                </code>
-                                            </div>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                                            <Button
-                                                asChild
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 text-xs border-amber-500/40 hover:bg-amber-500/10 text-amber-900 dark:text-amber-100"
-                                            >
-                                                <a href="https://myaccount.google.com/two-step-verification" target="_blank" rel="noopener noreferrer">
-                                                    <span>Open Google 2FA Security Directly</span>
-                                                    <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
-                                                </a>
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                className="h-8 text-xs"
-                                                onClick={fetchBackupCodes}
-                                            >
-                                                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${backupCodesLoading ? "animate-spin" : ""}`} />
-                                                Check Again
-                                            </Button>
-                                        </div>
+                            <CardContent className="pt-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-2/60 border border-border/70">
+                                    <div className="space-y-0.5">
+                                        <p className="text-xs font-semibold text-foreground">Instant Recovery Safeguards</p>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Generate 10 emergency codes, copy them, download a secure text backup, or view live 2FA status via the shared modal.
+                                        </p>
                                     </div>
-                                ) : (
-                                    <>
-                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-2/60 border border-border/70">
-                                            <div className="space-y-0.5">
-                                                <p className="text-xs font-semibold text-foreground">Available Single-Use Codes</p>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                    {backupCodes.length > 0 
-                                                        ? `${backupCodes.length} active emergency backup codes ready to use.` 
-                                                        : "No backup codes currently active. Click Generate to create 10 new emergency codes."}
-                                                </p>
-                                            </div>
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                <Button
-                                                    size="sm"
-                                                    onClick={handleGenerateBackupCodes}
-                                                    disabled={backupCodesGenerating}
-                                                    className="gap-1.5 text-xs h-8"
-                                                >
-                                                    {backupCodesGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                                                    {backupCodes.length > 0 ? "Generate New Codes" : "Generate 10 Codes"}
-                                                </Button>
-                                                {backupCodes.length > 0 && (
-                                                    <>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            onClick={copyBackupCodes}
-                                                            className="gap-1.5 text-xs h-8"
-                                                        >
-                                                            {backupCodesCopied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                                            {backupCodesCopied ? "Copied" : "Copy All"}
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            onClick={downloadBackupCodes}
-                                                            className="gap-1.5 text-xs h-8"
-                                                        >
-                                                            <Download className="w-3.5 h-3.5" />
-                                                            Download
-                                                        </Button>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {backupCodes.length > 0 && (
-                                            <div className="space-y-2">
-                                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                                                    {backupCodes.map((code, idx) => (
-                                                        <div
-                                                            key={idx}
-                                                            className="group relative flex items-center justify-between p-2.5 rounded-lg border border-border bg-card hover:border-primary/50 transition-colors shadow-xs"
-                                                        >
-                                                            <div className="space-y-0.5">
-                                                                <span className="text-[10px] text-muted-foreground font-mono">#{idx + 1}</span>
-                                                                <p className="font-mono text-sm font-bold tracking-wider text-foreground">
-                                                                    {code.slice(0, 4)} {code.slice(4)}
-                                                                </p>
-                                                            </div>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    navigator.clipboard.writeText(code);
-                                                                    toast.success(`Copied code #${idx + 1}`);
-                                                                }}
-                                                                className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer"
-                                                                title="Copy single code"
-                                                            >
-                                                                <Copy className="w-3 h-3" />
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                                <p className="text-[11px] text-muted-foreground/80 text-center pt-1">
-                                                    ⚠️ Each code can be used exactly once. Generating new codes immediately invalidates any previously issued backup codes.
-                                                </p>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setShow2FAModal(true)}
+                                        className="h-8 text-xs gap-1.5 border-border shrink-0"
+                                    >
+                                        <KeyRound className="w-3.5 h-3.5 text-primary" />
+                                        Manage Backup Codes
+                                    </Button>
+                                </div>
                             </CardContent>
                         </Card>
 
@@ -3112,6 +2738,20 @@ export default function UserSettings() {
                         </form>
                     </DialogContent>
                 </Dialog>
+
+                {/* Shared User Action Modals */}
+                <UserRenameIdModal
+                    open={showRenameModal}
+                    onOpenChange={setShowRenameModal}
+                />
+                <User2FAModal
+                    open={show2FAModal}
+                    onOpenChange={setShow2FAModal}
+                />
+                <UserAliasesModal
+                    open={showAliasesModal}
+                    onOpenChange={setShowAliasesModal}
+                />
             </div>
         </UserLayout>
     );

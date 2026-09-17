@@ -25,6 +25,7 @@ import {
     Contact,
     Image,
     Lock,
+    Share2,
 } from "lucide-react";
 import {
     Dialog,
@@ -48,6 +49,9 @@ import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { APP_DOMAIN } from "@/lib/api-config";
+import UserRenameIdModal from "@/components/user/UserRenameIdModal";
+import User2FAModal from "@/components/user/User2FAModal";
+import UserReferralShareModal from "@/components/user/UserReferralShareModal";
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -254,6 +258,11 @@ export default function UserDashboard() {
     const [twoFAEnabled, setTwoFAEnabled] = useState<boolean | null>(null);
     const [twoFAProvisioned, setTwoFAProvisioned] = useState(false);
 
+    // ── Shared Modals ──────────────────────────────────────────────────────────
+    const [show2FAModal, setShow2FAModal] = useState(false);
+    const [showReferralModal, setShowReferralModal] = useState(false);
+    const [showRenameModal, setShowRenameModal] = useState(false);
+
     useEffect(() => {
         // Load storage + 2FA status in parallel
         Promise.all([
@@ -413,46 +422,42 @@ export default function UserDashboard() {
                         </Card>
 
                         {/* 2FA Security card */}
-                        {!twoFAProvisioned ? null : twoFAEnabled === false ? (
-                            <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener noreferrer" className="block group">
-                                <Card className="border-orange-400/60 dark:border-orange-500/50 shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer bg-orange-50/60 dark:bg-orange-950/20">
+                        {twoFAProvisioned && (
+                            <div onClick={() => setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
+                                <Card className={cn(
+                                    "shadow-sm hover:shadow-md transition-all h-full",
+                                    twoFAEnabled === false
+                                        ? "border-orange-400/60 dark:border-orange-500/50 bg-orange-50/60 dark:bg-orange-950/20"
+                                        : twoFAEnabled === true
+                                            ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
+                                            : "border-border"
+                                )}>
                                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-orange-700 dark:text-orange-400">2-Step Verification</CardTitle>
-                                        <ShieldAlert className="h-4 w-4 text-orange-500" />
+                                        <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
+                                        {twoFAEnabled === true ? (
+                                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                        ) : (
+                                            <ShieldAlert className="h-4 w-4 text-orange-500" />
+                                        )}
                                     </CardHeader>
                                     <CardContent>
-                                        <p className="text-sm font-bold text-orange-700 dark:text-orange-400 flex items-center gap-1">
-                                            Not Enabled <ExternalLink className="w-3.5 h-3.5" />
+                                        <p className="text-sm font-bold flex items-center gap-1">
+                                            {twoFAEnabled === true ? (
+                                                <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
+                                            ) : twoFAEnabled === false ? (
+                                                <span className="text-orange-700 dark:text-orange-400">Not Enabled</span>
+                                            ) : (
+                                                <span className="text-muted-foreground">Checking...</span>
+                                            )}
                                         </p>
-                                        <p className="text-xs text-orange-600/80 dark:text-orange-400/70 mt-1">Your Google account is at risk. Tap to enable 2FA →</p>
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            {twoFAEnabled === true
+                                                ? "Google 2FA is active. Tap to view backup codes or manage →"
+                                                : "Account at risk. Tap to configure 2FA safeguards →"}
+                                        </p>
                                     </CardContent>
                                 </Card>
-                            </a>
-                        ) : twoFAEnabled === true ? (
-                            <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener noreferrer" className="block group">
-                                <Card className="border-emerald-400/50 dark:border-emerald-600/40 shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer bg-emerald-50/50 dark:bg-emerald-950/20">
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-emerald-700 dark:text-emerald-400">2-Step Verification</CardTitle>
-                                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                    </CardHeader>
-                                    <CardContent>
-                                        <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                                            Enabled <ExternalLink className="w-3.5 h-3.5" />
-                                        </p>
-                                        <p className="text-xs text-emerald-600/70 dark:text-emerald-400/60 mt-1">Your Google account is protected. Tap to manage or turn off →</p>
-                                    </CardContent>
-                                </Card>
-                            </a>
-                        ) : (
-                            <Card className="border-border shadow-sm h-full">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">2-Step Verification</CardTitle>
-                                    <ShieldAlert className="h-4 w-4 text-muted-foreground" />
-                                </CardHeader>
-                                <CardContent>
-                                    <p className="text-sm text-muted-foreground">Checking status…</p>
-                                </CardContent>
-                            </Card>
+                            </div>
                         )}
 
                         {/* Starred shortcut */}
@@ -618,7 +623,8 @@ export default function UserDashboard() {
                                     </Button>
                                 </Link>
                                 <Button
-                                    className="bg-primary hover:bg-blue-700 gap-2"
+                                    variant="outline"
+                                    className="gap-2 border-border"
                                     onClick={() => {
                                         if (!user?.referralCode) return;
                                         navigator.clipboard.writeText(refLink(user.referralCode!));
@@ -626,6 +632,12 @@ export default function UserDashboard() {
                                     }}
                                 >
                                     <Copy className="w-4 h-4" /> Copy Link
+                                </Button>
+                                <Button
+                                    className="bg-primary hover:bg-blue-700 gap-2"
+                                    onClick={() => setShowReferralModal(true)}
+                                >
+                                    <Share2 className="w-4 h-4" /> Share &amp; Earn
                                 </Button>
                             </div>
                         </CardContent>
@@ -713,6 +725,19 @@ export default function UserDashboard() {
                         </div>
                     </DialogContent>
                 </Dialog>
+
+                {/* Shared User Action Modals */}
+                <User2FAModal open={show2FAModal} onOpenChange={setShow2FAModal} />
+                <UserReferralShareModal
+                    open={showReferralModal}
+                    onOpenChange={setShowReferralModal}
+                    creditBalance={referralData?.creditBalance || 0}
+                    totalReferrals={referralData?.totalReferrals || 0}
+                />
+                <UserRenameIdModal
+                    open={showRenameModal}
+                    onOpenChange={setShowRenameModal}
+                />
             </UserLayout>
         </>
     );
