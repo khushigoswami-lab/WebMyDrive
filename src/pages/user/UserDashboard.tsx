@@ -24,6 +24,7 @@ import {
     Calendar,
     Contact,
     Image,
+    Lock,
 } from "lucide-react";
 import {
     Dialog,
@@ -348,21 +349,32 @@ export default function UserDashboard() {
                             </div>
                             {/* Refresh button */}
                             <div className="shrink-0 flex flex-col items-end gap-1">
-                                <button
-                                    onClick={handleRefresh}
-                                    disabled={refreshDisabled}
-                                    title={refreshDisabled && !refreshing ? "Daily refresh limit reached" : "Refresh workspace data from Google"}
-                                    className={[
-                                        "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
-                                        refreshDisabled && !refreshing
-                                            ? "bg-blue-800/50 border-blue-600/40 text-blue-300 cursor-not-allowed"
-                                            : "bg-blue-800 border-blue-600 text-white hover:bg-blue-900",
-                                    ].join(" ")}
-                                >
-                                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-                                    {refreshing ? "Refreshing…" : `Refresh (${refreshUsed}/${REFRESH_LIMIT})`}
-                                </button>
-                                {refreshUsed >= REFRESH_LIMIT && (
+                                {(user.userRights?.canRefreshStorage === false) ? (
+                                    <button
+                                        disabled
+                                        title="Live storage refresh has been disabled by your administrator"
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-blue-800/40 border-blue-600/30 text-blue-300/60 cursor-not-allowed"
+                                    >
+                                        <Lock className="w-3.5 h-3.5" />
+                                        Refresh Disabled
+                                    </button>
+                                ) : (
+                                    <button
+                                        onClick={handleRefresh}
+                                        disabled={refreshDisabled}
+                                        title={refreshDisabled && !refreshing ? "Daily refresh limit reached" : "Refresh workspace data from Google"}
+                                        className={[
+                                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
+                                            refreshDisabled && !refreshing
+                                                ? "bg-blue-800/50 border-blue-600/40 text-blue-300 cursor-not-allowed"
+                                                : "bg-blue-800 border-blue-600 text-white hover:bg-blue-900",
+                                        ].join(" ")}
+                                    >
+                                        <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+                                        {refreshing ? "Refreshing…" : `Refresh (${refreshUsed}/${REFRESH_LIMIT})`}
+                                    </button>
+                                )}
+                                {refreshUsed >= REFRESH_LIMIT && (user.userRights?.canRefreshStorage !== false) && (
                                     <p className="text-[10px] text-blue-300">Resets in 24 hrs</p>
                                 )}
                             </div>
@@ -461,91 +473,98 @@ export default function UserDashboard() {
                     </div>
 
                     {/* Drive Quick Access + Google Apps */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        {/* Drive shortcuts */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader>
-                                <CardTitle className="text-lg flex items-center gap-2">
-                                    <FolderOpen className="w-4 h-4 text-primary" /> Drive Quick Access
-                                </CardTitle>
-                                <CardDescription>Jump directly to sections of your Google Drive</CardDescription>
-                            </CardHeader>
-                            <CardContent className="p-0">
-                                <div className="divide-y divide-border">
-                                    {DRIVE_SHORTCUTS.map(item => (
-                                        <a
-                                            key={item.label}
-                                            href={item.href}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="flex items-center gap-4 px-6 py-3.5 hover:bg-surface-2 transition-colors group"
-                                        >
-                                            <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                                                <item.icon className="w-4 h-4 text-primary" />
-                                            </div>
-                                            <p className="text-sm font-medium text-foreground group-hover:text-primary transition-colors flex-1">
-                                                {item.label}
-                                            </p>
-                                            <ExternalLink className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                                        </a>
-                                    ))}
-                                </div>
-                            </CardContent>
-                        </Card>
+                    {((user.userRights?.canAccessDriveShortcuts !== false) || (user.userRights?.canAccessWorkspaceApps !== false)) && (
+                        <div className={`grid grid-cols-1 ${(user.userRights?.canAccessDriveShortcuts !== false) && (user.userRights?.canAccessWorkspaceApps !== false) ? 'lg:grid-cols-2' : ''} gap-6`}>
+                            {/* Drive shortcuts */}
+                            {(user.userRights?.canAccessDriveShortcuts !== false) && (
+                                <Card className="border-border shadow-sm">
+                                    <CardHeader>
+                                        <CardTitle className="text-lg flex items-center gap-2">
+                                            <FolderOpen className="w-4 h-4 text-primary" /> Drive Quick Access
+                                        </CardTitle>
+                                        <CardDescription>Jump directly to sections of your Google Drive</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="p-0">
+                                        <div className="divide-y divide-border">
+                                            {DRIVE_SHORTCUTS.map(item => (
+                                                <a
+                                                    key={item.label}
+                                                    href={item.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="flex items-center gap-4 px-6 py-3.5 hover:bg-surface-2 transition-colors group"
+                                                >
+                                                    <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                                                        <item.icon className="w-4 h-4 text-primary" />
+                                                    </div>
+                                                    <p className="text-sm font-medium text-foreground group-hover:text-primary transition-colors flex-1">
+                                                        {item.label}
+                                                    </p>
+                                                    <ExternalLink className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                                                </a>
+                                            ))}
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            )}
 
-                        {/* Google Apps shortcuts */}
-                        <Card className="border-border shadow-sm flex flex-col justify-between">
-                            <CardHeader className="pb-3">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <CardTitle className="text-lg">Google Workspace Apps</CardTitle>
-                                        <CardDescription>Access your Google Workspace applications</CardDescription>
-                                    </div>
-                                    <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                                        9 Apps
-                                    </span>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-4 pt-1 flex-1">
-                                <div className="grid grid-cols-3 gap-2.5">
-                                    {APP_SHORTCUTS.map(item => (
+                            {/* Google Apps shortcuts */}
+                            {(user.userRights?.canAccessWorkspaceApps !== false) && (
+                                <Card className="border-border shadow-sm flex flex-col justify-between">
+                                    <CardHeader className="pb-3">
+                                        <div className="flex items-center justify-between">
+                                            <div>
+                                                <CardTitle className="text-lg">Google Workspace Apps</CardTitle>
+                                                <CardDescription>Access your Google Workspace applications</CardDescription>
+                                            </div>
+                                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                                9 Apps
+                                            </span>
+                                        </div>
+                                    </CardHeader>
+                                    <CardContent className="p-4 pt-1 flex-1">
+                                        <div className="grid grid-cols-3 gap-2.5">
+                                            {APP_SHORTCUTS.map(item => (
+                                                <a
+                                                    key={item.label}
+                                                    href={item.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="group flex flex-col items-center justify-center p-3 rounded-xl border border-border/70 bg-card hover:bg-surface-2 hover:border-primary/40 hover:shadow-xs transition-all duration-200 text-center relative"
+                                                    title={item.label}
+                                                >
+                                                    <div className={`w-10 h-10 rounded-xl ${item.bgColor} ${item.borderColor} border flex items-center justify-center shrink-0 mb-2 transition-transform duration-200 group-hover:scale-110 shadow-2xs`}>
+                                                        <item.icon className={`w-5 h-5 ${item.color}`} />
+                                                    </div>
+                                                    <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors leading-tight line-clamp-1 w-full">
+                                                        {item.label}
+                                                    </p>
+                                                    <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1 opacity-75">
+                                                        {item.desc}
+                                                    </p>
+                                                </a>
+                                            ))}
+                                        </div>
+                                    </CardContent>
+                                    <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between mt-auto">
                                         <a
-                                            key={item.label}
-                                            href={item.href}
+                                            href="https://workspace.google.com/dashboard"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="group flex flex-col items-center justify-center p-3 rounded-xl border border-border/70 bg-card hover:bg-surface-2 hover:border-primary/40 hover:shadow-xs transition-all duration-200 text-center relative"
-                                            title={item.label}
+                                            className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1.5 transition-colors font-medium"
                                         >
-                                            <div className={`w-10 h-10 rounded-xl ${item.bgColor} ${item.borderColor} border flex items-center justify-center shrink-0 mb-2 transition-transform duration-200 group-hover:scale-110 shadow-2xs`}>
-                                                <item.icon className={`w-5 h-5 ${item.color}`} />
-                                            </div>
-                                            <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors leading-tight line-clamp-1 w-full">
-                                                {item.label}
-                                            </p>
-                                            <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-1 opacity-75">
-                                                {item.desc}
-                                            </p>
+                                            All Workspace Apps <ExternalLink className="w-3 h-3" />
                                         </a>
-                                    ))}
-                                </div>
-                            </CardContent>
-                            <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between mt-auto">
-                                <a
-                                    href="https://workspace.google.com/dashboard"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1.5 transition-colors font-medium"
-                                >
-                                    All Workspace Apps <ExternalLink className="w-3 h-3" />
-                                </a>
-                                <span className="text-[11px] text-muted-foreground">Opens in new tab</span>
-                            </div>
-                        </Card>
-                    </div>
+                                        <span className="text-[11px] text-muted-foreground">Opens in new tab</span>
+                                    </div>
+                                </Card>
+                            )}
+                        </div>
+                    )}
 
                     {/* Referral Section */}
-                    <Card className="border-border shadow-sm mt-2">
+                    {(user.userRights?.canAccessReferrals !== false) && (
+                        <Card className="border-border shadow-sm mt-2">
                         <CardHeader>
                             <CardTitle className="text-xl text-foreground flex items-center gap-2">
                                 <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
@@ -611,6 +630,7 @@ export default function UserDashboard() {
                             </div>
                         </CardContent>
                     </Card>
+                    )}
                 </div>
 
                 {/* WMD ID setup dialog */}

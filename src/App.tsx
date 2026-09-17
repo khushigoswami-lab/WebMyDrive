@@ -31,6 +31,7 @@ import AssignReferral from "./pages/admin/AssignReferral";
 import PaymentAudit from "./pages/admin/PaymentAudit";
 import ImportUsers from "./pages/admin/ImportUsers";
 import RolePermissions from "./pages/admin/RolePermissions";
+import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
 import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
@@ -242,6 +243,7 @@ const App = () => (
                   <Route path="alerts" element={<Alerts />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="permissions" element={<RolePermissions />} />
+                  <Route path="user-rights" element={<UserRightsPermissions />} />
                   <Route path="portal-users" element={<PortalUsers />} />
                   <Route path="invoices" element={<AdminInvoices />} />
                   {/* Legacy redirects */}

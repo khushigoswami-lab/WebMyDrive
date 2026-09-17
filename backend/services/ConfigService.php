@@ -176,6 +176,29 @@ class ConfigService
         return self::getConfig('ROLE_PERMISSIONS', self::defaultRolePermissions());
     }
 
+    public static function defaultUserRightsConfig(): array
+    {
+        return [
+            'canManage2FA'            => true,
+            'canChangePassword'       => true,
+            'canManageSessions'       => true,
+            'canRenameId'             => true,
+            'canManageAliases'        => true,
+            'canManageForwarding'     => true,
+            'canRefreshStorage'       => true,
+            'canAccessWorkspaceApps'  => true,
+            'canAccessDriveShortcuts' => true,
+            'canManageDomainUsers'    => true,
+            'canAccessReferrals'      => true,
+            'canEarnCommissions'      => true,
+        ];
+    }
+
+    public static function getUserRightsConfig(): array
+    {
+        return self::getConfig('USER_RIGHTS_SETTINGS', self::defaultUserRightsConfig());
+    }
+
     // ── Write ─────────────────────────────────────────────────────────────────
 
     public static function setConfig(string $key, array $value): void

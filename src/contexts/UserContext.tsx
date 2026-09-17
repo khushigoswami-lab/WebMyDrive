@@ -32,6 +32,22 @@ export interface UserProfile {
     recoveryPhone?: string;
     hasAdminAccess?: boolean;
     idRenameCount?: number;
+    userRights?: UserRights;
+}
+
+export interface UserRights {
+    canManage2FA?: boolean;
+    canChangePassword?: boolean;
+    canManageSessions?: boolean;
+    canRenameId?: boolean;
+    canManageAliases?: boolean;
+    canManageForwarding?: boolean;
+    canRefreshStorage?: boolean;
+    canAccessWorkspaceApps?: boolean;
+    canAccessDriveShortcuts?: boolean;
+    canManageDomainUsers?: boolean;
+    canAccessReferrals?: boolean;
+    canEarnCommissions?: boolean;
 }
 
 interface UserContextType {

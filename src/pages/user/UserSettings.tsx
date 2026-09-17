@@ -1049,7 +1049,15 @@ export default function UserSettings() {
                                             <p className="font-mono text-sm font-semibold text-foreground mt-0.5">{user.email}</p>
                                         </div>
                                         {Boolean(user.hasAdminAccess) && (
-                                            hasRenamedId ? (
+                                            (user.userRights?.canRenameId === false) ? (
+                                                <div
+                                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-xs border border-border shrink-0 select-none"
+                                                    title="Account ID rename has been disabled by the administrator."
+                                                >
+                                                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                                                    <span className="font-medium">Rename Disabled by Admin</span>
+                                                </div>
+                                            ) : hasRenamedId ? (
                                                 <div
                                                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-xs border border-border shrink-0 select-none"
                                                     title="Account ID can only be renamed once. You have already used your one-time rename."
@@ -1072,8 +1080,8 @@ export default function UserSettings() {
                                         )}
                                     </div>
 
-                                    {/* Inline Rename Form (only if rename not yet used) */}
-                                    {showRename && !hasRenamedId && Boolean(user.hasAdminAccess) && (
+                                    {/* Inline Rename Form (only if rename not yet used and allowed) */}
+                                    {showRename && (user.userRights?.canRenameId !== false) && !hasRenamedId && Boolean(user.hasAdminAccess) && (
                                         <form onSubmit={handleInitiateRename} className="pt-3 border-t border-border/60 space-y-3">
                                             <div className="space-y-1">
                                                 <Label className="text-xs font-medium">New Account Email</Label>

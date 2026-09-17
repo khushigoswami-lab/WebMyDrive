@@ -6,6 +6,7 @@ ftp.login('wmdtest', 'Support_1123')
 backend_files = [
     ('backend/services/GoogleWorkspaceService.php', 'public_html/backend/services/GoogleWorkspaceService.php'),
     ('backend/services/ZohoBooksService.php', 'public_html/backend/services/ZohoBooksService.php'),
+    ('backend/services/ConfigService.php', 'public_html/backend/services/ConfigService.php'),
     ('backend/controllers/UserController.php', 'public_html/backend/controllers/UserController.php'),
     ('backend/controllers/AuthController.php', 'public_html/backend/controllers/AuthController.php'),
     ('backend/controllers/AdminController.php', 'public_html/backend/controllers/AdminController.php'),

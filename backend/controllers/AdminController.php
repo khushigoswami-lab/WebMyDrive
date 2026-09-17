@@ -56,6 +56,9 @@ class AdminController
             case 'ROLE_PERMISSIONS':
                 Response::json(ConfigService::getRolePermissions());
                 break;
+            case 'USER_RIGHTS_SETTINGS':
+                Response::json(ConfigService::getUserRightsConfig());
+                break;
             default:
                 Response::json([
                     'USER_REFERRAL_SETTINGS' => ConfigService::getUserReferralConfig(),
@@ -63,6 +66,7 @@ class AdminController
                     'WALLET_SETTINGS'        => ConfigService::getWalletConfig(),
                     'GLOBAL_PLAN_SETTINGS'   => ConfigService::getGlobalPlanConfig(),
                     'ROLE_PERMISSIONS'       => ConfigService::getRolePermissions(),
+                    'USER_RIGHTS_SETTINGS'   => ConfigService::getUserRightsConfig(),
                 ]);
         }
     }

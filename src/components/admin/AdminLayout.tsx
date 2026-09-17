@@ -6,6 +6,7 @@ import {
   ScrollText, Settings, ChevronLeft, ChevronRight,
   LogOut, Menu, X, Shield, CreditCard, Gift, Tag,
   FileText, ChevronDown, Handshake, Briefcase, ArrowLeftRight, ShieldCheck, Receipt, GitBranch, ClipboardList,
+  UserCheck,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -61,6 +62,7 @@ const navGroups = [
       { label: "Settings",         href: "/admin/settings",     icon: Settings,     module: "settings" as ModuleKey },
       { label: "Portal Users",     href: "/admin/portal-users", icon: Shield,       superAdminOnly: true },
       { label: "Role Permissions", href: "/admin/permissions",  icon: ShieldCheck,  superAdminOnly: true },
+      { label: "User Rights",      href: "/admin/user-rights",  icon: UserCheck,    superAdminOnly: true },
     ],
   },
 ];

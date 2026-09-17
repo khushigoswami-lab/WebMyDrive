@@ -485,6 +485,11 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
+        $rights = ConfigService::getUserRightsConfig();
+        if (!($rights['canRefreshStorage'] ?? true)) {
+            Response::error('Storage refresh has been disabled by the administrator.', 403);
+        }
+
         $limit = 3;
         $refreshCount = Database::count(
             '`AuditLog`',
@@ -1316,6 +1321,11 @@ class UserController
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot rename a SUPERADMIN account', 403);
 
+        $rights = ConfigService::getUserRightsConfig();
+        if (!($rights['canRenameId'] ?? true)) {
+            Response::error('Account ID renaming has been disabled by the administrator.', 403);
+        }
+
         $renameCount = (int) ($user['idRenameCount'] ?? 0);
         if ($renameCount >= 1) {
             Response::error('You have already used your one-time Account ID rename limit. Account ID cannot be changed again.', 422);
@@ -1549,6 +1559,11 @@ class UserController
     {
         $userId = $req->user['userId'] ?? 0;
         if (!$userId) Response::error('Unauthorized', 401);
+
+        $rights = ConfigService::getUserRightsConfig();
+        if (!($rights['canManageAliases'] ?? true)) {
+            Response::error('Email alias management has been disabled by the administrator.', 403);
+        }
 
         $user = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $userId]);
         if (!$user) Response::error('User not found', 404);
@@ -1860,6 +1875,11 @@ class UserController
         $userId = $req->user['userId'] ?? 0;
         if (!$userId) Response::error('Unauthorized', 401);
 
+        $rights = ConfigService::getUserRightsConfig();
+        if (!($rights['canManageForwarding'] ?? true)) {
+            Response::error('Email forwarding management has been disabled by the administrator.', 403);
+        }
+
         $wsEmail = $this->getWorkspaceEmailForUser($userId);
         if (!$wsEmail) {
             Response::error('Workspace account not provisioned', 400);
@@ -1928,6 +1948,11 @@ class UserController
     {
         $userId = $req->user['userId'] ?? 0;
         if (!$userId) Response::error('Unauthorized', 401);
+
+        $rights = ConfigService::getUserRightsConfig();
+        if (!($rights['canManageForwarding'] ?? true)) {
+            Response::error('Email forwarding management has been disabled by the administrator.', 403);
+        }
 
         $wsEmail = $this->getWorkspaceEmailForUser($userId);
         if (!$wsEmail) {

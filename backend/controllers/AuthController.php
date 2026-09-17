@@ -488,6 +488,7 @@ class AuthController
                 'recoveryPhone' => $user['recoveryPhone'] ?? null,
                 'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
                 'idRenameCount' => (int) ($user['idRenameCount'] ?? 0),
+                'userRights' => ConfigService::getUserRightsConfig(),
             ],
         ]);
     }
