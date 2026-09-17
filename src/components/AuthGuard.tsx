@@ -40,21 +40,23 @@ export function AuthGuard({ children, requiredRole, redirectTo = "/login" }: Aut
     // This matches exactly what UserLayout already checks, eliminating the race
     // condition where UserContext's async /auth/me hydration could override loginAs().
     const userAuth = sessionStorage.getItem("wmd_user_auth") === "true";
-    const storedRole = (sessionStorage.getItem("wmd_user_role") || "").toLowerCase();
+    const storedRole = (sessionStorage.getItem("wmd_user_role") || user?.role || "").toLowerCase();
     const token = sessionStorage.getItem("token") || localStorage.getItem("token");
 
     if (!token || token === "undefined" || token === "null") {
         return <Navigate to={redirectTo} replace />;
     }
 
-    // Role check: if storedRole matches required, allow. Also allow if storedRole
-    // isn't set yet (context not hydrated) but token + userAuth exist — UserLayout
-    // will handle the final guard.
-    if (storedRole && storedRole !== normalizedRequired) {
-        // Admin accessing user route → send to admin dashboard
-        if (storedRole === "admin" || storedRole === "superadmin") {
-            return <Navigate to="/admin/dashboard" replace />;
+    // Role check:
+    // If requiredRole is "user", allow users, admins, and superadmins!
+    // (A Superadmin/Admin has full rights and can also use their own user account / portal)
+    if (normalizedRequired === "user") {
+        if (storedRole === "superadmin" || storedRole === "admin" || storedRole === "user" || !storedRole) {
+            return <>{children}</>;
         }
+    }
+
+    if (storedRole && storedRole !== normalizedRequired) {
         // Wrong role
         return (
             <div className="flex flex-col items-center justify-center min-h-screen bg-background text-center gap-4 p-6">

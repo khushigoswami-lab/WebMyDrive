@@ -192,6 +192,7 @@ function SidebarNav({
 // User Footer (Identity & Logout)
 // ─────────────────────────────────────────────────────────────────────────────
 function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; onLogout: () => void; onSettings: () => void }) {
+  const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
   const { user } = useUser();
   const handleThemeChange = (next: boolean) => {
@@ -238,8 +239,15 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
         <DropdownMenuContent side={collapsed ? "right" : "top"} align={collapsed ? "end" : "center"} className="w-56 mb-2">
           <DropdownMenuLabel>My Account</DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => navigate("/user/settings")} className="cursor-pointer">
+            <Users className="w-4 h-4 mr-2 text-primary" /> User Portal / Settings
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/user/dashboard")} className="cursor-pointer">
+            <LayoutDashboard className="w-4 h-4 mr-2 text-primary" /> User Dashboard
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onSettings} className="cursor-pointer">
-            <Settings className="w-4 h-4 mr-2" /> Settings
+            <Shield className="w-4 h-4 mr-2 text-muted-foreground" /> Admin Settings
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onLogout} className="text-danger cursor-pointer focus:text-red-600 focus:bg-red-50">
@@ -420,8 +428,15 @@ export default function AdminLayout() {
             </h2>
           </div>
 
-          {/* RIGHT: Time Range & Notifications only */}
+          {/* RIGHT: User Portal & Tools */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => navigate("/user/settings")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>User Portal View</span>
+            </button>
           </div>
         </header>
 

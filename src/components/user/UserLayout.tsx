@@ -16,6 +16,7 @@ import {
     Menu,
     Package,
     History,
+    Shield,
 } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -160,10 +161,24 @@ export default function UserLayout({ children }: UserLayoutProps) {
                         {(!collapsed || mobile) && (
                             <div className="flex-1 min-w-0">
                                 <p className="text-xs font-semibold text-foreground truncate">{user.name || user.email}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">{user.plan} Plan</p>
+                                <p className="text-[10px] text-muted-foreground truncate">{user.plan || (isAdminUser ? "Superadmin" : "Standard")} Plan</p>
                             </div>
                         )}
                     </div>
+                    {isAdminUser && (
+                        <div className="pt-1">
+                            <button
+                                onClick={() => window.location.href = `${import.meta.env.BASE_URL}admin/dashboard`}
+                                className={cn(
+                                    "flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors",
+                                    collapsed && !mobile ? "justify-center px-0" : ""
+                                )}
+                            >
+                                <Shield className="w-4 h-4 shrink-0 text-primary" />
+                                {(!collapsed || mobile) && <span>Admin Console</span>}
+                            </button>
+                        </div>
+                    )}
                     {collapsed && !mobile ? (
                         <Tooltip>
                             <TooltipTrigger asChild>
@@ -183,6 +198,8 @@ export default function UserLayout({ children }: UserLayoutProps) {
         );
     }
 
+    const isAdminUser = sessionStorage.getItem("wmd_admin_auth") === "true" || user?.role === "superadmin" || user?.role === "admin";
+
     return (
         <div className="flex bg-surface-2 min-h-screen font-sans text-foreground">
 
@@ -201,6 +218,16 @@ export default function UserLayout({ children }: UserLayoutProps) {
                 {/* Desktop Top Bar */}
                 <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card sticky top-0 z-20 gap-3">
 
+                    {isAdminUser && (
+                        <button
+                            onClick={() => window.location.href = `${import.meta.env.BASE_URL}admin/dashboard`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
+                        >
+                            <Shield className="w-3.5 h-3.5" />
+                            <span>Admin Console</span>
+                        </button>
+                    )}
+
                     <PanelSwitcher currentPanel="user" />
 
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
@@ -216,6 +243,15 @@ export default function UserLayout({ children }: UserLayoutProps) {
                         <span className="text-sm">WebMyDrive</span>
                     </div>
                     <div className="flex items-center gap-1">
+                        {isAdminUser && (
+                            <button
+                                onClick={() => window.location.href = `${import.meta.env.BASE_URL}admin/dashboard`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-primary/10 text-primary border border-primary/20"
+                            >
+                                <Shield className="w-3.5 h-3.5" />
+                                <span>Admin</span>
+                            </button>
+                        )}
 
                         <Button variant="ghost" size="icon" onClick={() => setMobileOpen(true)}>
                             <Menu className="w-5 h-5" />

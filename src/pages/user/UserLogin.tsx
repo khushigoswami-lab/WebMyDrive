@@ -67,9 +67,23 @@ export default function Login() {
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
+        // Universal tokens & session
+        localStorage.setItem("token", token);
+        sessionStorage.setItem("token", token);
+        sessionStorage.setItem("wmd_user_auth", "true");
+        sessionStorage.setItem("wmd_user_email", user?.email);
+        sessionStorage.setItem("wmd_user_role", role.toLowerCase());
+
         if (role === "ADMIN" || role === "SUPERADMIN") {
-            sessionStorage.setItem("token", token);
             sessionStorage.setItem("wmd_admin_auth", "true");
+            loginAs({
+                id: user?.id,
+                name: user?.name,
+                email: user?.email,
+                role: role.toLowerCase() as any,
+                referralCode: user?.referralCode,
+                walletBalance: user?.walletBalance,
+            });
             const base = import.meta.env.BASE_URL.replace(/\/$/, "");
             window.location.href = `${base}/admin/dashboard`;
             return;
