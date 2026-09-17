@@ -481,6 +481,26 @@ export default function UserSettings() {
         }
     }
 
+    async function handleClearSignature() {
+        setSignatureSaving(true);
+        try {
+            const res = await api.put("/user/email/signature", {
+                signature: "",
+                displayName: gmailDisplayName,
+            });
+            if (res.success) {
+                setGmailSignature("");
+                toast.success("Signature disabled & removed from Gmail!");
+            } else {
+                toast.error(res.error || "Failed to remove signature");
+            }
+        } catch (err: any) {
+            toast.error(err.message || "Failed to remove signature");
+        } finally {
+            setSignatureSaving(false);
+        }
+    }
+
     async function handleAddForwarding(e: React.FormEvent) {
         e.preventDefault();
         if (!forwardingInput.trim()) return;
@@ -2144,7 +2164,24 @@ export default function UserSettings() {
                                             )}
                                         </div>
 
-                                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/50">
+                                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+                                            {gmailSignature ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={handleClearSignature}
+                                                    disabled={signatureSaving}
+                                                    className="gap-1.5 text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+                                                >
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                    Disable / Remove Signature
+                                                </Button>
+                                            ) : (
+                                                <span className="text-[11px] text-muted-foreground italic">
+                                                    No signature currently active
+                                                </span>
+                                            )}
                                             <Button
                                                 onClick={handleSaveSignature}
                                                 disabled={signatureSaving}
