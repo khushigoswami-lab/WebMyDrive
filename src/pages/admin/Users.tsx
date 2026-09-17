@@ -7,6 +7,7 @@ import {
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
   CheckCircle2, AlertTriangle, Users as UsersIcon, KeyRound,
+  FolderOpen,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import ProductPresentationModal from "@/components/presentation/ProductPresentat
 import AdminBackupCodesModal from "@/components/admin/AdminBackupCodesModal";
 import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
 import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
+import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -277,6 +279,7 @@ export default function UsersPage() {
   const [backupCodesModal, setBackupCodesModal] = useState<User | null>(null);
   const [driveTrashModal, setDriveTrashModal] = useState<User | null>(null);
   const [sendAsModal, setSendAsModal] = useState<User | null>(null);
+  const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
   const [showProductPresentation, setShowProductPresentation] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
@@ -779,6 +782,10 @@ export default function UsersPage() {
                             <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
                           </DropdownMenuItem>
 
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setUserSharedDrivesModal(user)}>
+                            <FolderOpen className="w-3.5 h-3.5" /> Shared Drives & Storage
+                          </DropdownMenuItem>
+
                           <DropdownMenuSeparator />
 
                           {user.isDisabled ? (
@@ -907,6 +914,12 @@ export default function UsersPage() {
         open={!!sendAsModal}
         user={sendAsModal}
         onClose={() => setSendAsModal(null)}
+      />
+
+      <AdminUserSharedDrivesModal
+        open={!!userSharedDrivesModal}
+        user={userSharedDrivesModal}
+        onClose={() => setUserSharedDrivesModal(null)}
       />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>

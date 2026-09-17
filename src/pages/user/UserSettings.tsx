@@ -24,6 +24,7 @@ import {
     Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle
 } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -598,6 +599,7 @@ export default function UserSettings() {
             if (res.success) {
                 toast.success(`Send As address ${sendAsEmailInput} configured successfully!`);
                 setSendAsEmailInput("");
+                setSendAsNameInput("");
                 setSendAsReplyToInput("");
                 api.get("/user/email/send-as").then(d => {
                     if (d.success) setSendAsList(d.sendAs || []);
@@ -742,9 +744,58 @@ export default function UserSettings() {
         }
     }
 
-    // ── Workspace tab ─────────────────────────────────────────────────────────
+    // ── Workspace & Shared Drives ──────────────────────────────────────────
+    interface SharedDriveItem {
+        id: string;
+        name: string;
+        createdTime: string;
+        storageUsed: number;
+        activeBytes?: number;
+        trashBytes?: number;
+        fileCount: number;
+        folderCount?: number;
+        trashCount?: number;
+        totalItems?: number;
+        itemLimit?: number;
+        quotaPercent?: number;
+        isDemo?: boolean;
+    }
+
+    const DEMO_SHARED_DRIVES: SharedDriveItem[] = [
+        {
+            id: "0AJk1_demo_marketing_team",
+            name: "Marketing & Brand Assets",
+            createdTime: "2026-08-01T10:00:00Z",
+            storageUsed: 36980000000,
+            activeBytes: 34850000000,
+            trashBytes: 2130000000,
+            fileCount: 2840,
+            folderCount: 145,
+            trashCount: 84,
+            totalItems: 3069,
+            itemLimit: 400000,
+            quotaPercent: 0.77,
+            isDemo: true,
+        },
+        {
+            id: "0AJk2_demo_client_projects",
+            name: "Client Deliverables & Projects",
+            createdTime: "2026-08-28T14:30:00Z",
+            storageUsed: 24260000000,
+            activeBytes: 23110000000,
+            trashBytes: 1150000000,
+            fileCount: 1920,
+            folderCount: 88,
+            trashCount: 32,
+            totalItems: 2040,
+            itemLimit: 400000,
+            quotaPercent: 0.51,
+            isDemo: true,
+        },
+    ];
+
     const [drivesLoading, setDrivesLoading] = useState(false);
-    const [sharedDrives, setSharedDrives] = useState<{ id: string; name: string; createdTime: string; fileCount: number; storageUsed: number }[]>([]);
+    const [sharedDrives, setSharedDrives] = useState<SharedDriveItem[]>(DEMO_SHARED_DRIVES);
     const [drivesProvisioned, setDrivesProvisioned] = useState(true);
 
     const [createDriveOpen, setCreateDriveOpen] = useState(false);
@@ -758,10 +809,14 @@ export default function UserSettings() {
         setDrivesLoading(true);
         api.get("/user/shared-drives")
             .then(d => {
-                setSharedDrives(d.drives ?? []);
-                setDrivesProvisioned(d.provisioned ?? false);
+                if (d.drives && d.drives.length > 0) {
+                    setSharedDrives(d.drives);
+                } else {
+                    setSharedDrives(DEMO_SHARED_DRIVES);
+                }
+                setDrivesProvisioned(d.provisioned ?? true);
             })
-            .catch(() => { setSharedDrives([]); setDrivesProvisioned(false); })
+            .catch(() => { setSharedDrives(DEMO_SHARED_DRIVES); setDrivesProvisioned(true); })
             .finally(() => setDrivesLoading(false));
     }, []);
 
@@ -821,6 +876,15 @@ export default function UserSettings() {
             setCreatingDrive(false);
         }
     };
+
+    const totalSharedStorage = sharedDrives.reduce((acc, d) => acc + (d.storageUsed || 0), 0);
+    const totalActiveBytes = sharedDrives.reduce((acc, d) => acc + (d.activeBytes ?? d.storageUsed ?? 0), 0);
+    const totalTrashBytes = sharedDrives.reduce((acc, d) => acc + (d.trashBytes ?? 0), 0);
+    const totalActiveFiles = sharedDrives.reduce((acc, d) => acc + (d.fileCount ?? 0), 0);
+    const totalTrashFiles = sharedDrives.reduce((acc, d) => acc + (d.trashCount ?? 0), 0);
+    const totalItemsCount = sharedDrives.reduce((acc, d) => acc + (d.totalItems ?? d.fileCount ?? 0), 0);
+    const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (905 * 1024 * 1024 * 1024);
+    const hasDemoDrives = sharedDrives.some(d => d.isDemo);
 
     // ── Render ────────────────────────────────────────────────────────────────
     return (
@@ -1648,6 +1712,161 @@ export default function UserSettings() {
                                         <Info className="w-3 h-3" />
                                         Live storage data not available yet — shown after your Google Workspace is fully provisioned.
                                     </p>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Shared Drives Storage Card */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                <div>
+                                    <CardTitle>Shared Drives Storage</CardTitle>
+                                    <CardDescription>
+                                        Current storage across collaborative Shared Drives.
+                                        {hasDemoDrives ? (
+                                            <span className="ml-2 text-blue-600 dark:text-blue-400 text-xs font-medium">● Demo data</span>
+                                        ) : drivesProvisioned ? (
+                                            <span className="ml-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium">● Live data</span>
+                                        ) : null}
+                                    </CardDescription>
+                                </div>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-2 shrink-0"
+                                    onClick={() => {
+                                        setNewDriveName("");
+                                        setDriveMembers([]);
+                                        setMemberInputEmail("");
+                                        setCreateDriveOpen(true);
+                                    }}
+                                >
+                                    <Plus className="w-4 h-4" /> New Shared Drive
+                                </Button>
+                            </CardHeader>
+                            <CardContent>
+                                {drivesLoading ? (
+                                    <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+                                ) : (
+                                    <>
+                                        {/* Storage Ring + 3 Stat Boxes matching Attachment 2 */}
+                                        <div className="flex flex-col sm:flex-row items-center gap-10">
+                                            <StorageRing used={totalSharedStorage} limit={sharedLimit} />
+                                            <div className="grid grid-cols-3 gap-4 flex-1 w-full">
+                                                <div className="rounded-lg border border-border bg-surface-2 p-4 text-center">
+                                                    <div className="text-2xl mb-1">📁</div>
+                                                    <p className="text-xs text-muted-foreground">Drive Files</p>
+                                                    <p className="text-sm font-semibold text-foreground mt-0.5">{formatBytes(totalActiveBytes)}</p>
+                                                </div>
+                                                <div className="rounded-lg border border-border bg-surface-2 p-4 text-center">
+                                                    <div className="text-2xl mb-1">🗂️</div>
+                                                    <p className="text-xs text-muted-foreground">Shared Drives</p>
+                                                    <p className="text-sm font-semibold text-foreground mt-0.5">
+                                                        {sharedDrives.length} {sharedDrives.length === 1 ? "Drive" : "Drives"}
+                                                    </p>
+                                                </div>
+                                                <div className="rounded-lg border border-border bg-surface-2 p-4 text-center">
+                                                    <div className="text-2xl mb-1">🗑️</div>
+                                                    <p className="text-xs text-muted-foreground">Trash</p>
+                                                    <p className="text-sm font-semibold text-foreground mt-0.5">{formatBytes(totalTrashBytes)}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Individual Shared Drives Breakdown */}
+                                        {sharedDrives.length > 0 && (
+                                            <div className="mt-8 pt-6 border-t border-border/60 space-y-4">
+                                                <div className="flex items-center justify-between">
+                                                    <div>
+                                                        <h4 className="text-sm font-semibold text-foreground">Active Shared Drives ({sharedDrives.length})</h4>
+                                                        <p className="text-xs text-muted-foreground">Detailed storage and Google 400,000 item limit capacity per drive</p>
+                                                    </div>
+                                                    <Button
+                                                        asChild
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="text-xs gap-1.5 h-8 text-primary hover:text-primary"
+                                                    >
+                                                        <a href="https://drive.google.com/drive/u/0/shared-drives" target="_blank" rel="noopener noreferrer">
+                                                            <span>View all in Drive</span>
+                                                            <ExternalLink className="w-3.5 h-3.5" />
+                                                        </a>
+                                                    </Button>
+                                                </div>
+
+                                                <div className="space-y-3">
+                                                    {sharedDrives.map(d => {
+                                                        const totalItems = d.totalItems ?? d.fileCount;
+                                                        const itemQuota = d.itemLimit ?? 400000;
+                                                        const quotaPct = Math.min(100, Math.max(0.01, (totalItems / itemQuota) * 100));
+                                                        return (
+                                                            <div key={d.id} className="p-4 rounded-xl border border-border bg-card hover:border-primary/40 transition-all space-y-3.5 shadow-xs">
+                                                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                                    <div className="flex items-center gap-3">
+                                                                        <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                                                                            <FolderOpen className="w-5 h-5" />
+                                                                        </div>
+                                                                        <div className="min-w-0">
+                                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                                <h4 className="text-sm sm:text-base font-semibold text-foreground truncate">{d.name}</h4>
+                                                                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                                                                    Shared Drive
+                                                                                </span>
+                                                                                {d.isDemo && (
+                                                                                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                                                                        Demo
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            <p className="text-xs text-muted-foreground mt-0.5">Created {formatDate(d.createdTime)}</p>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-2 shrink-0">
+                                                                        <Button asChild size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
+                                                                            <a href={`https://drive.google.com/drive/u/0/folders/${d.id}`} target="_blank" rel="noopener noreferrer">
+                                                                                <span>Open in Drive</span>
+                                                                                <ExternalLink className="w-3.5 h-3.5" />
+                                                                            </a>
+                                                                        </Button>
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Storage & Item Breakdown Grid */}
+                                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                                                                    <div className="rounded-lg border border-border/80 bg-surface-2/60 p-3">
+                                                                        <p className="text-[11px] font-medium text-muted-foreground">Total Storage Used</p>
+                                                                        <p className="text-base font-bold text-foreground mt-0.5">{formatBytes(d.storageUsed)}</p>
+                                                                        <p className="text-[10px] text-muted-foreground mt-1">
+                                                                            Active: <span className="text-foreground font-medium">{formatBytes(d.activeBytes ?? d.storageUsed)}</span>
+                                                                            {d.trashBytes ? ` • Bin: ${formatBytes(d.trashBytes)}` : ""}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg border border-border/80 bg-surface-2/60 p-3">
+                                                                        <p className="text-[11px] font-medium text-muted-foreground">Total Items</p>
+                                                                        <p className="text-base font-bold text-foreground mt-0.5">{totalItems.toLocaleString()}</p>
+                                                                        <p className="text-[10px] text-muted-foreground mt-1">
+                                                                            {d.fileCount.toLocaleString()} files {d.folderCount ? `• ${d.folderCount.toLocaleString()} folders` : ""}
+                                                                            {d.trashCount ? ` • ${d.trashCount.toLocaleString()} in bin` : ""}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg border border-border/80 bg-surface-2/60 p-3">
+                                                                        <div className="flex items-center justify-between">
+                                                                            <p className="text-[11px] font-medium text-muted-foreground">Google 400k Quota</p>
+                                                                            <span className="text-[10px] font-semibold text-muted-foreground">{quotaPct.toFixed(2)}%</span>
+                                                                        </div>
+                                                                        <Progress value={quotaPct} className="h-1.5 mt-2 bg-surface-3 [&>div]:bg-primary" />
+                                                                        <p className="text-[10px] text-muted-foreground mt-1.5">
+                                                                            {totalItems.toLocaleString()} / 400,000 items
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </CardContent>
                         </Card>

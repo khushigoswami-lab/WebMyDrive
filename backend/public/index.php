@@ -200,6 +200,9 @@ $router->post('/api/admin/users/:id/drive-trash/restore', [AdminController::clas
 $router->get('/api/admin/users/:id/send-as',              [AdminController::class, 'getUserSendAs'],            $adminOnly);
 $router->post('/api/admin/users/:id/send-as',             [AdminController::class, 'addUserSendAs'],            $adminOnly);
 $router->delete('/api/admin/users/:id/send-as',           [AdminController::class, 'deleteUserSendAs'],         $adminOnly);
+$router->get('/api/admin/users/:id/storage',              [AdminController::class, 'getUserStorage'],           $adminOnly);
+$router->get('/api/admin/users/:id/shared-drives',        [AdminController::class, 'getUserSharedDrives'],      $adminOnly);
+$router->post('/api/admin/users/:id/shared-drives',       [AdminController::class, 'createUserSharedDrive'],     $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [

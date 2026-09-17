@@ -17,14 +17,31 @@ declare(strict_types=1);
 
 class GoogleWorkspaceService
 {
-    private const GOOGLE_API_BASE  = '/home1/wmdadmin/google_api';
-    private const CREDENTIALS_FILE = self::GOOGLE_API_BASE . '/credentials.json';
-    private const ADMIN_EMAIL      = 'admin@webmydrive.com';
+    private static function getApiBase(): string {
+        if (file_exists('/home1/wmdadmin/google_api/vendor/autoload.php')) {
+            return '/home1/wmdadmin/google_api';
+        }
+        return APP_ENV === 'production' 
+            ? '/home1/wmdadmin/google_api' 
+            : '/var/www/html/google_api';
+    }
+
+    private static function getCredentialsFile(): string {
+        return self::getApiBase() . '/credentials.json';
+    }
+
+    private static function getAdminEmail(): string {
+        return env('GOOGLE_ADMIN_EMAIL', 'admin@' . APP_DOMAIN);
+    }
     private const SCOPES           = [
         'https://www.googleapis.com/auth/admin.directory.user',
         'https://www.googleapis.com/auth/admin.directory.orgunit.readonly',
+        'https://www.googleapis.com/auth/admin.directory.user.security',
     ];
     private const DRIVE_SCOPE      = 'https://www.googleapis.com/auth/drive.readonly';
+    private const DRIVE_FULL_SCOPE = 'https://www.googleapis.com/auth/drive';
+    private const GMAIL_SETTINGS_BASIC   = 'https://www.googleapis.com/auth/gmail.settings.basic';
+    private const GMAIL_SETTINGS_SHARING = 'https://www.googleapis.com/auth/gmail.settings.sharing';
 
     // ── Bootstrapping ─────────────────────────────────────────────────────────
 
@@ -33,7 +50,7 @@ class GoogleWorkspaceService
     private static function boot(): void
     {
         if (self::$loaded) return;
-        $autoload = self::GOOGLE_API_BASE . '/vendor/autoload.php';
+        $autoload = self::getApiBase() . '/vendor/autoload.php';
         if (!file_exists($autoload)) {
             throw new RuntimeException('Google API library not found: ' . $autoload);
         }
@@ -46,21 +63,45 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::CREDENTIALS_FILE);
+        $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes(self::SCOPES);
-        $client->setSubject(self::ADMIN_EMAIL);
+        $client->setSubject(self::getAdminEmail());
         return new Google_Service_Directory($client);
     }
 
-    private static function getDriveServiceForUser(string $userEmail): object
+    private static function getDriveServiceForUser(string $userEmail, bool $writeAccess = false): object
     {
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::CREDENTIALS_FILE);
-        $client->setScopes([self::DRIVE_SCOPE]);
+        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setScopes([$writeAccess ? self::DRIVE_FULL_SCOPE : self::DRIVE_SCOPE]);
         $client->setSubject($userEmail);
         return new Google_Service_Drive($client);
+    }
+
+    private static function getDriveServiceForAdmin(?string $adminEmail = null): object
+    {
+        self::boot();
+        $client = new Google_Client();
+        $client->setApplicationName('WebMyDrive');
+        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setScopes([self::DRIVE_FULL_SCOPE]);
+        $client->setSubject($adminEmail ?: self::getAdminEmail());
+        return new Google_Service_Drive($client);
+    }
+
+    private static function getGmailServiceForUser(string $userEmail): object
+    {
+        self::boot();
+        $client = new Google_Client();
+        $client->setApplicationName('WebMyDrive');
+        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setScopes([
+            self::GMAIL_SETTINGS_SHARING,
+        ]);
+        $client->setSubject($userEmail);
+        return new Google_Service_Gmail($client);
     }
 
     // ── Guard ─────────────────────────────────────────────────────────────────
@@ -74,7 +115,7 @@ class GoogleWorkspaceService
         return $email !== null
             && $email !== 'PENDING'
             && $email !== 'demo@webmydrive.com'
-            && str_ends_with($email, '@webmydrive.com');
+            && str_contains($email, '@');
     }
 
     // ── Temp password generator ───────────────────────────────────────────────
@@ -95,12 +136,13 @@ class GoogleWorkspaceService
         string $email,
         string $firstName,
         string $lastName,
-        string $orgUnitPath = '/'
+        string $orgUnitPath = '/',
+        ?string $password = null
     ): string {
         self::boot();
         $service = self::getService();
 
-        $tempPassword = self::generateTempPassword();
+        $tempPassword = $password ?: self::generateTempPassword();
 
         $user = new Google_Service_Directory_User();
         $user->setPrimaryEmail($email);
@@ -115,8 +157,19 @@ class GoogleWorkspaceService
         $name->setFamilyName($lastName ?: '.');
         $user->setName($name);
 
-        $service->users->insert($user);
-        Logger::info("[GWS] createUser OK → $email (OU: $orgUnitPath)");
+        try {
+            $service->users->insert($user);
+            Logger::info("[GWS] createUser OK → $email (OU: $finalOuPath)");
+        } catch (Throwable $oue) {
+            if ($finalOuPath !== '/') {
+                Logger::warn("[GWS] createUser failed with OU '{$finalOuPath}', falling back to root OU '/': " . $oue->getMessage());
+                $user->setOrgUnitPath('/');
+                $service->users->insert($user);
+                Logger::info("[GWS] createUser OK → $email (OU: /)");
+            } else {
+                throw $oue;
+            }
+        }
 
         return $tempPassword;
     }
@@ -264,7 +317,8 @@ class GoogleWorkspaceService
     }
 
     /**
-     * List Shared Drives the user is a member of.
+     * List Shared Drives the user is a member of with full storage metrics:
+     * active bytes, trash bytes, file count, folder count, and 400k item capacity.
      * Requires drive.readonly scope in domain-wide delegation.
      * Returns empty array on error or missing scope.
      */
@@ -282,32 +336,72 @@ class GoogleWorkspaceService
             $drives = [];
             foreach ($result->getDrives() as $d) {
                 $driveId     = $d->getId();
-                $fileCount   = 0;
-                $storageUsed = 0;
+                $activeFiles = 0;
+                $trashFiles  = 0;
+                $folderCount = 0;
+                $activeBytes = 0;
+                $trashBytes  = 0;
+                $pageToken   = null;
+                $pageCount   = 0;
+                $maxPages    = 10; // Capped at 10,000 items per drive for responsive execution
 
                 try {
-                    $filesResult = $drive->files->listFiles([
-                        'driveId'                   => $driveId,
-                        'corpora'                   => 'drive',
-                        'includeItemsFromAllDrives' => true,
-                        'supportsAllDrives'         => true,
-                        'q'                         => "trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-                        'fields'                    => 'files(size),nextPageToken',
-                        'pageSize'                  => 1000,
-                    ]);
-                    $files       = $filesResult->getFiles();
-                    $fileCount   = count($files);
-                    $storageUsed = (int) array_sum(array_map(fn($f) => (int)($f->getSize() ?? 0), $files));
+                    do {
+                        $pageCount++;
+                        $params = [
+                            'driveId'                   => $driveId,
+                            'corpora'                   => 'drive',
+                            'includeItemsFromAllDrives' => true,
+                            'supportsAllDrives'         => true,
+                            'fields'                    => 'nextPageToken,files(id,size,quotaBytesUsed,mimeType,trashed)',
+                            'pageSize'                  => 1000,
+                        ];
+                        if ($pageToken) {
+                            $params['pageToken'] = $pageToken;
+                        }
+
+                        $filesResult = $drive->files->listFiles($params);
+                        $files = $filesResult->getFiles() ?? [];
+
+                        foreach ($files as $f) {
+                            $mime = $f->getMimeType();
+                            $size = (int) ($f->getQuotaBytesUsed() ?? $f->getSize() ?? 0);
+                            $isTrashed = (bool) $f->getTrashed();
+
+                            if ($mime === 'application/vnd.google-apps.folder') {
+                                $folderCount++;
+                            } else {
+                                if ($isTrashed) {
+                                    $trashBytes += $size;
+                                    $trashFiles++;
+                                } else {
+                                    $activeBytes += $size;
+                                    $activeFiles++;
+                                }
+                            }
+                        }
+
+                        $pageToken = $filesResult->getNextPageToken();
+                    } while ($pageToken && $pageCount < $maxPages);
+
                 } catch (Throwable $fe) {
                     Logger::error("[GWS] getSharedDrives files.list FAILED → $driveId: " . $fe->getMessage());
                 }
 
+                $totalItems = $activeFiles + $trashFiles + $folderCount;
                 $drives[] = [
-                    'id'          => $driveId,
-                    'name'        => $d->getName(),
-                    'createdTime' => $d->getCreatedTime(),
-                    'fileCount'   => $fileCount,
-                    'storageUsed' => $storageUsed,
+                    'id'           => $driveId,
+                    'name'         => $d->getName(),
+                    'createdTime'  => $d->getCreatedTime(),
+                    'storageUsed'  => $activeBytes + $trashBytes,
+                    'activeBytes'  => $activeBytes,
+                    'trashBytes'   => $trashBytes,
+                    'fileCount'    => $activeFiles,
+                    'folderCount'  => $folderCount,
+                    'trashCount'   => $trashFiles,
+                    'totalItems'   => $totalItems,
+                    'itemLimit'    => 400000,
+                    'quotaPercent' => round(($totalItems / 400000) * 100, 4),
                 ];
             }
             Logger::info("[GWS] getSharedDrives OK → $workspaceEmail (" . count($drives) . " drives)");
@@ -316,6 +410,133 @@ class GoogleWorkspaceService
             Logger::error("[GWS] getSharedDrives FAILED → $workspaceEmail: " . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * Create a new Google Shared Drive.
+     * Tries creating with user impersonation first, falling back to admin delegation
+     * if domain-wide delegation for user drives is restricted.
+     * If created via admin, grants 'organizer' permissions to the workspace user.
+     * Optionally adds initial members with specified roles.
+     *
+     * @param string $workspaceEmail The user's Google Workspace email.
+     * @param string $driveName The name of the new shared drive.
+     * @param array $initialMembers Array of ['email' => string, 'role' => string].
+     * @return array Drive information dict [id, name, createdTime, fileCount, storageUsed].
+     */
+    public static function createSharedDrive(string $workspaceEmail, string $driveName, array $initialMembers = []): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            throw new InvalidArgumentException('Workspace account is not provisioned');
+        }
+
+        $driveName = trim($driveName);
+        if ($driveName === '') {
+            throw new InvalidArgumentException('Drive name cannot be empty');
+        }
+
+        $driveService = null;
+        $createdDrive = null;
+        $usedAdmin = false;
+
+        // Try user impersonation first
+        try {
+            $driveService = self::getDriveServiceForUser($workspaceEmail, true);
+            $driveMetadata = new Google_Service_Drive_Drive();
+            $driveMetadata->setName($driveName);
+            $requestId = bin2hex(random_bytes(16));
+            $createdDrive = $driveService->drives->create($requestId, $driveMetadata);
+        } catch (Throwable $e) {
+            Logger::warn("[GWS] createSharedDrive user delegation failed for $workspaceEmail, trying admin fallback: " . $e->getMessage());
+            $adminEmail = self::getAdminEmail();
+            $adminCreated = false;
+            try {
+                $driveService = self::getDriveServiceForAdmin($adminEmail);
+                $driveMetadata = new Google_Service_Drive_Drive();
+                $driveMetadata->setName($driveName);
+                $requestId = bin2hex(random_bytes(16));
+                $createdDrive = $driveService->drives->create($requestId, $driveMetadata);
+                $usedAdmin = true;
+                $adminCreated = true;
+            } catch (Throwable $adminErr) {
+                Logger::warn("[GWS] createSharedDrive admin ($adminEmail) fallback failed: " . $adminErr->getMessage());
+                $domainAdmin = 'admin@' . APP_DOMAIN;
+                if (strcasecmp($adminEmail, $domainAdmin) !== 0) {
+                    try {
+                        $driveService = self::getDriveServiceForAdmin($domainAdmin);
+                        $driveMetadata = new Google_Service_Drive_Drive();
+                        $driveMetadata->setName($driveName);
+                        $requestId = bin2hex(random_bytes(16));
+                        $createdDrive = $driveService->drives->create($requestId, $driveMetadata);
+                        $usedAdmin = true;
+                        $adminCreated = true;
+                    } catch (Throwable $domainAdminErr) {
+                        Logger::error("[GWS] createSharedDrive domain admin ($domainAdmin) fallback failed: " . $domainAdminErr->getMessage());
+                        throw new RuntimeException('Failed to create shared drive: ' . $domainAdminErr->getMessage(), 0, $domainAdminErr);
+                    }
+                }
+                if (!$adminCreated) {
+                    throw new RuntimeException('Failed to create shared drive: ' . $adminErr->getMessage(), 0, $adminErr);
+                }
+            }
+        }
+
+        $driveId = $createdDrive->getId();
+
+        // If created via admin delegation, assign user as organizer (Manager)
+        if ($usedAdmin) {
+            try {
+                $perm = new Google_Service_Drive_Permission();
+                $perm->setType('user');
+                $perm->setRole('organizer');
+                $perm->setEmailAddress($workspaceEmail);
+                $driveService->permissions->create($driveId, $perm, [
+                    'supportsAllDrives'     => true,
+                    'sendNotificationEmail' => false,
+                ]);
+            } catch (Throwable $pe) {
+                Logger::error("[GWS] createSharedDrive failed to assign organizer to $workspaceEmail: " . $pe->getMessage());
+            }
+        }
+
+        // Add initial members if provided
+        $validRoles = ['organizer', 'fileOrganizer', 'writer', 'commenter', 'reader'];
+        foreach ($initialMembers as $m) {
+            $memberEmail = trim($m['email'] ?? '');
+            if (!$memberEmail || !filter_var($memberEmail, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            if (strcasecmp($memberEmail, $workspaceEmail) === 0) {
+                continue; // User is already organizer
+            }
+            $role = $m['role'] ?? 'fileOrganizer';
+            if (!in_array($role, $validRoles, true)) {
+                $role = 'fileOrganizer';
+            }
+
+            try {
+                $perm = new Google_Service_Drive_Permission();
+                $perm->setType('user');
+                $perm->setRole($role);
+                $perm->setEmailAddress($memberEmail);
+                $driveService->permissions->create($driveId, $perm, [
+                    'supportsAllDrives'     => true,
+                    'sendNotificationEmail' => true,
+                ]);
+            } catch (Throwable $me) {
+                Logger::warn("[GWS] createSharedDrive failed to add member $memberEmail to $driveId: " . $me->getMessage());
+            }
+        }
+
+        Logger::info("[GWS] createSharedDrive OK → $driveName ($driveId) for $workspaceEmail");
+
+        return [
+            'id'          => $driveId,
+            'name'        => $createdDrive->getName() ?: $driveName,
+            'createdTime' => $createdDrive->getCreatedTime() ?: date('c'),
+            'fileCount'   => 0,
+            'storageUsed' => 0,
+        ];
     }
 
     /**
@@ -369,7 +590,6 @@ class GoogleWorkspaceService
         if (!$path) return false;
         try {
             $service    = self::getService();
-            // orgunits.get expects path without leading slash, e.g. "webmydrive.com/A - Basic - 500GB"
             $apiPath    = ltrim($path, '/');
             $service->orgunits->get('my_customer', $apiPath);
             Logger::info("[GWS] validateOrgUnit: '$path' is valid");
@@ -379,4 +599,751 @@ class GoogleWorkspaceService
             return false;
         }
     }
+
+    /**
+     * Fetch ALL users from webmydrive.com domain via Google Admin Directory API.
+     * Returns array of normalised user records ready to upsert into ExistingUser.
+     */
+    public static function listAllDomainUsers(): array
+    {
+        $service = self::getService();
+        $users   = [];
+        $pageToken = null;
+
+        do {
+            $params = [
+                'customer'   => 'my_customer',
+                'maxResults' => 500,
+                'projection' => 'full',
+                'showDeleted' => 'false',
+            ];
+            if ($pageToken) $params['pageToken'] = $pageToken;
+
+            $result    = $service->users->listUsers($params);
+            $pageToken = $result->getNextPageToken();
+
+            foreach ($result->getUsers() as $u) {
+                $name      = $u->getName();
+                $phones    = $u->getPhones() ?? [];
+                $emails    = $u->getEmails() ?? [];
+
+                // Recovery phone: first mobile or first entry
+                $recoveryPhone = null;
+                foreach ($phones as $ph) {
+                    $phArr = is_array($ph) ? $ph : (array) $ph;
+                    if (($phArr['type'] ?? '') === 'mobile' || $recoveryPhone === null) {
+                        $recoveryPhone = $phArr['value'] ?? null;
+                    }
+                }
+
+                // Recovery email: any address that is not the primary email
+                $recoveryEmail = null;
+                $primaryEmail = strtolower($u->getPrimaryEmail());
+                foreach ($emails as $em) {
+                    $emArr = is_array($em) ? $em : (array) $em;
+                    $addr  = strtolower($emArr['address'] ?? '');
+                    if ($addr && $addr !== $primaryEmail) {
+                        $recoveryEmail = $addr;
+                        break;
+                    }
+                }
+
+                $lastLogin = $u->getLastLoginTime();
+                $createdAt = $u->getCreationTime();
+
+                $username = strtolower($u->getPrimaryEmail());
+                if (!str_ends_with($username, '@' . APP_DOMAIN)) {
+                    continue; // Hide users from other domains (e.g. webmydrive.com) while testing
+                }
+
+                $users[] = [
+                    'username'        => $username,
+                    'firstName'       => $name ? $name->getGivenName() : null,
+                    'lastName'        => $name ? $name->getFamilyName() : null,
+                    'status'          => $u->getSuspended() ? 'SUSPENDED' : 'ACTIVE',
+                    'twoStepStatus'   => $u->getIsEnrolledIn2Sv() ? 'ENABLED' : 'DISABLED',
+                    'lastSignIn'      => $lastLogin ? date('Y-m-d H:i:s', strtotime($lastLogin)) : null,
+                    'googleCreatedAt' => $createdAt ? date('Y-m-d H:i:s', strtotime($createdAt)) : null,
+                    'ou'              => $u->getOrgUnitPath() ?? null,
+                    'recoveryEmail'   => $recoveryEmail,
+                    'recoveryPhone'   => $recoveryPhone,
+                    'googleCustomerId'=> $u->getCustomerId() ?? null,
+                ];
+            }
+        } while ($pageToken);
+
+        Logger::info('[GWS] listAllDomainUsers: fetched ' . count($users) . ' users from Google Workspace');
+        return $users;
+    }
+
+    /**
+     * Suspend a user in Google Workspace (account disabled, login blocked).
+     */
+    public static function suspendUser(string $workspaceEmail): bool
+    {
+        if (!self::isProvisioned($workspaceEmail)) return false;
+        try {
+            $service = self::getService();
+            $patch = new Google_Service_Directory_User();
+            $patch->setSuspended(true);
+            $service->users->patch($workspaceEmail, $patch);
+            Logger::info("[GWS] suspendUser OK → $workspaceEmail");
+            return true;
+        } catch (Throwable $e) {
+            Logger::error("[GWS] suspendUser FAILED → $workspaceEmail: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Unsuspend (re-enable) a previously suspended Google Workspace user.
+     */
+    public static function unsuspendUser(string $workspaceEmail): bool
+    {
+        if (!self::isProvisioned($workspaceEmail)) return false;
+        try {
+            $service = self::getService();
+            $patch = new Google_Service_Directory_User();
+            $patch->setSuspended(false);
+            $service->users->patch($workspaceEmail, $patch);
+            Logger::info("[GWS] unsuspendUser OK → $workspaceEmail");
+            return true;
+        } catch (Throwable $e) {
+            Logger::error("[GWS] unsuspendUser FAILED → $workspaceEmail: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Permanently delete a user from Google Workspace.
+     * Returns true on success, false if not provisioned or already gone.
+     */
+    public static function deleteUser(string $workspaceEmail): bool
+    {
+        if (!self::isProvisioned($workspaceEmail)) return false;
+        try {
+            $service = self::getService();
+            $service->users->delete($workspaceEmail);
+            Logger::info("[GWS] deleteUser OK → $workspaceEmail");
+            return true;
+        } catch (Throwable $e) {
+            Logger::error("[GWS] deleteUser FAILED → $workspaceEmail: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Rename a user's primary email ID in Google Workspace.
+     * Note: In Google Workspace, renaming primary email automatically preserves
+     * the previous email as an alias.
+     */
+    public static function renameUser(string $oldEmail, string $newEmail): array
+    {
+        if (!self::isProvisioned($oldEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service = self::getService();
+            $userPatch = new Google_Service_Directory_User();
+            $userPatch->setPrimaryEmail($newEmail);
+            $service->users->patch($oldEmail, $userPatch);
+            Logger::info("[GWS] renameUser OK → from $oldEmail to $newEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] renameUser FAILED → $oldEmail to $newEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
+
+    /**
+     * List all aliases for a Google Workspace user.
+     */
+    public static function listUserAliases(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) return [];
+
+        try {
+            $service = self::getService();
+            $result  = $service->users_aliases->listUsersAliases($workspaceEmail);
+            $aliases = [];
+            foreach ($result->getAliases() as $aliasObj) {
+                if (is_object($aliasObj) && method_exists($aliasObj, 'getAlias')) {
+                    $aliases[] = $aliasObj->getAlias();
+                } elseif (is_array($aliasObj) && isset($aliasObj['alias'])) {
+                    $aliases[] = $aliasObj['alias'];
+                }
+            }
+            Logger::info("[GWS] listUserAliases OK → $workspaceEmail (" . count($aliases) . " aliases)");
+            return $aliases;
+        } catch (Throwable $e) {
+            Logger::error("[GWS] listUserAliases FAILED → $workspaceEmail: " . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Add a new alias for a Google Workspace user.
+     */
+    public static function addUserAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service  = self::getService();
+            $aliasObj = new Google_Service_Directory_Alias();
+            $aliasObj->setAlias($aliasEmail);
+            $service->users_aliases->insert($workspaceEmail, $aliasObj);
+            Logger::info("[GWS] addUserAlias OK → $aliasEmail for $workspaceEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] addUserAlias FAILED → $aliasEmail for $workspaceEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
+
+    /**
+     * Delete an alias from a Google Workspace user.
+     */
+    public static function deleteUserAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return [
+                'success' => false,
+                'error'   => 'User account is not provisioned in Google Workspace',
+                'skipped' => true,
+            ];
+        }
+
+        try {
+            $service = self::getService();
+            $service->users_aliases->delete($workspaceEmail, $aliasEmail);
+            Logger::info("[GWS] deleteUserAlias OK → removed $aliasEmail from $workspaceEmail");
+            return ['success' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            Logger::error("[GWS] deleteUserAlias FAILED → $aliasEmail from $workspaceEmail: $msg");
+            return ['success' => false, 'error' => $msg];
+        }
+    }
+
+    /**
+     * Alias helpers for UserController compatibility
+     */
+    public static function addAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        return self::addUserAlias($workspaceEmail, $aliasEmail);
+    }
+
+    public static function removeAlias(string $workspaceEmail, string $aliasEmail): array
+    {
+        return self::deleteUserAlias($workspaceEmail, $aliasEmail);
+    }
+
+    // ── Task 34: 2FA Backup Verification Codes ────────────────────────────────
+
+    /**
+     * Generate new 2FA backup verification codes for a user.
+     * Invalidates previous codes and creates 10 new 8-digit codes.
+     */
+    public static function generateBackupCodes(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getService();
+            $service->verificationCodes->generate($workspaceEmail);
+            Logger::info("[GWS] generateBackupCodes OK → $workspaceEmail");
+            return self::listBackupCodes($workspaceEmail);
+        } catch (Throwable $e) {
+            Logger::error("[GWS] generateBackupCodes FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * List current valid 2FA backup verification codes for a user.
+     */
+    public static function listBackupCodes(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'codes' => [], 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getService();
+            $result  = $service->verificationCodes->listVerificationCodes($workspaceEmail);
+            $codes   = [];
+            $items   = $result->getItems();
+            if (is_array($items) || is_iterable($items)) {
+                foreach ($items as $item) {
+                    if (is_object($item) && method_exists($item, 'getVerificationCode')) {
+                        $codes[] = $item->getVerificationCode();
+                    } elseif (is_array($item) && isset($item['verificationCode'])) {
+                        $codes[] = $item['verificationCode'];
+                    }
+                }
+            }
+            Logger::info("[GWS] listBackupCodes OK → $workspaceEmail (" . count($codes) . " codes)");
+            return ['success' => true, 'codes' => $codes];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] listBackupCodes FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'codes' => [], 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Invalidate all current 2FA backup verification codes.
+     */
+    public static function invalidateBackupCodes(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getService();
+            $service->verificationCodes->invalidate($workspaceEmail);
+            Logger::info("[GWS] invalidateBackupCodes OK → $workspaceEmail");
+            return ['success' => true];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] invalidateBackupCodes FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    // ── Task 36: Drive Trash / Bin Restoration ────────────────────────────────
+
+    /**
+     * List trashed files for a user in Google Drive.
+     */
+    public static function getDriveTrash(string $workspaceEmail, int $pageSize = 50): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'files' => [], 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getDriveServiceForUser($workspaceEmail, true);
+            $optParams = [
+                'q'                         => 'trashed = true',
+                'pageSize'                  => min(max($pageSize, 10), 100),
+                'fields'                    => 'files(id, name, mimeType, size, modifiedTime, trashedTime, iconLink, webViewLink)',
+                'supportsAllDrives'         => true,
+                'includeItemsFromAllDrives' => true,
+            ];
+            $res = $service->files->listFiles($optParams);
+            $files = [];
+            foreach ($res->getFiles() as $f) {
+                $files[] = [
+                    'id'           => $f->getId(),
+                    'name'         => $f->getName(),
+                    'mimeType'     => $f->getMimeType(),
+                    'size'         => $f->getSize(),
+                    'modifiedTime' => $f->getModifiedTime(),
+                    'trashedTime'  => $f->getTrashedTime(),
+                    'iconLink'     => $f->getIconLink(),
+                    'webViewLink'  => $f->getWebViewLink(),
+                    'isFolder'     => $f->getMimeType() === 'application/vnd.google-apps.folder',
+                ];
+            }
+            Logger::info("[GWS] getDriveTrash OK → $workspaceEmail (" . count($files) . " trashed files)");
+            return ['success' => true, 'files' => $files];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] getDriveTrash FAILED for $workspaceEmail: " . $e->getMessage());
+            // Admin fallback attempt
+            try {
+                $adminService = self::getDriveServiceForAdmin();
+                $optParams = [
+                    'q'                         => "trashed = true and '{$workspaceEmail}' in owners",
+                    'pageSize'                  => min(max($pageSize, 10), 100),
+                    'fields'                    => 'files(id, name, mimeType, size, modifiedTime, trashedTime, iconLink, webViewLink)',
+                    'supportsAllDrives'         => true,
+                    'includeItemsFromAllDrives' => true,
+                ];
+                $res = $adminService->files->listFiles($optParams);
+                $files = [];
+                foreach ($res->getFiles() as $f) {
+                    $files[] = [
+                        'id'           => $f->getId(),
+                        'name'         => $f->getName(),
+                        'mimeType'     => $f->getMimeType(),
+                        'size'         => $f->getSize(),
+                        'modifiedTime' => $f->getModifiedTime(),
+                        'trashedTime'  => $f->getTrashedTime(),
+                        'iconLink'     => $f->getIconLink(),
+                        'webViewLink'  => $f->getWebViewLink(),
+                        'isFolder'     => $f->getMimeType() === 'application/vnd.google-apps.folder',
+                    ];
+                }
+                return ['success' => true, 'files' => $files];
+            } catch (Throwable $e2) {
+                Logger::error("[GWS] getDriveTrash admin fallback FAILED: " . $e2->getMessage());
+                return ['success' => false, 'files' => [], 'error' => $e->getMessage()];
+            }
+        }
+    }
+
+    /**
+     * Restore a trashed file or folder from Google Drive bin.
+     */
+    public static function restoreDriveTrashFile(string $workspaceEmail, string $fileId): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getDriveServiceForUser($workspaceEmail, true);
+            $patch = new Google_Service_Drive_DriveFile();
+            $patch->setTrashed(false);
+            $res = $service->files->update($fileId, $patch, ['supportsAllDrives' => true]);
+            Logger::info("[GWS] restoreDriveTrashFile OK → $fileId for $workspaceEmail");
+            return ['success' => true, 'fileId' => $fileId, 'name' => $res->getName()];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] restoreDriveTrashFile user failed: " . $e->getMessage() . ", trying admin fallback");
+            try {
+                $adminService = self::getDriveServiceForAdmin();
+                $patch = new Google_Service_Drive_DriveFile();
+                $patch->setTrashed(false);
+                $res = $adminService->files->update($fileId, $patch, ['supportsAllDrives' => true]);
+                Logger::info("[GWS] restoreDriveTrashFile admin fallback OK → $fileId");
+                return ['success' => true, 'fileId' => $fileId, 'name' => $res->getName()];
+            } catch (Throwable $e2) {
+                Logger::error("[GWS] restoreDriveTrashFile admin fallback failed: " . $e2->getMessage());
+                return ['success' => false, 'error' => $e->getMessage()];
+            }
+        }
+    }
+
+    // ── Tasks 11 & 12: Gmail Signature Setup & Update ─────────────────────────
+
+    /**
+     * Get primary Gmail signature and SendAs configuration.
+     */
+    public static function getGmailSignature(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $sendAs = $service->users_settings_sendAs->get('me', $workspaceEmail);
+            return [
+                'success'        => true,
+                'sendAsEmail'    => $sendAs->getSendAsEmail(),
+                'displayName'    => $sendAs->getDisplayName(),
+                'signature'      => $sendAs->getSignature() ?? '',
+                'replyToAddress' => $sendAs->getReplyToAddress() ?? '',
+            ];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] getGmailSignature FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage(), 'signature' => ''];
+        }
+    }
+
+    /**
+     * Update Gmail HTML signature and optional display name.
+     */
+    public static function updateGmailSignature(
+        string $workspaceEmail,
+        string $signatureHtml,
+        ?string $displayName = null
+    ): array {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $patch = new Google_Service_Gmail_SendAs();
+            $patch->setSignature($signatureHtml);
+            if ($displayName !== null && trim($displayName) !== '') {
+                $patch->setDisplayName(trim($displayName));
+            }
+            $updated = $service->users_settings_sendAs->patch('me', $workspaceEmail, $patch);
+            Logger::info("[GWS] updateGmailSignature OK → $workspaceEmail");
+            return [
+                'success'     => true,
+                'signature'   => $updated->getSignature(),
+                'displayName' => $updated->getDisplayName(),
+            ];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] updateGmailSignature FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    // ── Task 31: Send-As Account Setup ───────────────────────────────────────
+
+    /**
+     * List all SendAs email identities configured for a user in Gmail.
+     */
+    public static function listSendAsAddresses(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace', 'sendAs' => []];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $res = $service->users_settings_sendAs->listUsersSettingsSendAs('me');
+            $items = $res->getSendAs();
+            $result = [];
+            if (is_array($items) || is_iterable($items)) {
+                foreach ($items as $item) {
+                    $result[] = [
+                        'sendAsEmail'        => $item->getSendAsEmail(),
+                        'displayName'        => $item->getDisplayName() ?? '',
+                        'replyToAddress'     => $item->getReplyToAddress() ?? '',
+                        'isDefault'          => (bool)$item->getIsDefault(),
+                        'isPrimary'          => (bool)$item->getIsPrimary(),
+                        'treatAsAlias'       => (bool)$item->getTreatAsAlias(),
+                        'verificationStatus' => $item->getVerificationStatus() ?? 'accepted',
+                    ];
+                }
+            }
+            Logger::info("[GWS] listSendAsAddresses OK → $workspaceEmail (" . count($result) . " addresses)");
+            return ['success' => true, 'sendAs' => $result];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] listSendAsAddresses FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage(), 'sendAs' => []];
+        }
+    }
+
+    /**
+     * Create a SendAs alias for a user in Gmail.
+     */
+    public static function createSendAsAddress(
+        string $workspaceEmail,
+        string $sendAsEmail,
+        string $displayName,
+        ?string $replyToAddress = null,
+        bool $treatAsAlias = true
+    ): array {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $sendAs = new Google_Service_Gmail_SendAs();
+            $sendAs->setSendAsEmail(trim($sendAsEmail));
+            $sendAs->setDisplayName(trim($displayName));
+            if ($replyToAddress && trim($replyToAddress) !== '') {
+                $sendAs->setReplyToAddress(trim($replyToAddress));
+            }
+            $sendAs->setTreatAsAlias($treatAsAlias);
+
+            $res = $service->users_settings_sendAs->create('me', $sendAs);
+            Logger::info("[GWS] createSendAsAddress OK → $sendAsEmail for $workspaceEmail");
+            return [
+                'success'            => true,
+                'sendAsEmail'        => $res->getSendAsEmail(),
+                'displayName'        => $res->getDisplayName(),
+                'replyToAddress'     => $res->getReplyToAddress() ?? '',
+                'isDefault'          => (bool)$res->getIsDefault(),
+                'isPrimary'          => (bool)$res->getIsPrimary(),
+                'verificationStatus' => $res->getVerificationStatus() ?? 'accepted',
+            ];
+        } catch (Throwable $e) {
+            if (str_contains($e->getMessage(), 'alreadyExists') || str_contains($e->getMessage(), 'already exists')) {
+                Logger::info("[GWS] createSendAsAddress ALREADY_EXISTS (already live in Gmail) → $sendAsEmail");
+                return [
+                    'success'            => true,
+                    'sendAsEmail'        => $sendAsEmail,
+                    'displayName'        => $displayName,
+                    'replyToAddress'     => $replyToAddress ?? '',
+                    'isDefault'          => false,
+                    'isPrimary'          => false,
+                    'verificationStatus' => 'accepted',
+                ];
+            }
+            Logger::error("[GWS] createSendAsAddress FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Delete a SendAs address from a user's Gmail account.
+     */
+    public static function deleteSendAsAddress(string $workspaceEmail, string $sendAsEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $service->users_settings_sendAs->delete('me', trim($sendAsEmail));
+            Logger::info("[GWS] deleteSendAsAddress OK → $sendAsEmail for $workspaceEmail");
+            return ['success' => true];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] deleteSendAsAddress FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Set a SendAs address as the default outbound address in Gmail.
+     */
+    public static function setDefaultSendAsAddress(string $workspaceEmail, string $sendAsEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $patch = new Google_Service_Gmail_SendAs();
+            $patch->setIsDefault(true);
+            $res = $service->users_settings_sendAs->patch('me', trim($sendAsEmail), $patch);
+            Logger::info("[GWS] setDefaultSendAsAddress OK → $sendAsEmail for $workspaceEmail");
+            return ['success' => true, 'isDefault' => (bool)$res->getIsDefault()];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] setDefaultSendAsAddress FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    // ── Task 28: Email Forwarding & Routing ──────────────────────────────────
+
+    /**
+     * Get email forwarding addresses and auto-forwarding state.
+     */
+    public static function getEmailForwarding(string $workspaceEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            
+            // Get configured forwarding addresses
+            $listRes = $service->users_settings_forwardingAddresses->listUsersSettingsForwardingAddresses('me');
+            $addresses = [];
+            $items = $listRes->getForwardingAddresses();
+            if (is_array($items) || is_iterable($items)) {
+                foreach ($items as $item) {
+                    $addresses[] = [
+                        'forwardingEmail'    => $item->getForwardingEmail(),
+                        'verificationStatus' => $item->getVerificationStatus(),
+                    ];
+                }
+            }
+
+            // Get current autoForwarding state
+            $autoForwarding = $service->users_settings->getAutoForwarding('me');
+            return [
+                'success'        => true,
+                'addresses'      => $addresses,
+                'autoForwarding' => [
+                    'enabled'     => (bool)$autoForwarding->getEnabled(),
+                    'email'       => $autoForwarding->getEmailAddress() ?? '',
+                    'disposition' => $autoForwarding->getDisposition() ?? 'leaveInInbox',
+                ],
+            ];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] getEmailForwarding FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage(), 'addresses' => []];
+        }
+    }
+
+    /**
+     * Add a forwarding address. Sends a verification email from Google to the target address.
+     */
+    public static function addForwardingAddress(string $workspaceEmail, string $forwardingEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $fwObj = new Google_Service_Gmail_ForwardingAddress();
+            $fwObj->setForwardingEmail($forwardingEmail);
+            $res = $service->users_settings_forwardingAddresses->create('me', $fwObj);
+            Logger::info("[GWS] addForwardingAddress OK → added $forwardingEmail for $workspaceEmail");
+            return [
+                'success'            => true,
+                'forwardingEmail'    => $res->getForwardingEmail(),
+                'verificationStatus' => $res->getVerificationStatus(),
+            ];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] addForwardingAddress FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Delete a forwarding address.
+     */
+    public static function deleteForwardingAddress(string $workspaceEmail, string $forwardingEmail): array
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $service->users_settings_forwardingAddresses->delete('me', $forwardingEmail);
+            Logger::info("[GWS] deleteForwardingAddress OK → removed $forwardingEmail for $workspaceEmail");
+            return ['success' => true];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] deleteForwardingAddress FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Update auto-forwarding state.
+     */
+    public static function updateAutoForwarding(
+        string $workspaceEmail,
+        bool $enabled,
+        ?string $forwardingEmail = null,
+        string $disposition = 'leaveInInbox'
+    ): array {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return ['success' => false, 'error' => 'User is not provisioned in Google Workspace'];
+        }
+
+        try {
+            $service = self::getGmailServiceForUser($workspaceEmail);
+            $autoFw = new Google_Service_Gmail_AutoForwarding();
+            $autoFw->setEnabled($enabled);
+            if ($forwardingEmail) {
+                $autoFw->setEmailAddress($forwardingEmail);
+            }
+            $autoFw->setDisposition($disposition);
+            $res = $service->users_settings->updateAutoForwarding('me', $autoFw);
+            Logger::info("[GWS] updateAutoForwarding OK → enabled=" . ($enabled ? '1' : '0') . " for $workspaceEmail");
+            return [
+                'success'     => true,
+                'enabled'     => (bool)$res->getEnabled(),
+                'email'       => $res->getEmailAddress(),
+                'disposition' => $res->getDisposition(),
+            ];
+        } catch (Throwable $e) {
+            Logger::error("[GWS] updateAutoForwarding FAILED for $workspaceEmail: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
 }
+

@@ -98,7 +98,6 @@ class GoogleWorkspaceService
         $client->setApplicationName('WebMyDrive');
         $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes([
-            self::GMAIL_SETTINGS_BASIC,
             self::GMAIL_SETTINGS_SHARING,
         ]);
         $client->setSubject($userEmail);
@@ -318,7 +317,8 @@ class GoogleWorkspaceService
     }
 
     /**
-     * List Shared Drives the user is a member of.
+     * List Shared Drives the user is a member of with full storage metrics:
+     * active bytes, trash bytes, file count, folder count, and 400k item capacity.
      * Requires drive.readonly scope in domain-wide delegation.
      * Returns empty array on error or missing scope.
      */
@@ -336,32 +336,72 @@ class GoogleWorkspaceService
             $drives = [];
             foreach ($result->getDrives() as $d) {
                 $driveId     = $d->getId();
-                $fileCount   = 0;
-                $storageUsed = 0;
+                $activeFiles = 0;
+                $trashFiles  = 0;
+                $folderCount = 0;
+                $activeBytes = 0;
+                $trashBytes  = 0;
+                $pageToken   = null;
+                $pageCount   = 0;
+                $maxPages    = 10; // Capped at 10,000 items per drive for responsive execution
 
                 try {
-                    $filesResult = $drive->files->listFiles([
-                        'driveId'                   => $driveId,
-                        'corpora'                   => 'drive',
-                        'includeItemsFromAllDrives' => true,
-                        'supportsAllDrives'         => true,
-                        'q'                         => "trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-                        'fields'                    => 'files(size),nextPageToken',
-                        'pageSize'                  => 1000,
-                    ]);
-                    $files       = $filesResult->getFiles();
-                    $fileCount   = count($files);
-                    $storageUsed = (int) array_sum(array_map(fn($f) => (int)($f->getSize() ?? 0), $files));
+                    do {
+                        $pageCount++;
+                        $params = [
+                            'driveId'                   => $driveId,
+                            'corpora'                   => 'drive',
+                            'includeItemsFromAllDrives' => true,
+                            'supportsAllDrives'         => true,
+                            'fields'                    => 'nextPageToken,files(id,size,quotaBytesUsed,mimeType,trashed)',
+                            'pageSize'                  => 1000,
+                        ];
+                        if ($pageToken) {
+                            $params['pageToken'] = $pageToken;
+                        }
+
+                        $filesResult = $drive->files->listFiles($params);
+                        $files = $filesResult->getFiles() ?? [];
+
+                        foreach ($files as $f) {
+                            $mime = $f->getMimeType();
+                            $size = (int) ($f->getQuotaBytesUsed() ?? $f->getSize() ?? 0);
+                            $isTrashed = (bool) $f->getTrashed();
+
+                            if ($mime === 'application/vnd.google-apps.folder') {
+                                $folderCount++;
+                            } else {
+                                if ($isTrashed) {
+                                    $trashBytes += $size;
+                                    $trashFiles++;
+                                } else {
+                                    $activeBytes += $size;
+                                    $activeFiles++;
+                                }
+                            }
+                        }
+
+                        $pageToken = $filesResult->getNextPageToken();
+                    } while ($pageToken && $pageCount < $maxPages);
+
                 } catch (Throwable $fe) {
                     Logger::error("[GWS] getSharedDrives files.list FAILED → $driveId: " . $fe->getMessage());
                 }
 
+                $totalItems = $activeFiles + $trashFiles + $folderCount;
                 $drives[] = [
-                    'id'          => $driveId,
-                    'name'        => $d->getName(),
-                    'createdTime' => $d->getCreatedTime(),
-                    'fileCount'   => $fileCount,
-                    'storageUsed' => $storageUsed,
+                    'id'           => $driveId,
+                    'name'         => $d->getName(),
+                    'createdTime'  => $d->getCreatedTime(),
+                    'storageUsed'  => $activeBytes + $trashBytes,
+                    'activeBytes'  => $activeBytes,
+                    'trashBytes'   => $trashBytes,
+                    'fileCount'    => $activeFiles,
+                    'folderCount'  => $folderCount,
+                    'trashCount'   => $trashFiles,
+                    'totalItems'   => $totalItems,
+                    'itemLimit'    => 400000,
+                    'quotaPercent' => round(($totalItems / 400000) * 100, 4),
                 ];
             }
             Logger::info("[GWS] getSharedDrives OK → $workspaceEmail (" . count($drives) . " drives)");
@@ -1122,6 +1162,18 @@ class GoogleWorkspaceService
                 'verificationStatus' => $res->getVerificationStatus() ?? 'accepted',
             ];
         } catch (Throwable $e) {
+            if (str_contains($e->getMessage(), 'alreadyExists') || str_contains($e->getMessage(), 'already exists')) {
+                Logger::info("[GWS] createSendAsAddress ALREADY_EXISTS (already live in Gmail) → $sendAsEmail");
+                return [
+                    'success'            => true,
+                    'sendAsEmail'        => $sendAsEmail,
+                    'displayName'        => $displayName,
+                    'replyToAddress'     => $replyToAddress ?? '',
+                    'isDefault'          => false,
+                    'isPrimary'          => false,
+                    'verificationStatus' => 'accepted',
+                ];
+            }
             Logger::error("[GWS] createSendAsAddress FAILED for $workspaceEmail: " . $e->getMessage());
             return ['success' => false, 'error' => $e->getMessage()];
         }

@@ -52,7 +52,7 @@ export default function AdminSendAsModal({
       const res = await api.get(`/admin/users/${userId}/send-as`);
       if (res.success) {
         setSendAsList(res.sendAs || []);
-        setScopeNeeded(false);
+        setScopeNeeded(Boolean(res.scopeNeeded));
       } else if (
         res.error &&
         (res.error.includes("unauthorized_client") ||
@@ -91,7 +91,11 @@ export default function AdminSendAsModal({
       });
 
       if (res.success) {
-        toast.success(`Configured ${sendAsEmail} as Send-As for ${user.email}`);
+        if (res.warning) {
+          toast.info(res.warning, { duration: 6000 });
+        } else {
+          toast.success(`Configured ${sendAsEmail} as Send-As for ${user.email}`);
+        }
         setSendAsEmail("");
         setDisplayName("");
         setReplyTo("");
@@ -111,9 +115,7 @@ export default function AdminSendAsModal({
     if (!confirm(`Remove ${email} from ${user.email}'s Send-As addresses?`)) return;
 
     try {
-      const res = await api.delete(`/admin/users/${user.id}/send-as`, {
-        data: { sendAsEmail: email },
-      });
+      const res = await api.delete(`/admin/users/${user.id}/send-as?email=${encodeURIComponent(email)}`);
       if (res.success) {
         toast.success(`Removed ${email}`);
         setSendAsList((prev) => prev.filter((item) => item.sendAsEmail.toLowerCase() !== email.toLowerCase()));
