@@ -115,6 +115,102 @@ class AdminController
         ]);
     }
 
+    public function getRevenueTimeline(Request $req): void
+    {
+        $months = max(3, min(36, (int) ($req->query['months'] ?? 6)));
+        $userId = !empty($req->query['userId']) ? (int) $req->query['userId'] : null;
+
+        // Start from first day of N months ago
+        $startDate = date('Y-m-01 00:00:00', strtotime('-' . ($months - 1) . ' months'));
+
+        $where = "status = 'PAID' AND createdAt >= :since";
+        $params = [':since' => $startDate];
+
+        if ($userId) {
+            $where .= " AND userId = :uid";
+            $params[':uid'] = $userId;
+        }
+
+        $rows = Database::query(
+            "SELECT 
+                DATE_FORMAT(createdAt, '%Y-%m') AS monthKey,
+                SUM(amount) AS revenue,
+                COUNT(*) AS orderCount
+             FROM `Order`
+             WHERE $where
+             GROUP BY DATE_FORMAT(createdAt, '%Y-%m')
+             ORDER BY monthKey ASC",
+            $params
+        );
+
+        $lookup = [];
+        foreach ($rows as $r) {
+            $lookup[$r['monthKey']] = [
+                'revenue' => (float) ($r['revenue'] ?? 0),
+                'orders'  => (int) ($r['orderCount'] ?? 0),
+            ];
+        }
+
+        // Build continuous month timeline
+        $timeline = [];
+        $totalRevenue = 0.0;
+        $totalOrders = 0;
+
+        for ($i = $months - 1; $i >= 0; $i--) {
+            $ts = strtotime("-{$i} months");
+            $mKey = date('Y-m', $ts);
+            $mLabel = date('M Y', $ts);
+            $mRev = $lookup[$mKey]['revenue'] ?? 0.0;
+            $mOrders = $lookup[$mKey]['orders'] ?? 0;
+
+            $totalRevenue += $mRev;
+            $totalOrders += $mOrders;
+
+            $timeline[] = [
+                'monthKey' => $mKey,
+                'month'    => $mLabel,
+                'revenue'  => $mRev,
+                'orders'   => $mOrders,
+            ];
+        }
+
+        $selectedUser = null;
+        if ($userId) {
+            $u = Database::queryOne('SELECT id, name, email FROM `User` WHERE id = :id', [':id' => $userId]);
+            if ($u) {
+                $selectedUser = [
+                    'id'    => (int) $u['id'],
+                    'name'  => $u['name'] ?: explode('@', $u['email'])[0],
+                    'email' => $u['email'],
+                ];
+            }
+        }
+
+        // Fetch recent active customers who have paid orders
+        $recentUsers = Database::query(
+            "SELECT DISTINCT u.id, u.name, u.email
+             FROM `Order` o
+             JOIN `User` u ON u.id = o.userId
+             WHERE o.status = 'PAID'
+             ORDER BY o.createdAt DESC
+             LIMIT 50"
+        );
+
+        Response::json([
+            'timeline'       => $timeline,
+            'totalRevenue'   => $totalRevenue,
+            'totalOrders'    => $totalOrders,
+            'avgMonthly'     => $months > 0 ? round($totalRevenue / $months, 2) : 0,
+            'months'         => $months,
+            'selectedUser'   => $selectedUser,
+            'availableUsers' => array_map(fn($u) => [
+                'id'    => (int) $u['id'],
+                'name'  => $u['name'] ?: explode('@', $u['email'])[0],
+                'email' => $u['email'],
+            ], $recentUsers),
+        ]);
+    }
+
     // ── Users ─────────────────────────────────────────────────────────────────
 
     public function getUsers(Request $req): void
@@ -1709,21 +1805,52 @@ class AdminController
         $page = max(1, (int) ($req->query['page'] ?? 1));
         $limit = min(200, (int) ($req->query['limit'] ?? 50));
         $skip = ($page - 1) * $limit;
+        $category = strtolower(trim($req->query['category'] ?? 'all'));
+        $search = trim($req->query['search'] ?? '');
 
-        $keywords = ['PAYMENT', 'CHECKOUT', 'COMMISSION', 'WALLET', 'ORDER', 'PURCHASE', 'REFERRAL', 'RAZORPAY', 'PLAN_PURCHASE', 'BILLING', 'PAYOUT'];
-        $orClauses = implode(' OR ', array_map(fn($k) => "action LIKE '%$k%'", $keywords));
+        $where = '1=1';
+        $params = [];
 
-        $total = (int) Database::scalar("SELECT COUNT(*) FROM \"AuditLog\" WHERE $orClauses");
+        if ($category === 'logins') {
+            $where .= " AND (action LIKE '%LOGIN%' OR action LIKE '%AUTH%' OR action LIKE '%PASSKEY%')";
+        } elseif ($category === 'payments') {
+            $keywords = ['PAYMENT', 'CHECKOUT', 'COMMISSION', 'WALLET', 'ORDER', 'PURCHASE', 'REFERRAL', 'RAZORPAY', 'PLAN_PURCHASE', 'BILLING', 'PAYOUT'];
+            $where .= ' AND (' . implode(' OR ', array_map(fn($k) => "action LIKE '%$k%'", $keywords)) . ')';
+        } elseif ($category === 'admin') {
+            $where .= " AND (action NOT LIKE '%LOGIN%' AND action NOT LIKE '%PAYMENT%' AND action NOT LIKE '%CHECKOUT%' AND action NOT LIKE '%COMMISSION%' AND action NOT LIKE '%WALLET%')";
+        }
+
+        if ($search !== '') {
+            $where .= " AND (action LIKE :search OR details LIKE :search OR ip LIKE :search)";
+            $params[':search'] = "%$search%";
+        }
+
+        $total = (int) Database::scalar("SELECT COUNT(*) FROM `AuditLog` WHERE $where", $params);
         $logs = Database::query(
-            "SELECT * FROM \"AuditLog\" WHERE $orClauses ORDER BY createdAt DESC LIMIT :lim OFFSET :off",
-            [':lim' => $limit, ':off' => $skip]
+            "SELECT 
+                id,
+                userId AS actorId,
+                userId,
+                action AS actionName,
+                action,
+                details AS payloadJson,
+                details,
+                ip AS ipAddress,
+                ip,
+                createdAt
+             FROM `AuditLog`
+             WHERE $where
+             ORDER BY createdAt DESC
+             LIMIT :lim OFFSET :off",
+            array_merge($params, [':lim' => $limit, ':off' => $skip])
         );
 
         Response::json([
-            'logs' => $logs,
-            'total' => $total,
-            'page' => $page,
+            'logs'       => $logs,
+            'total'      => $total,
+            'page'       => $page,
             'totalPages' => (int) ceil($total / $limit),
+            'category'   => $category,
         ]);
     }
 
@@ -2708,6 +2835,25 @@ class AdminController
         }
 
         Response::json(['results' => $results]);
+    }
+
+    public function autoImportAllExistingUsers(Request $req): void
+    {
+        $pending = Database::query('SELECT id FROM `ExistingUser` WHERE linkedUserId IS NULL ORDER BY id ASC');
+        if (empty($pending)) {
+            Response::json([
+                'success' => true,
+                'message' => 'No pending users found to auto-import.',
+                'importedCount' => 0,
+                'results' => [],
+            ]);
+            return;
+        }
+
+        $ids = array_map(fn($row) => (int) $row['id'], $pending);
+        $fakeReq = clone $req;
+        $fakeReq->body['ids'] = $ids;
+        $this->bulkImportExistingUsers($fakeReq);
     }
 
     // ── Assign user to distributor ─────────────────────────────────────────────
@@ -3962,36 +4108,55 @@ class AdminController
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
+        $planRow = Database::queryOne(
+            'SELECT p.storageGB, p.name AS planName FROM `Workspace` w
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE w.userId = :uid AND w.status = \'ACTIVE\'
+             ORDER BY w.createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        $userRow = Database::queryOne(
+            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
+            [':id' => $userId]
+        );
+
+        $planGb = (int)($planRow['storageGB'] ?? 0);
+        $planLimitBytes = $planGb > 0
+            ? ($planGb * 1024 * 1024 * 1024)
+            : ((int)($userRow['storageLimit'] ?? (500 * 1024 * 1024 * 1024)));
+
         $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
         if ($wsEmail) {
             $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
             if ($info) {
                 Response::json([
-                    'used'      => $info['used'],
-                    'limit'     => $info['limit'],
-                    'breakdown' => [
+                    'used'          => $info['used'],
+                    'limit'         => $planLimitBytes,
+                    'planLimit'     => $planLimitBytes,
+                    'planStorageGB' => $planGb ?: 500,
+                    'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
+                    'breakdown'     => [
                         'drive'      => $info['drive'],
                         'driveTrash' => $info['driveTrash'],
                         'mail'       => $info['mail'],
                     ],
-                    'source'    => 'google',
-                    'email'     => $wsEmail,
+                    'source'        => 'google',
+                    'email'         => $wsEmail,
                 ]);
                 return;
             }
         }
 
         // Fallback: DB-stored values
-        $user = Database::queryOne(
-            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
-            [':id' => $userId]
-        );
         Response::json([
-            'used'      => (int) ($user['storageUsed']  ?? 0),
-            'limit'     => (int) ($user['storageLimit'] ?? (905 * 1024 * 1024 * 1024)),
-            'breakdown' => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
-            'source'    => 'db',
-            'email'     => $wsEmail,
+            'used'          => (int) ($userRow['storageUsed']  ?? 0),
+            'limit'         => $planLimitBytes,
+            'planLimit'     => $planLimitBytes,
+            'planStorageGB' => $planGb ?: 500,
+            'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
+            'breakdown'     => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
+            'source'        => 'db',
+            'email'         => $wsEmail,
         ]);
     }
 
@@ -4000,51 +4165,14 @@ class AdminController
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
-        $demoDrives = [
-            [
-                'id'           => '0AJk1_demo_marketing_team',
-                'name'         => 'Marketing & Brand Assets',
-                'createdTime'  => date('c', strtotime('-45 days')),
-                'storageUsed'  => 36980000000,
-                'activeBytes'  => 34850000000,
-                'trashBytes'   => 2130000000,
-                'fileCount'    => 2840,
-                'folderCount'  => 145,
-                'trashCount'   => 84,
-                'totalItems'   => 3069,
-                'itemLimit'    => 400000,
-                'quotaPercent' => round((3069 / 400000) * 100, 4),
-                'isDemo'       => true,
-            ],
-            [
-                'id'           => '0AJk2_demo_client_projects',
-                'name'         => 'Client Deliverables & Projects',
-                'createdTime'  => date('c', strtotime('-18 days')),
-                'storageUsed'  => 24260000000,
-                'activeBytes'  => 23110000000,
-                'trashBytes'   => 1150000000,
-                'fileCount'    => 1920,
-                'folderCount'  => 88,
-                'trashCount'   => 32,
-                'totalItems'   => 2040,
-                'itemLimit'    => 400000,
-                'quotaPercent' => round((2040 / 400000) * 100, 4),
-                'isDemo'       => true,
-            ],
-        ];
-
         $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
-        if (!$wsEmail) {
-            Response::json(['drives' => $demoDrives, 'provisioned' => true, 'email' => null]);
+        if (!$wsEmail || !GoogleWorkspaceService::isProvisioned($wsEmail)) {
+            Response::json(['drives' => [], 'provisioned' => false, 'email' => $wsEmail]);
             return;
         }
 
         $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
-        if (empty($drives)) {
-            $drives = $demoDrives;
-        }
-
-        Response::json(['drives' => $drives, 'provisioned' => true, 'email' => $wsEmail]);
+        Response::json(['drives' => $drives ?? [], 'provisioned' => true, 'email' => $wsEmail]);
     }
 
     public function createUserSharedDrive(Request $req): void

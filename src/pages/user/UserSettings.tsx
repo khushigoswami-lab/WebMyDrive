@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
     User, Lock, Bell, Loader2, Save, HardDrive,
     Monitor, Phone, Shield, Briefcase,
-    CheckCircle2, AlertCircle, Info, FolderOpen,
+    CheckCircle2, AlertCircle, AlertTriangle, Info, FolderOpen,
     Clock, MapPin, ShieldAlert, ShieldCheck, ExternalLink,
     RefreshCw, CalendarClock, ArrowRightLeft, AtSign, Trash2, X,
     Eye, EyeOff, FolderPlus, Users, Plus,
@@ -779,7 +780,7 @@ export default function UserSettings() {
     ];
 
     const [drivesLoading, setDrivesLoading] = useState(false);
-    const [sharedDrives, setSharedDrives] = useState<SharedDriveItem[]>(DEMO_SHARED_DRIVES);
+    const [sharedDrives, setSharedDrives] = useState<SharedDriveItem[]>([]);
     const [drivesProvisioned, setDrivesProvisioned] = useState(true);
 
     const [createDriveOpen, setCreateDriveOpen] = useState(false);
@@ -793,14 +794,10 @@ export default function UserSettings() {
         setDrivesLoading(true);
         api.get("/user/shared-drives")
             .then(d => {
-                if (d.drives && d.drives.length > 0) {
-                    setSharedDrives(d.drives);
-                } else {
-                    setSharedDrives(DEMO_SHARED_DRIVES);
-                }
+                setSharedDrives(d.drives || []);
                 setDrivesProvisioned(d.provisioned ?? true);
             })
-            .catch(() => { setSharedDrives(DEMO_SHARED_DRIVES); setDrivesProvisioned(true); })
+            .catch(() => { setSharedDrives([]); setDrivesProvisioned(true); })
             .finally(() => setDrivesLoading(false));
     }, []);
 
@@ -867,7 +864,7 @@ export default function UserSettings() {
     const totalActiveFiles = sharedDrives.reduce((acc, d) => acc + (d.fileCount ?? 0), 0);
     const totalTrashFiles = sharedDrives.reduce((acc, d) => acc + (d.trashCount ?? 0), 0);
     const totalItemsCount = sharedDrives.reduce((acc, d) => acc + (d.totalItems ?? d.fileCount ?? 0), 0);
-    const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (905 * 1024 * 1024 * 1024);
+    const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
     const hasDemoDrives = sharedDrives.some(d => d.isDemo);
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -1523,6 +1520,61 @@ export default function UserSettings() {
 
                     {/* ── Storage ─────────────────────────────────────────── */}
                     <TabsContent value="storage" className="space-y-4">
+                        {/* Storage Warning / Critical Limit Reached Banner */}
+                        {(() => {
+                            const used = storageData?.used ?? 0;
+                            const limit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
+                            const pct = limit > 0 ? (used / limit) : 0;
+                            if (pct >= 1.0) {
+                                return (
+                                    <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-lg bg-red-500/20 text-red-500 flex items-center justify-center shrink-0">
+                                                <AlertTriangle className="w-5 h-5" />
+                                            </div>
+                                            <div>
+                                                <h4 className="text-sm font-bold text-red-600 dark:text-red-400">Plan Storage Limit Reached (100%)</h4>
+                                                <p className="text-xs text-muted-foreground mt-0.5">
+                                                    You have used all {formatBytes(limit)} of your plan. File uploads and syncing are temporarily paused until you upgrade or free up space.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <Button size="sm" className="h-8 text-xs bg-red-600 hover:bg-red-700 text-white" asChild>
+                                                <Link to="/user/plans">Upgrade Plan</Link>
+                                            </Button>
+                                            <Button size="sm" variant="outline" className="h-8 text-xs border-red-500/30 text-red-600 hover:bg-red-500/10" asChild>
+                                                <a href="https://drive.google.com/drive/quota" target="_blank" rel="noopener noreferrer">
+                                                    Clean Up Drive <ExternalLink className="w-3.5 h-3.5 ml-1" />
+                                                </a>
+                                            </Button>
+                                        </div>
+                                    </div>
+                                );
+                            }
+                            if (pct >= 0.85) {
+                                return (
+                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-lg bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                                                <AlertTriangle className="w-5 h-5" />
+                                            </div>
+                                            <div>
+                                                <h4 className="text-sm font-bold text-amber-600 dark:text-amber-400">Storage Almost Full ({(pct * 100).toFixed(0)}% Used)</h4>
+                                                <p className="text-xs text-muted-foreground mt-0.5">
+                                                    You have used {formatBytes(used)} of {formatBytes(limit)}. Consider upgrading your plan or deleting unneeded files.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <Button size="sm" className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white shrink-0" asChild>
+                                            <Link to="/user/plans">Upgrade Storage</Link>
+                                        </Button>
+                                    </div>
+                                );
+                            }
+                            return null;
+                        })()}
+
                         <Card className="border-border shadow-sm">
                             <CardHeader>
                                 <CardTitle>Storage Usage</CardTitle>

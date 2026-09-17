@@ -18,6 +18,7 @@ import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { MONTHLY_BASE_PRICES, roundDiscountedPrice, getShortPlanName } from "@/lib/pricing";
 import "./plans-light.css";
 import { APP_DOMAIN } from "@/lib/api-config";
+import { cn } from "@/lib/utils";
 
 
 interface Plan {
@@ -726,15 +727,30 @@ export default function UserPlans() {
                                         )}
 
                                         <ul className="space-y-4 flex-1 pt-5 border-t border-border">
-                                            {features.map((f, idx) => (
-                                                <li key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between text-sm gap-1 sm:gap-4 text-muted-foreground">
-                                                    <div className="flex items-start sm:items-center">
-                                                        <Check className="w-4 h-4 text-primary mr-3 shrink-0 mt-0.5 sm:mt-0" />
-                                                        <span className="leading-snug">{f.label}</span>
-                                                    </div>
-                                                    <span className="font-semibold sm:text-right ml-7 sm:ml-0 text-foreground">{f.value}</span>
-                                                </li>
-                                            ))}
+                                            {features.map((f, idx) => {
+                                                const isMcp = f.label.toLowerCase().includes("mcp");
+                                                const isApi = f.label.toLowerCase().includes("api access");
+                                                return (
+                                                    <li key={idx} className={cn(
+                                                        "flex flex-col sm:flex-row sm:items-center justify-between text-sm gap-1 sm:gap-4",
+                                                        isMcp
+                                                            ? "text-purple-600 dark:text-purple-400 font-medium"
+                                                            : isApi
+                                                                ? "text-blue-600 dark:text-blue-400 font-medium"
+                                                                : "text-muted-foreground"
+                                                    )}>
+                                                        <div className="flex items-start sm:items-center">
+                                                            <Check className={cn("w-4 h-4 mr-3 shrink-0 mt-0.5 sm:mt-0", isMcp ? "text-purple-500" : isApi ? "text-blue-500" : "text-primary")} />
+                                                            <span className="leading-snug flex items-center gap-1.5">
+                                                                {isMcp && <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
+                                                                {isApi && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                                                {f.label}
+                                                            </span>
+                                                        </div>
+                                                        <span className="font-semibold sm:text-right ml-7 sm:ml-0 text-foreground">{f.value}</span>
+                                                    </li>
+                                                );
+                                            })}
                                         </ul>
                                     </div>
                                 </div>
@@ -818,15 +834,23 @@ export default function UserPlans() {
                                         </Button>
 
                                         <ul className="space-y-4 flex-1 pt-5" style={{ borderTop: "1px solid var(--plan-card-border, #e2e8f0)" }}>
-                                            {features.map((f, idx) => (
-                                                <li key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between text-sm w-full gap-1 sm:gap-4" style={{ color: "var(--plan-feature-color, #475569)" }}>
-                                                    <div className="flex items-start sm:items-center">
-                                                        <Check className="w-4 h-4 text-primary mr-3 shrink-0 mt-0.5 sm:mt-0" />
-                                                        <span className="leading-snug">{f.label}</span>
-                                                    </div>
-                                                    <span className="font-semibold sm:text-right ml-7 sm:ml-0" style={{ color: "var(--plan-feature-value-color, #1e293b)" }}>{f.value}</span>
-                                                </li>
-                                            ))}
+                                            {features.map((f, idx) => {
+                                                const isMcp = f.label.toLowerCase().includes("mcp");
+                                                const isApi = f.label.toLowerCase().includes("api access");
+                                                return (
+                                                    <li key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between text-sm w-full gap-1 sm:gap-4" style={{ color: isMcp ? "#7c3aed" : isApi ? "#2563eb" : "var(--plan-feature-color, #475569)", fontWeight: (isMcp || isApi) ? 600 : 400 }}>
+                                                        <div className="flex items-start sm:items-center">
+                                                            <Check className="w-4 h-4 mr-3 shrink-0 mt-0.5 sm:mt-0" style={{ color: isMcp ? "#7c3aed" : isApi ? "#2563eb" : "var(--primary)" }} />
+                                                            <span className="leading-snug flex items-center gap-1.5">
+                                                                {isMcp && <span className="inline-block w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
+                                                                {isApi && <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                                                {f.label}
+                                                            </span>
+                                                        </div>
+                                                        <span className="font-semibold sm:text-right ml-7 sm:ml-0" style={{ color: "var(--plan-feature-value-color, #1e293b)" }}>{f.value}</span>
+                                                    </li>
+                                                );
+                                            })}
                                         </ul>
                                     </div>
                                 </div>

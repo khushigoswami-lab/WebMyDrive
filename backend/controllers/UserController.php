@@ -243,7 +243,25 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
-        // Try Google Drive API first
+        // Resolve user's actual subscribed plan storage limit
+        $planRow = Database::queryOne(
+            'SELECT p.storageGB, p.name AS planName FROM `Workspace` w
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE w.userId = :uid AND w.status = \'ACTIVE\'
+             ORDER BY w.createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+        $userRow = Database::queryOne(
+            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
+            [':id' => $userId]
+        );
+
+        $planGb = (int)($planRow['storageGB'] ?? 0);
+        $planLimitBytes = $planGb > 0
+            ? ($planGb * 1024 * 1024 * 1024)
+            : ((int)($userRow['storageLimit'] ?? (500 * 1024 * 1024 * 1024)));
+
+        // Try Google Drive API for real user quota
         $ws = Database::queryOne(
             'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
@@ -257,14 +275,17 @@ class UserController
                 $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
                 if ($info) {
                     Response::json([
-                        'used'      => $info['used'],
-                        'limit'     => $info['limit'],
-                        'breakdown' => [
+                        'used'          => $info['used'],
+                        'limit'         => $planLimitBytes,
+                        'planLimit'     => $planLimitBytes,
+                        'planStorageGB' => $planGb ?: 500,
+                        'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
+                        'breakdown'     => [
                             'drive'      => $info['drive'],
                             'driveTrash' => $info['driveTrash'],
                             'mail'       => $info['mail'],
                         ],
-                        'source' => 'google',
+                        'source'        => 'google',
                     ]);
                     return;
                 }
@@ -272,15 +293,14 @@ class UserController
         }
 
         // Fallback: DB-stored values
-        $user = Database::queryOne(
-            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
-            [':id' => $userId]
-        );
         Response::json([
-            'used'      => (int) ($user['storageUsed']  ?? 0),
-            'limit'     => (int) ($user['storageLimit'] ?? 0),
-            'breakdown' => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
-            'source'    => 'db',
+            'used'          => (int) ($userRow['storageUsed'] ?? 0),
+            'limit'         => $planLimitBytes,
+            'planLimit'     => $planLimitBytes,
+            'planStorageGB' => $planGb ?: 500,
+            'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
+            'breakdown'     => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
+            'source'        => 'db',
         ]);
     }
 
@@ -320,16 +340,14 @@ class UserController
             [':uid' => $userId]
         );
 
-        $sessions = [];
-        foreach ($rows as $i => $s) {
-            $sessions[] = [
-                'id'        => (int) $s['id'],
-                'ip'        => $s['ipAddress'] ?? '—',
-                'device'    => self::parseUserAgent($s['userAgent'] ?? ''),
-                'createdAt' => $s['createdAt'],
-                'current'   => $i === 0,
+        $sessions = array_map(function (array $r): array {
+            return [
+                'id'        => (int) $r['id'],
+                'ip'        => $r['ipAddress'] ?? '—',
+                'device'    => self::parseUserAgent($r['userAgent'] ?? ''),
+                'createdAt' => $r['createdAt'],
             ];
-        }
+        }, $rows);
 
         Response::json(['sessions' => $sessions]);
     }
@@ -338,12 +356,13 @@ class UserController
     {
         $userId    = $req->user['userId'] ?? null;
         $sessionId = (int) ($req->params['id'] ?? 0);
-        if (!$userId) Response::error('Unauthorized', 401);
+        if (!$userId || !$sessionId) Response::error('Invalid request', 400);
 
         Database::execute(
-            'UPDATE "UserSession" SET revokedAt = NOW() WHERE id = :id AND userId = :uid AND revokedAt IS NULL',
-            [':id' => $sessionId, ':uid' => $userId]
+            'UPDATE "UserSession" SET revokedAt = NOW() WHERE id = :sid AND userId = :uid',
+            [':sid' => $sessionId, ':uid' => $userId]
         );
+
         Response::json(['success' => true]);
     }
 
@@ -359,41 +378,8 @@ class UserController
             [':uid' => $userId]
         );
 
-        $demoDrives = [
-            [
-                'id'           => '0AJk1_demo_marketing_team',
-                'name'         => 'Marketing & Brand Assets',
-                'createdTime'  => date('c', strtotime('-45 days')),
-                'storageUsed'  => 36980000000, // ~34.44 GB
-                'activeBytes'  => 34850000000, // ~32.45 GB
-                'trashBytes'   => 2130000000,  // ~1.98 GB
-                'fileCount'    => 2840,
-                'folderCount'  => 145,
-                'trashCount'   => 84,
-                'totalItems'   => 3069,
-                'itemLimit'    => 400000,
-                'quotaPercent' => round((3069 / 400000) * 100, 4),
-                'isDemo'       => true,
-            ],
-            [
-                'id'           => '0AJk2_demo_client_projects',
-                'name'         => 'Client Deliverables & Projects',
-                'createdTime'  => date('c', strtotime('-18 days')),
-                'storageUsed'  => 24260000000, // ~22.59 GB
-                'activeBytes'  => 23110000000, // ~21.52 GB
-                'trashBytes'   => 1150000000,  // ~1.07 GB
-                'fileCount'    => 1920,
-                'folderCount'  => 88,
-                'trashCount'   => 32,
-                'totalItems'   => 2040,
-                'itemLimit'    => 400000,
-                'quotaPercent' => round((2040 / 400000) * 100, 4),
-                'isDemo'       => true,
-            ],
-        ];
-
         if (!$ws) {
-            Response::json(['drives' => $demoDrives, 'provisioned' => true]);
+            Response::json(['drives' => [], 'provisioned' => false]);
             return;
         }
 
@@ -401,18 +387,13 @@ class UserController
         $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
 
         if (!GoogleWorkspaceService::isProvisioned($wsEmail)) {
-            Response::json(['drives' => $demoDrives, 'provisioned' => true]);
+            Response::json(['drives' => [], 'provisioned' => false]);
             return;
         }
 
         $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
 
-        // If no Shared Drives exist in the Google Workspace yet, provide Demo Shared Drives
-        if (empty($drives)) {
-            $drives = $demoDrives;
-        }
-
-        Response::json(['drives' => $drives, 'provisioned' => true]);
+        Response::json(['drives' => $drives ?? [], 'provisioned' => true]);
     }
 
     public function createSharedDrive(Request $req): void

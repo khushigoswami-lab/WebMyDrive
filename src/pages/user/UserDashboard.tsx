@@ -391,6 +391,46 @@ export default function UserDashboard() {
                         </div>
                     </div>
 
+                    {/* Storage limit alert banner if >= 85% or >= 100% */}
+                    {!storageLoading && limitBytes > 0 && pct >= 85 && (
+                        <div className={cn(
+                            "rounded-xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm",
+                            pct >= 100
+                                ? "bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400"
+                                : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400"
+                        )}>
+                            <div className="flex items-center gap-3">
+                                <AlertCircle className="w-5 h-5 shrink-0" />
+                                <div>
+                                    <p className="font-semibold">
+                                        {pct >= 100 ? "Storage Plan Quota Reached (100% Full)" : `Storage Plan Almost Full (${pct.toFixed(1)}% Used)`}
+                                    </p>
+                                    <p className="text-xs opacity-90">
+                                        {pct >= 100
+                                            ? "You have used your total plan quota. Uploading new files or receiving attachments may fail until you upgrade or clean up."
+                                            : "You are approaching your plan storage limit. Consider upgrading your plan or removing unnecessary files."}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <Link
+                                    to="/user/plans"
+                                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-white hover:bg-primary/90 transition-colors"
+                                >
+                                    Upgrade Plan
+                                </Link>
+                                <a
+                                    href="https://drive.google.com/drive/quota"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-current hover:bg-current/10 transition-colors flex items-center gap-1"
+                                >
+                                    Clean Up <ExternalLink className="w-3 h-3" />
+                                </a>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Quick Stats */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Storage Used — real data */}

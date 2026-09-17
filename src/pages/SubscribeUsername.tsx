@@ -418,7 +418,9 @@ export default function SubscribeUsernamePage() {
         {/* Auto-Renewal Choice */}
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
           <h2 className="text-lg font-bold text-slate-800 mb-1">Renewal preference</h2>
-          <p className="text-sm text-slate-500 mb-5">Choose how you'd like your subscription renewed when it expires.</p>
+          <p className="text-sm text-slate-500 mb-5">
+            Choose how you'd like your subscription renewed when it expires. Auto-renewal is tied to your {state?.billingPeriod === "yearly" ? "annual" : "monthly"} billing cycle.
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <button
               type="button"
@@ -435,11 +437,12 @@ export default function SubscribeUsernamePage() {
               </div>
               <div>
                 <div className="flex items-center gap-2 font-semibold text-slate-800">
-                  <RefreshCw className="w-4 h-4 text-blue-500" /> Enable Auto-Renewal
-                  <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded">Recommended</span>
+                  <RefreshCw className="w-4 h-4 text-blue-500" />
+                  <span>Auto-Renew ({state?.billingPeriod === "yearly" ? "Annual Cycle" : "Monthly Cycle"})</span>
+                  <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded">Auto Setup</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Never lose access to your files. We'll automatically renew your plan before it expires using your saved payment method.
+                  Automatically renews every {state?.billingPeriod === "yearly" ? "12 months" : "month"} matching your chosen billing cycle. Never lose access to your workspace files.
                 </p>
               </div>
             </button>
@@ -462,7 +465,7 @@ export default function SubscribeUsernamePage() {
                   <CalendarClock className="w-4 h-4 text-slate-500" /> I'll renew manually
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  We'll send you reminders at 30 days and 7 days before expiry so you can renew on your own schedule.
+                  We'll send you reminders before your {state?.billingPeriod === "yearly" ? "annual" : "monthly"} expiry so you can renew on your own schedule.
                 </p>
               </div>
             </button>

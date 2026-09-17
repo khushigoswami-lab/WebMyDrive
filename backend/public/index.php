@@ -125,6 +125,7 @@ $router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLook
 $router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
 $router->post('/api/admin/config', [AdminController::class, 'updateConfig'], $adminOnly);
 $router->get('/api/admin/kpis', [AdminController::class, 'getKpis'], $adminOnly);
+$router->get('/api/admin/revenue-timeline', [AdminController::class, 'getRevenueTimeline'], $adminOnly);
 $router->get('/api/admin/users', [AdminController::class, 'getUsers'], $managementAccess);
 $router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
 $router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
@@ -183,6 +184,7 @@ $router->post('/api/admin/existing-users/sync-google', [AdminController::class, 
 $router->get('/api/admin/existing-users', [AdminController::class, 'getExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/:id/import', [AdminController::class, 'importExistingUser'], $adminOnly);
 $router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
+$router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
 $router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
 $router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
 $router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);

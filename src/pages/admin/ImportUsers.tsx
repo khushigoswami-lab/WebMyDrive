@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   Download, CheckCircle2, Loader2, Copy,
-  Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload,
+  Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload, Zap,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -320,7 +320,7 @@ export default function ImportUsersPage() {
 
   const handleSync = async () => {
     if (!window.confirm(
-      "Sync will fetch all {APP_DOMAIN} accounts from Google Admin and update this list.\n\nExisting billing/plan data will NOT be overwritten.\n\nProceed?"
+      "Sync will fetch all accounts from Google Admin and update this list.\n\nExisting billing/plan data will NOT be overwritten.\n\nProceed?"
     )) return;
     setSyncing(true);
     setSyncResult(null);
@@ -333,6 +333,33 @@ export default function ImportUsersPage() {
       toast.error(e?.message ?? "Sync failed");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const [autoImporting, setAutoImporting] = useState(false);
+
+  const handleAutoImportAll = async () => {
+    if (pending.length === 0) {
+      toast.info("No pending users to import.");
+      return;
+    }
+    if (!window.confirm(
+      `Auto-import all ${pending.length} pending user accounts into WebMyDrive?\n\nEach user will receive portal access and their Google Workspace account will be linked automatically.\n\nProceed?`
+    )) return;
+    setAutoImporting(true);
+    try {
+      const res = await api.post("/admin/existing-users/auto-import-all", {});
+      const resResults = res.results || [];
+      if (resResults.length > 0) {
+        setResults(prev => [...resResults, ...prev]);
+        setShowResults(true);
+      }
+      toast.success(res.message || `Successfully processed auto-import for ${resResults.length} accounts!`);
+      load();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Auto-import failed");
+    } finally {
+      setAutoImporting(false);
     }
   };
 
@@ -366,9 +393,20 @@ export default function ImportUsersPage() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button
+            onClick={handleAutoImportAll}
+            disabled={autoImporting || loading || pending.length === 0}
+            className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm font-semibold"
+          >
+            {autoImporting
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Zap className="w-4 h-4 text-emerald-100" />}
+            {autoImporting ? "Auto-Importing…" : `⚡ Auto-Import All (${pending.length})`}
+          </Button>
+          <Button
             onClick={handleSync}
             disabled={syncing || loading}
-            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground"
+            variant="outline"
+            className="gap-2 border-border text-foreground hover:bg-surface-2"
           >
             {syncing
               ? <Loader2 className="w-4 h-4 animate-spin" />

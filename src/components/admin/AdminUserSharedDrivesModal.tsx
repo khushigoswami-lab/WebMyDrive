@@ -200,7 +200,7 @@ export default function AdminUserSharedDrivesModal({
   const totalActiveBytes = sharedDrives.reduce((acc, d) => acc + (d.activeBytes ?? d.storageUsed ?? 0), 0);
   const totalTrashBytes = sharedDrives.reduce((acc, d) => acc + (d.trashBytes ?? 0), 0);
   const totalItemsCount = sharedDrives.reduce((acc, d) => acc + (d.totalItems ?? d.fileCount ?? 0), 0);
-  const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (905 * 1024 * 1024 * 1024);
+  const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
   const hasDemoDrives = sharedDrives.some(d => d.isDemo);
 
   return (
