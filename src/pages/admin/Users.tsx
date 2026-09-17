@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -635,7 +634,7 @@ export default function UsersPage() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border bg-surface-2">
-                {["User Account", "Status", "Role / Plan", "Recovery Contact", "Rights", "Joined", "Actions"].map(h => (
+                {["User Account", "Status", "Role / Plan", "Recovery Contact", "Joined", "Actions"].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -702,39 +701,6 @@ export default function UsersPage() {
                         </div>
                       ) : (
                         <span className="text-muted-foreground/60 italic">—</span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      {user.role === "ADMIN" || user.role === "SUPERADMIN" ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-500/10 text-violet-600 border border-violet-500/20">
-                          <ShieldCheck className="w-3.5 h-3.5" /> Full Admin
-                        </span>
-                      ) : isSuperAdmin ? (
-                        <div className="flex items-center gap-2.5">
-                          <Switch
-                            checked={Boolean(user.hasAdminAccess)}
-                            disabled={togglingId === user.id}
-                            onCheckedChange={() => handleToggleManagement(user)}
-                            aria-label={`Toggle rights for ${user.email}`}
-                          />
-                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors ${
-                            user.hasAdminAccess
-                              ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                              : "bg-surface-3 text-muted-foreground border-border"
-                          }`}>
-                            {togglingId === user.id ? "..." : user.hasAdminAccess ? "On" : "Off"}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-                          user.hasAdminAccess
-                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                            : "bg-surface-3 text-muted-foreground border-border"
-                        }`}>
-                          <ShieldCheck className="w-3 h-3" />
-                          {user.hasAdminAccess ? "On" : "Off"}
-                        </span>
                       )}
                     </td>
 
@@ -814,6 +780,17 @@ export default function UsersPage() {
                           <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600 font-medium" onClick={() => setUserAuditLogsModal(user)}>
                             <History className="w-3.5 h-3.5" /> User Audit Logs
                           </DropdownMenuItem>
+
+                          {isSuperAdmin && user.role !== "ADMIN" && user.role !== "SUPERADMIN" && (
+                            <DropdownMenuItem
+                              className="gap-2 text-xs cursor-pointer text-violet-600 focus:text-violet-600 font-medium"
+                              onClick={() => handleToggleManagement(user)}
+                              disabled={togglingId === user.id}
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              {togglingId === user.id ? "Updating..." : user.hasAdminAccess ? "Revoke Management Access" : "Grant Management Access"}
+                            </DropdownMenuItem>
+                          )}
 
                           <DropdownMenuSeparator />
 
