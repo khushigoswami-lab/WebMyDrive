@@ -164,22 +164,22 @@ export default function UserRightsPermissions() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="w-full p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4 pb-4 border-b border-border">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
-          <h1 className="text-xl font-bold text-foreground">User Rights</h1>
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">User Rights &amp; Permissions</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Select the rights and features enabled for users.
+            Configure enabled capabilities and actions for users across the platform.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setAll(true)}
-            className="h-8 text-xs px-2.5 gap-1 border-border"
+            className="h-8 text-xs px-3 gap-1.5 border-border hover:bg-muted/50"
           >
             <CheckSquare className="w-3.5 h-3.5 text-emerald-500" /> Select All
           </Button>
@@ -187,7 +187,7 @@ export default function UserRightsPermissions() {
             variant="outline"
             size="sm"
             onClick={() => setAll(false)}
-            className="h-8 text-xs px-2.5 gap-1 border-border"
+            className="h-8 text-xs px-3 gap-1.5 border-border hover:bg-muted/50"
           >
             <Square className="w-3.5 h-3.5 text-muted-foreground" /> Deselect All
           </Button>
@@ -195,17 +195,17 @@ export default function UserRightsPermissions() {
             onClick={handleSave}
             disabled={saving || !hasChanges}
             size="sm"
-            className="h-8 text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold ml-1"
+            className="h-8 text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-4 shadow-xs"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Save
+            Save Changes
           </Button>
         </div>
       </div>
 
       {/* Section 1: User Actions */}
       <Card className="border-border shadow-xs">
-        <CardHeader className="py-3 px-4 border-b border-border bg-muted/20">
+        <CardHeader className="py-3 px-5 border-b border-border bg-muted/20">
           <CardTitle className="text-sm font-semibold text-foreground flex items-center justify-between">
             <span>User Actions</span>
             <span className="text-xs font-normal text-muted-foreground">
@@ -213,8 +213,8 @@ export default function UserRightsPermissions() {
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="p-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+        <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {USER_ACTIONS.map((item) => {
               const isChecked = Boolean(rights[item.key]);
               const Icon = item.icon;
@@ -223,17 +223,19 @@ export default function UserRightsPermissions() {
                 <label
                   key={item.key}
                   className={cn(
-                    "flex items-center gap-2.5 p-2 rounded-md cursor-pointer select-none transition-colors border",
+                    "flex items-center gap-3 p-3 rounded-lg cursor-pointer select-none transition-all border",
                     isChecked
-                      ? "bg-card hover:bg-muted/40 border-border/80"
-                      : "bg-muted/15 border-transparent opacity-60 hover:opacity-100"
+                      ? "bg-card hover:bg-muted/40 border-border shadow-2xs hover:border-primary/40"
+                      : "bg-muted/15 border-transparent opacity-60 hover:opacity-100 hover:border-border"
                   )}
                 >
                   <Checkbox
                     checked={isChecked}
                     onCheckedChange={() => toggle(item.key)}
                   />
-                  <Icon className={cn("w-4 h-4 shrink-0", item.iconColor)} />
+                  <div className="w-7 h-7 rounded-md bg-muted/60 border border-border flex items-center justify-center shrink-0">
+                    <Icon className={cn("w-3.5 h-3.5", item.iconColor)} />
+                  </div>
                   <span className="text-xs font-medium text-foreground truncate">
                     {item.title}
                   </span>
@@ -246,7 +248,7 @@ export default function UserRightsPermissions() {
 
       {/* Section 2: Portal & Self-Service */}
       <Card className="border-border shadow-xs">
-        <CardHeader className="py-3 px-4 border-b border-border bg-muted/20">
+        <CardHeader className="py-3 px-5 border-b border-border bg-muted/20">
           <CardTitle className="text-sm font-semibold text-foreground flex items-center justify-between">
             <span>Portal &amp; Self-Service</span>
             <span className="text-xs font-normal text-muted-foreground">
@@ -254,8 +256,8 @@ export default function UserRightsPermissions() {
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="p-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+        <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {PORTAL_FEATURES.map((item) => {
               const isChecked = Boolean(rights[item.key]);
               const Icon = item.icon;
@@ -264,17 +266,19 @@ export default function UserRightsPermissions() {
                 <label
                   key={item.key}
                   className={cn(
-                    "flex items-center gap-2.5 p-2 rounded-md cursor-pointer select-none transition-colors border",
+                    "flex items-center gap-3 p-3 rounded-lg cursor-pointer select-none transition-all border",
                     isChecked
-                      ? "bg-card hover:bg-muted/40 border-border/80"
-                      : "bg-muted/15 border-transparent opacity-60 hover:opacity-100"
+                      ? "bg-card hover:bg-muted/40 border-border shadow-2xs hover:border-primary/40"
+                      : "bg-muted/15 border-transparent opacity-60 hover:opacity-100 hover:border-border"
                   )}
                 >
                   <Checkbox
                     checked={isChecked}
                     onCheckedChange={() => toggle(item.key)}
                   />
-                  <Icon className={cn("w-4 h-4 shrink-0", item.iconColor)} />
+                  <div className="w-7 h-7 rounded-md bg-muted/60 border border-border flex items-center justify-center shrink-0">
+                    <Icon className={cn("w-3.5 h-3.5", item.iconColor)} />
+                  </div>
                   <span className="text-xs font-medium text-foreground truncate">
                     {item.title}
                   </span>
