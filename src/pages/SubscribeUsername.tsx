@@ -841,7 +841,7 @@ export default function SubscribeUsernamePage() {
                 ) : (
                   <div className="mt-3 text-center">
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center justify-center gap-1">
-                      <CheckCircle className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>All details validated — ready to complete order</span>
                     </p>
                   </div>
