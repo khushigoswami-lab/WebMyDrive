@@ -16,6 +16,7 @@ import {
   ArrowRight,
   KeyRound,
   Check,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -283,15 +284,18 @@ export default function AccountActivatePage() {
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
                       Choose Your Workspace Username
                     </label>
-                    <div className="flex rounded-2xl border border-slate-200 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 overflow-hidden transition-all">
+                    <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs">
+                      <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
+                        <User className="w-4 h-4" />
+                      </span>
                       <input
                         autoFocus
                         value={wmdIdInput}
                         onChange={(e) => handleIdChange(e.target.value)}
-                        placeholder="yourname"
-                        className="flex-1 px-4 py-3 text-slate-900 bg-white text-sm outline-none font-medium min-w-0 lowercase"
+                        placeholder="e.g. john.doe"
+                        className="flex-1 min-w-0 h-12 pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 placeholder:font-normal font-sans lowercase"
                       />
-                      <span className="px-4 py-3 text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 border-l border-slate-200 whitespace-nowrap select-none">
+                      <span className="pr-5 sm:pr-6 pl-2 text-slate-500 dark:text-slate-400 font-semibold text-sm sm:text-base select-none whitespace-nowrap shrink-0 font-sans tracking-tight pointer-events-none">
                         @{APP_DOMAIN}
                       </span>
                     </div>
