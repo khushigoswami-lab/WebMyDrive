@@ -33,6 +33,7 @@ checkout-test-output.txt
 # Build artifacts
 backend.zip
 *.zip
+unzip2.php
 
 # IDE metadata
 .lovable/

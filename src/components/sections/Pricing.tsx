@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Check } from "lucide-react";
+import { CheckCircle2, Sparkles, Tag, ShieldCheck, Zap, FileText, CreditCard, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlans, Plan } from "@/hooks/use-plans";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,17 +19,14 @@ function useIsDesktop() {
   return isDesktop;
 }
 
-const sharedFeatures = [
-  "Google Drive",
-  "Google Photos",
-  "Google Mails Login",
-  "Self Help Portal Access",
+const defaultGlobalFeatures = [
+  "Google Drive & Shared Drives",
+  "Google Photos Full Resolution",
+  "Native Google Mails Login",
+  "Self-Help Portal & Admin Tools",
+  "30-Day Version History & Rollback",
+  "Automated GST Invoice Generation",
 ];
-
-function parseAmount(price: string): number {
-  const value = Number(price.replace(/[^\d.]/g, ""));
-  return Number.isFinite(value) ? value : 0;
-}
 
 function formatInr(value: number, decimals = 0): string {
   return new Intl.NumberFormat("en-IN", {
@@ -41,207 +38,299 @@ function formatInr(value: number, decimals = 0): string {
 }
 
 function getPlanTitle(name: string): string {
-  const cleanName = name.replace(/^Cloud Storage\s*[–-]\s*/i, "").trim();
-  return `CLOUD STORAGE - ${cleanName.toUpperCase()}`;
+  const clean = name.replace(/^Cloud Storage\s*[–-]\s*/i, "").trim();
+  return clean ? clean.toUpperCase() : "CLOUD STORAGE";
 }
 
-function getStorageValue(storage: string): string {
-  return storage.replace(/\s*Combined Storage$/i, "").trim();
+function getStorageNumberAndUnit(storage: string) {
+  const clean = storage.replace(/\s*Combined Storage$/i, "").trim();
+  const parts = clean.split(" ");
+  if (parts.length >= 2) {
+    return { number: parts[0], unit: parts.slice(1).join(" ") };
+  }
+  return { number: clean, unit: "Storage" };
 }
 
 export function Pricing() {
   const { data: plans, isLoading, error } = usePlans();
-  const [billingPeriod, setBillingPeriod] = React.useState<'monthly' | 'yearly'>('yearly');
+  const [billingPeriod, setBillingPeriod] = React.useState<"monthly" | "yearly">("yearly");
   const [checkoutPlan, setCheckoutPlan] = React.useState<Plan | null>(null);
   const isDesktop = useIsDesktop();
-
-  const themeColors = [
-    {
-      button: "from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400",
-      pill: "bg-gradient-to-r from-cyan-600 to-blue-600 shadow-cyan-900/50",
-      couponBg: "bg-cyan-500/10 border-cyan-400/30",
-      couponText: "from-cyan-300 to-blue-300",
-      check: "text-cyan-400"
-    },
-    {
-      button: "from-fuchsia-500 to-purple-500 hover:from-fuchsia-400 hover:to-purple-400",
-      pill: "bg-gradient-to-r from-fuchsia-600 to-purple-600 shadow-fuchsia-900/50",
-      couponBg: "bg-fuchsia-500/10 border-fuchsia-400/30",
-      couponText: "from-fuchsia-300 to-purple-300",
-      check: "text-fuchsia-400"
-    },
-    {
-      button: "from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400",
-      pill: "bg-gradient-to-r from-orange-600 to-amber-600 shadow-orange-900/50",
-      couponBg: "bg-orange-500/10 border-orange-400/30",
-      couponText: "from-orange-300 to-amber-300",
-      check: "text-orange-400"
-    },
-    {
-      button: "from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400",
-      pill: "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-900/50",
-      couponBg: "bg-emerald-500/10 border-emerald-400/30",
-      couponText: "from-emerald-300 to-teal-300",
-      check: "text-emerald-400"
-    },
-  ];
 
   return (
     <section
       id="pricing"
-      className="py-24 bg-gradient-to-b from-blue-50/50 via-white to-blue-50/50 relative scroll-mt-24"
+      className="py-28 bg-gradient-to-b from-white via-blue-50/30 to-white relative scroll-mt-20 overflow-hidden"
     >
-      <div className="absolute top-0 right-1/4 w-[500px] h-[500px] bg-gradient-to-l from-indigo-100/40 to-transparent rounded-full blur-3xl -z-10" />
-      <div className="absolute bottom-0 right-0 w-96 h-96 bg-gradient-to-tl from-purple-100/30 to-transparent rounded-full blur-3xl -z-10" />
+      {/* Ambient background glows */}
+      <div className="absolute top-10 right-10 w-[550px] h-[550px] bg-gradient-to-br from-blue-200/30 via-indigo-200/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute bottom-10 left-10 w-[450px] h-[450px] bg-gradient-to-tr from-cyan-200/30 via-sky-100/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-14">
-          <h2 className="bg-gradient-to-r from-blue-500 to-purple-500 bg-clip-text text-transparent font-semibold tracking-wider uppercase text-sm mb-3">
-            Pricing
+        {/* Section Header */}
+        <div className="text-center max-w-3xl mx-auto mb-16">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
+            <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
+            <span>Transparent Cloud Capacity</span>
+          </div>
+
+          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-5">
+            Scalable storage plans for{" "}
+            <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
+              every workflow
+            </span>
           </h2>
-          <h3 className="text-3xl md:text-5xl font-display font-bold text-slate-900 mb-5">
-            Pick your cloud storage plan
-          </h3>
-          <p className="text-lg text-slate-600 mb-8">
-            Switch between monthly and annual billing.
+          <p className="text-lg text-slate-600 leading-relaxed mb-10">
+            Transparent INR pricing with zero hidden fees. Upgrade, downgrade, or cancel anytime with guaranteed pro-rata flexibility.
           </p>
 
-          <div className="flex justify-center gap-3 mb-2">
-            <button
-              onClick={() => setBillingPeriod('monthly')}
-              className={`px-6 py-2 rounded-full font-semibold transition-all ${billingPeriod === 'monthly'
-                ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+          {/* Billing Switcher */}
+          <div className="inline-flex flex-col sm:flex-row items-center gap-4 p-1.5 rounded-full bg-slate-100/90 border border-slate-200/80 shadow-inner">
+            <div className="flex items-center p-1 bg-white rounded-full shadow-sm border border-slate-200/60">
+              <button
+                type="button"
+                onClick={() => setBillingPeriod("monthly")}
+                className={`px-6 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 ${
+                  billingPeriod === "monthly"
+                    ? "bg-slate-900 text-white shadow-md"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
-            >
-              Monthly
-            </button>
-            <button
-              onClick={() => setBillingPeriod('yearly')}
-              className={`px-6 py-2 rounded-full font-semibold transition-all ${billingPeriod === 'yearly'
-                ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              >
+                Monthly Billing
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingPeriod("yearly")}
+                className={`px-6 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 ${
+                  billingPeriod === "yearly"
+                    ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
-            >
-              Yearly
-            </button>
+              >
+                <span>Annual Billing</span>
+                <span className="text-[10px] bg-emerald-500 text-white font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                  Save 40%
+                </span>
+              </button>
+            </div>
+            <span className="text-xs font-semibold text-emerald-700 px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-full hidden sm:inline-flex items-center gap-1">
+              <Zap className="w-3 h-3 text-emerald-600" />
+              Includes 2 months free with annual billing
+            </span>
           </div>
-          <p className="text-sm text-slate-500 mb-8">Save up to 40% with annual billing</p>
         </div>
 
-        {error || !plans || plans.length === 0 ? (
-          <div className="text-center p-10 bg-white rounded-3xl shadow-xl">
-            <p className="text-destructive font-semibold text-lg">Unable to load pricing plans.</p>
+        {/* Pricing Cards Grid */}
+        {error || (!isLoading && (!plans || plans.length === 0)) ? (
+          <div className="text-center p-12 bg-white rounded-3xl shadow-xl border border-slate-200 max-w-lg mx-auto">
+            <p className="text-rose-600 font-semibold text-lg mb-2">Unable to load current pricing plans.</p>
+            <p className="text-slate-500 text-sm mb-6">Please check your internet connection or try again.</p>
             <Button
               variant="outline"
-              className="mt-4"
+              className="rounded-xl px-6"
               onClick={() => window.location.reload()}
             >
-              Try Again
+              Retry
             </Button>
           </div>
         ) : (
-          <div className="rounded-3xl border border-gray-200 bg-white/50 overflow-hidden">
-            <div
-              className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-200 h-full"
-              style={isDesktop ? { gridTemplateColumns: `repeat(${plans?.length ?? 4}, minmax(0, 1fr))` } : undefined}
-            >
+          <div className="relative">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-5 items-stretch">
               {isLoading
                 ? Array(4)
-                  .fill(0)
-                  .map((_, index) => (
-                    <div key={index} className="p-8">
-                      <Skeleton className="h-6 w-full mb-8" />
-                      <Skeleton className="h-5 w-40 mx-auto mb-10" />
-                      <Skeleton className="h-12 w-32 mx-auto mb-4" />
-                      <Skeleton className="h-4 w-48 mx-auto mb-6" />
-                      <Skeleton className="h-11 w-full rounded-md mb-8" />
-                      <Skeleton className="h-px w-full mb-8" />
-                      <div className="space-y-4">
-                        <Skeleton className="h-4 w-4/5" />
-                        <Skeleton className="h-4 w-4/5" />
-                        <Skeleton className="h-4 w-4/5" />
-                        <Skeleton className="h-4 w-4/5" />
-                        <Skeleton className="h-4 w-4/5" />
+                    .fill(0)
+                    .map((_, index) => (
+                      <div key={index} className="p-8 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                        <Skeleton className="h-5 w-28" />
+                        <Skeleton className="h-12 w-36" />
+                        <Skeleton className="h-10 w-full" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-12 w-full rounded-2xl" />
                       </div>
-                    </div>
-                  ))
+                    ))
                 : plans?.map((plan, index) => {
-                  const isYearly = billingPeriod === 'yearly';
-                  const displayAmount = isYearly ? plan.yearlyPerMonth : plan.monthlyPrice;
-                  const theme = themeColors[index % themeColors.length];
+                    const isYearly = billingPeriod === "yearly";
+                    const displayAmount = isYearly ? plan.yearlyPerMonth : plan.monthlyPrice;
 
-                  // Plan features + global features (deduplicated)
-                  const customFeatures = plan.planFeatures ?? [];
-                  const globalToAdd = sharedFeatures.filter(g => !customFeatures.some(c => c.toLowerCase().includes(g.toLowerCase())));
-                  const featureList: string[] = customFeatures.length > 0
-                    ? [...customFeatures, ...globalToAdd]
-                    : [getStorageValue(plan.storage), ...sharedFeatures];
+                    // Automatically determine if highlighted:
+                    // plan flagged isBestSeller, or default middle popular plan (e.g. index 1 or 2)
+                    const isHighlighted = plan.isBestSeller || (plans.length > 2 && index === 1) || index === 2;
 
-                  return (
-                    <motion.div
-                      key={plan.id}
-                      initial={{ opacity: 0, y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.35, delay: index * 0.08 }}
-                      className="p-8 text-slate-900 relative bg-white flex flex-col h-full"
-                    >
-                      <h4 className="text-center text-sm font-semibold tracking-[0.2em] text-slate-700 mb-8 mt-2">
-                        {getPlanTitle(plan.name)}
-                      </h4>
+                    const storageInfo = getStorageNumberAndUnit(plan.storage);
 
-                      <p className="text-center text-slate-600 mb-10">
-                        {getStorageValue(plan.storage)}<br />Combined Storage
-                      </p>
+                    // Combine plan features with shared defaults
+                    const customFeatures = plan.planFeatures ?? [];
+                    const featuresToShow =
+                      customFeatures.length > 0
+                        ? customFeatures
+                        : defaultGlobalFeatures;
 
-                      <div className="text-center mb-7 relative">
-                        {plan.discount && (
-                          <span className={`absolute -top-7 left-1/2 -translate-x-1/2 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg whitespace-nowrap ${theme.pill}`}>
-                            {plan.discount}
-                          </span>
-                        )}
-                        <p className="text-5xl font-display font-bold text-slate-900">
-                          {formatInr(displayAmount)}
-                        </p>
-                        <div className="text-lg text-slate-600 mt-2 flex flex-col items-center gap-2">
-                          <span>{billingPeriod === 'monthly' ? 'Billed Monthly' : 'Per Month / Billed Annually'}</span>
-                          {plan.coupon && (
-                            <span className="text-sm tracking-wide mt-1">
-                              Use code:{" "}
-                              <span className={`font-bold border px-2 py-0.5 rounded text-transparent bg-clip-text bg-gradient-to-r shadow-sm ${theme.couponBg} ${theme.couponText}`}>
-                                {plan.coupon}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <ul className="space-y-4 flex-grow">
-                        {featureList.map((feature) => (
-                          <li key={`${plan.id}-${feature}`} className="flex items-center gap-3 text-slate-700">
-                            <Check className={`h-4 w-4 ${theme.check}`} />
-                            <span className="text-lg leading-none">{feature}</span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      <div className="my-9 h-px bg-slate-200" />
-
-                      <Button
-                        className={`w-full h-11 rounded-md text-sm font-semibold tracking-wide uppercase text-slate-950 bg-gradient-to-r ${theme.button} shadow-lg shadow-black/25 mt-2`}
-                        onClick={() => setCheckoutPlan(plan)}
+                    return (
+                      <motion.div
+                        key={plan.id}
+                        initial={{ opacity: 0, y: 20 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true }}
+                        transition={{ duration: 0.4, delay: index * 0.08 }}
+                        className={`relative rounded-3xl p-7 sm:p-8 flex flex-col justify-between transition-all duration-300 ${
+                          isHighlighted
+                            ? "bg-gradient-to-b from-white via-blue-50/40 to-white border-2 border-blue-600 shadow-2xl shadow-blue-600/15 lg:-translate-y-2.5 z-10"
+                            : "bg-white border border-slate-200/90 shadow-lg hover:shadow-xl hover:border-blue-300"
+                        }`}
                       >
-                        Subscribe
-                      </Button>
-                    </motion.div>
-                  );
-                })}
+                        {/* Most Popular Floating Pill */}
+                        {isHighlighted && (
+                          <div className="absolute -top-4 left-1/2 -translate-x-1/2">
+                            <span className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-500/30">
+                              <Sparkles className="w-3 h-3 text-cyan-300" />
+                              Most Popular
+                            </span>
+                          </div>
+                        )}
+
+                        <div>
+                          {/* Top: Plan Name & Storage */}
+                          <div className="flex items-center justify-between gap-2 mb-4">
+                            <span className="text-xs font-bold tracking-wider uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
+                              {getPlanTitle(plan.name)}
+                            </span>
+                            {plan.discount && (
+                              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                {plan.discount}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Storage Capacity Hero */}
+                          <div className="mb-6">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-4xl sm:text-5xl font-black text-slate-900 tracking-tight font-display">
+                                {storageInfo.number}
+                              </span>
+                              <span className="text-xl sm:text-2xl font-bold text-blue-600">
+                                {storageInfo.unit}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1 font-medium">
+                              Combined Google Drive, Photos & Workspace
+                            </p>
+                          </div>
+
+                          {/* Pricing Block */}
+                          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 mb-6">
+                            <div className="flex items-baseline gap-1">
+                              <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                                {formatInr(displayAmount)}
+                              </span>
+                              <span className="text-xs text-slate-500 font-medium">
+                                /month
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {isYearly
+                                ? `Billed annually (${formatInr(plan.yearlyTotal)}/year)`
+                                : "Billed monthly, cancel anytime"}
+                            </p>
+
+                            {plan.coupon && (
+                              <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                                <span className="text-slate-500 flex items-center gap-1">
+                                  <Tag className="w-3 h-3 text-indigo-500" />
+                                  Coupon Code:
+                                </span>
+                                <span className="font-mono font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                                  {plan.coupon}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Feature List */}
+                          <div className="mb-8">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                              Included Capabilities:
+                            </p>
+                            <ul className="space-y-3">
+                              {featuresToShow.map((feat, fi) => (
+                                <li key={fi} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                                  <span className="leading-snug">{feat}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+
+                        {/* Card CTA Button */}
+                        <div>
+                          <Button
+                            onClick={() => setCheckoutPlan(plan)}
+                            className={`w-full h-12 rounded-2xl font-bold text-sm tracking-wide transition-all duration-200 flex items-center justify-center gap-2 ${
+                              isHighlighted
+                                ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02]"
+                                : "bg-slate-900 hover:bg-slate-800 text-white shadow-md hover:scale-[1.01]"
+                            }`}
+                          >
+                            <span>Subscribe to Plan</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </Button>
+                          <p className="text-[11px] text-center text-slate-400 mt-2.5 font-medium">
+                            Instant setup • No card needed for inquiry
+                          </p>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
             </div>
           </div>
         )}
+
+        {/* Trust Badges Strip Below Pricing */}
+        <div className="mt-16 pt-10 border-t border-slate-200/80 grid grid-cols-2 md:grid-cols-4 gap-6 text-slate-600 text-xs sm:text-sm">
+          <div className="flex items-center gap-3 justify-center">
+            <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">256-Bit SSL Checkout</p>
+              <p className="text-[11px] text-slate-500">Bank-grade transaction security</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 justify-center">
+            <div className="w-9 h-9 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-200">
+              <FileText className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">Official GST Invoices</p>
+              <p className="text-[11px] text-slate-500">Claim 18% input tax credit</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 justify-center">
+            <div className="w-9 h-9 rounded-full bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0 border border-cyan-200">
+              <Zap className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">Instant Provisioning</p>
+              <p className="text-[11px] text-slate-500">Active in under 60 seconds</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 justify-center">
+            <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200">
+              <CreditCard className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">UPI, Cards & NetBanking</p>
+              <p className="text-[11px] text-slate-500">All major Indian payment methods</p>
+            </div>
+          </div>
+        </div>
       </div>
 
+      {/* Checkout Drawer Component */}
       <CheckoutSheet
         open={!!checkoutPlan}
         onClose={() => setCheckoutPlan(null)}

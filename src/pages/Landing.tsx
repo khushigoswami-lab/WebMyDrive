@@ -8,12 +8,20 @@ import { Pricing } from "@/components/sections/Pricing";
 import { FAQ } from "@/components/sections/FAQ";
 import { Contact } from "@/components/sections/Contact";
 import { useNavigate } from "react-router-dom";
+import { Sparkles, ArrowRight, ShieldCheck, KeyRound, CheckCircle2 } from "lucide-react";
 
 export default function Landing() {
   const navigate = useNavigate();
 
+  const scrollToPricing = () => {
+    const el = document.getElementById("pricing");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
   return (
-    <div className="min-h-screen flex flex-col font-sans selection:bg-primary/20 selection:text-primary">
+    <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-white">
       <Navbar />
       <main className="flex-1">
         <Hero />
@@ -22,21 +30,68 @@ export default function Landing() {
         <HowItWorks />
         <Pricing />
 
-        {/* ── Ready to get started CTA ── mirrors webmydrive.com below plans ── */}
-        <section className="py-16 bg-[#f8f9fc] border-t border-slate-200">
-          <div className="max-w-4xl mx-auto px-4 text-center">
-            <p className="text-2xl font-normal text-[#475569] mb-4">
-              Ready to get started with Google Workspace?
-            </p>
-            <p className="text-xl text-[#64748b] mb-6">
-              Choose a plan above to subscribe and activate your account
-            </p>
-            <button
-              onClick={() => navigate("/activate")}
-              className="text-[#1fb6ff] font-semibold text-xl hover:text-[#0ea5e9] hover:underline transition-colors"
-            >
-              Already purchased, click here to Activate the account
-            </button>
+        {/* ── High-Converting Ambient CTA Banner ── */}
+        <section className="py-20 bg-gradient-to-b from-white via-slate-50 to-white relative overflow-hidden">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 border border-slate-800 p-8 sm:p-12 md:p-16 text-center text-white shadow-2xl overflow-hidden">
+              {/* Mesh background glows */}
+              <div className="absolute top-0 right-1/4 w-[400px] h-[300px] bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute bottom-0 left-1/4 w-[400px] h-[300px] bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
+
+              <div className="relative z-10 max-w-3xl mx-auto">
+                {/* Badge */}
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/10 border border-blue-400/30 text-cyan-300 text-xs font-semibold tracking-wide uppercase shadow-sm mb-6">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-300 animate-pulse" />
+                  <span>Instant Cloud Deployment</span>
+                </div>
+
+                <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-6 leading-tight">
+                  Ready to Supercharge Your Storage with{" "}
+                  <span className="bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-300 bg-clip-text text-transparent">
+                    Google Workspace?
+                  </span>
+                </h2>
+
+                <p className="text-base sm:text-lg text-slate-300 mb-10 leading-relaxed max-w-2xl mx-auto">
+                  Pick your desired storage capacity above and start uploading immediately, or activate an existing subscription order key in seconds.
+                </p>
+
+                {/* Action Buttons */}
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-10">
+                  <button
+                    onClick={scrollToPricing}
+                    className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-blue-500 via-indigo-600 to-cyan-500 hover:from-blue-400 hover:to-indigo-500 text-white font-bold text-base shadow-xl shadow-blue-500/30 hover:shadow-2xl hover:scale-105 transition-all duration-200 flex items-center justify-center gap-2"
+                  >
+                    <span>View All Plans & Subscribe</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    onClick={() => navigate("/activate")}
+                    className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-base backdrop-blur-md shadow-md hover:border-white/30 hover:scale-105 transition-all duration-200 flex items-center justify-center gap-2"
+                  >
+                    <KeyRound className="w-4 h-4 text-cyan-300" />
+                    <span>Already Purchased? Activate Here</span>
+                  </button>
+                </div>
+
+                {/* Micro Assurance Checklist */}
+                <div className="flex flex-wrap items-center justify-center gap-6 text-xs sm:text-sm text-slate-400 font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    Instant Provisioning
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                    256-Bit AES Data Security
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    100% Tax Deductible (GST)
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
