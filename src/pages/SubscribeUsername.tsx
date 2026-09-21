@@ -9,8 +9,6 @@ import {
   Loader2,
   CheckCircle2,
   XCircle,
-  RefreshCw,
-  CalendarClock,
   ShieldCheck,
   Sparkles,
   ArrowRight,
@@ -19,6 +17,12 @@ import {
   KeyRound,
   FileText,
   Building2,
+  Zap,
+  Calendar,
+  HardDrive,
+  Info,
+  CheckCircle,
+  HelpCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,6 +73,21 @@ function validatePassword(pw: string): { ok: boolean; errors: string[] } {
   if (!/[0-9]/.test(pw)) errors.push("one number");
   if (!/[^A-Za-z0-9]/.test(pw)) errors.push("one special character");
   return { ok: errors.length === 0, errors };
+}
+
+function getPasswordStrength(pw: string): { score: number; label: string; color: string; width: string } {
+  if (!pw) return { score: 0, label: "Not entered", color: "bg-slate-200 dark:bg-slate-800", width: "w-0" };
+  let s = 0;
+  if (pw.length >= 8) s += 1;
+  if (pw.length >= 12) s += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) s += 1;
+  if (/[0-9]/.test(pw)) s += 1;
+  if (/[^A-Za-z0-9]/.test(pw)) s += 1;
+
+  if (s <= 2) return { score: 1, label: "Weak", color: "bg-rose-500", width: "w-1/4" };
+  if (s <= 3) return { score: 2, label: "Fair", color: "bg-amber-500", width: "w-2/4" };
+  if (s <= 4) return { score: 3, label: "Good", color: "bg-blue-500", width: "w-3/4" };
+  return { score: 4, label: "Strong & Secure", color: "bg-emerald-500", width: "w-full" };
 }
 
 export default function SubscribeUsernamePage() {
@@ -122,6 +141,23 @@ export default function SubscribeUsernamePage() {
     [username]
   );
 
+  // Generate smart username suggestions from customer's name
+  const nameSuggestions = useMemo(() => {
+    if (!state?.firstName) return [];
+    const f = state.firstName.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const l = (state.lastName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const suggestions: string[] = [];
+    if (f && l) {
+      suggestions.push(`${f}.${l}`);
+      suggestions.push(`${f}${l}`);
+      suggestions.push(`${f.charAt(0)}${l}`);
+    } else if (f) {
+      suggestions.push(f);
+      suggestions.push(`${f}wmd`);
+    }
+    return suggestions.filter((s) => s.length >= 3).slice(0, 3);
+  }, [state?.firstName, state?.lastName]);
+
   useEffect(() => {
     if (!normalizedUsername || normalizedUsername.length < 3) {
       setAvailability({ status: "idle" });
@@ -144,6 +180,7 @@ export default function SubscribeUsernamePage() {
   }, [normalizedUsername]);
 
   const pwCheck = validatePassword(password);
+  const pwStrength = getPasswordStrength(password);
   const pwMatch = password !== "" && password === confirm;
   const canProceed =
     availability.status === "available" && pwCheck.ok && pwMatch && !isProcessing && state !== null;
@@ -290,165 +327,274 @@ export default function SubscribeUsernamePage() {
       minimumFractionDigits: 2,
     }).format(n);
 
+  // Financial calculations
+  const taxableBase = state.amount / 1.18;
+  const gstAmount = state.amount - taxableBase;
+
   return (
-    <div className={cn("min-h-screen bg-slate-50/70 pb-20 font-sans selection:bg-blue-500/20", isDark && "bg-slate-950")}>
-      {/* Top Header & Checkout Stepper */}
-      <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigate("/")}>
-            <WmdLogo size="sm" />
+    <div
+      className={cn(
+        "min-h-screen relative font-sans selection:bg-blue-500/20 text-slate-900 bg-slate-50/70 dark:bg-slate-950 dark:text-slate-100 pb-24",
+        isDark && "dark"
+      )}
+    >
+      {/* Ambient Lighting Meshes for Depth */}
+      <div className="absolute -top-32 left-1/4 w-[600px] h-[400px] bg-gradient-to-tr from-blue-500/10 via-sky-400/10 to-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] bg-indigo-500/10 via-purple-500/5 to-cyan-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+
+      {/* Modern Frosted Top Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => navigate("/")}
+              className="group flex items-center gap-2 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              title="Return to WebMyDrive"
+            >
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-center group-hover:border-blue-500/40 transition-colors">
+                <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+              </div>
+              <WmdLogo size="sm" />
+            </button>
           </div>
 
-          {/* Stepper */}
-          <div className="hidden sm:flex items-center gap-3 text-xs font-semibold">
-            <div className="flex items-center gap-1.5 text-emerald-600">
-              <span className="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center font-bold text-[10px]">
+          {/* Stepper with Connecting Bar */}
+          <div className="hidden md:flex items-center gap-3 text-xs font-semibold">
+            {/* Step 1 */}
+            <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/50 px-3 py-1.5 rounded-full">
+              <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-[10px]">
                 ✓
               </span>
-              <span>1. Plan & Billing</span>
+              <span>1. Plan & Details</span>
             </div>
-            <span className="text-slate-300">──</span>
-            <div className="flex items-center gap-1.5 text-blue-600 font-bold">
-              <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px]">
-                2
+
+            <div className="w-6 h-0.5 bg-emerald-300 dark:bg-emerald-800" />
+
+            {/* Step 2 (Active) */}
+            <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-300 dark:border-blue-700 px-3.5 py-1.5 rounded-full shadow-xs">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
               </span>
-              <span>2. Choose Username</span>
+              <span className="font-bold">2. Google Workspace ID & Password</span>
             </div>
-            <span className="text-slate-300">──</span>
-            <div className="flex items-center gap-1.5 text-slate-400">
-              <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-[10px]">
+
+            <div className="w-6 h-0.5 bg-slate-200 dark:bg-slate-800" />
+
+            {/* Step 3 */}
+            <div className="flex items-center gap-2 text-slate-400 dark:text-slate-500 px-3 py-1.5">
+              <span className="w-4 h-4 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500 flex items-center justify-center text-[10px]">
                 3
               </span>
               <span>3. Payment</span>
             </div>
           </div>
 
+          {/* Right Action Group */}
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>256-Bit SSL Secured</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-full">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span>256-Bit SSL Encrypted</span>
             </div>
-            <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={12} />
+            <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={14} />
           </div>
         </div>
       </header>
 
-      {/* Main Content Layout */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10">
+      {/* Main Container */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 lg:pt-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Username & Password Configuration */}
+
+          {/* LEFT COLUMN: Configuration Cards */}
           <div className="lg:col-span-7 space-y-6">
-            {/* Step 1: Username Card */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-7 sm:p-8">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                  <User className="w-5 h-5" />
+
+            {/* Card 1: Google Workspace ID Creation */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-start justify-between gap-4 mb-6">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20 shrink-0">
+                    <User className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                        Choose your Google Workspace ID
+                      </h2>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                      This will be your primary login for Google Drive, Photos, and Workspace tools.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 font-display">
-                    Create your Google Workspace ID
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500">
-                    This will be your permanent login and Google Drive email address.
-                  </p>
-                </div>
+
+                <span className="hidden sm:inline-block text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800 px-3 py-1 rounded-full whitespace-nowrap">
+                  Step 1 of 2
+                </span>
               </div>
 
-              {/* Username Input Group */}
-              <div className="mt-6">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2 block">
-                  Desired Username
-                </label>
-                <div className="flex rounded-2xl border border-slate-200 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 overflow-hidden transition-all">
+              {/* Username Input Field */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Desired Username / Email Prefix
+                  </label>
+                  <span className="text-[11px] text-slate-400 font-medium">
+                    Lowercase letters, numbers, dot (.) and hyphen (-)
+                  </span>
+                </div>
+
+                <div className="flex rounded-2xl border-2 border-slate-200 dark:border-slate-800 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 overflow-hidden transition-all bg-white dark:bg-slate-950">
                   <Input
-                    placeholder="yourname"
+                    placeholder="e.g. john.doe"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    className="h-12 border-0 rounded-none lowercase text-sm font-medium pl-4 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    className="h-13 border-0 rounded-none lowercase text-base font-semibold pl-4.5 text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
                     autoFocus
                   />
-                  <div className="h-12 flex items-center px-4 bg-slate-100/80 border-l border-slate-200 text-slate-600 font-bold text-xs sm:text-sm select-none">
+                  <div className="h-13 flex items-center px-4.5 bg-slate-100 dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold font-mono text-sm sm:text-base select-none">
                     {DOMAIN}
                   </div>
                 </div>
 
-                {/* Real-time availability indicator */}
-                <div className="mt-3 min-h-[26px] text-xs font-semibold">
+                {/* Name-based Quick Suggestions if input is empty */}
+                {!username && nameSuggestions.length > 0 && (
+                  <div className="flex items-center gap-2 pt-1 flex-wrap text-xs text-slate-500">
+                    <span className="text-slate-400 font-medium">Suggested for you:</span>
+                    {nameSuggestions.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => setUsername(sug)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-mono font-semibold transition-all cursor-pointer"
+                      >
+                        {sug}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Real-time Status Alert */}
+                <div className="min-h-[32px] pt-1 text-xs">
                   {availability.status === "checking" && (
-                    <div className="flex items-center gap-2 text-slate-500">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                      <span>Checking availability on Google Cloud directory…</span>
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-xl animate-pulse">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                      <span className="font-medium">Querying Google Cloud directory for availability…</span>
                     </div>
                   )}
+
                   {availability.status === "available" && (
-                    <div className="flex items-center gap-2 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span><strong>{availability.email}</strong> is available and reserved!</span>
+                    <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-4 py-2.5 rounded-xl shadow-xs">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm">
+                          <span className="font-mono">{availability.email}</span> is available!
+                        </p>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                          Reserved for instant provisioning upon checkout completion.
+                        </p>
+                      </div>
                     </div>
                   )}
+
                   {availability.status === "taken" && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 space-y-1.5">
+                    <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 space-y-2">
                       <div className="flex items-center gap-2">
                         <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                        <span>This username is already registered.</span>
+                        <span className="font-bold text-sm">This username is already taken.</span>
                       </div>
                       {availability.suggestions.length > 0 && (
-                        <div className="text-xs text-slate-600 pt-1">
-                          <span>Recommended available options: </span>
-                          {availability.suggestions.map((s, i) => (
-                            <button
-                              key={s}
-                              type="button"
-                              onClick={() => setUsername(s.replace(DOMAIN, ""))}
-                              className="font-bold text-blue-600 hover:underline mx-1"
-                            >
-                              {s}
-                              {i < availability.suggestions.length - 1 ? "," : ""}
-                            </button>
-                          ))}
+                        <div className="text-xs pt-1">
+                          <span className="text-slate-600 dark:text-slate-400">Available variations: </span>
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {availability.suggestions.map((s) => (
+                              <button
+                                key={s}
+                                type="button"
+                                onClick={() => setUsername(s.replace(DOMAIN, ""))}
+                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-mono font-bold hover:bg-rose-100 transition-colors"
+                              >
+                                {s}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
                   )}
+
                   {availability.status === "error" && (
-                    <div className="text-rose-600 text-xs">{availability.message}</div>
+                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 text-rose-600 text-xs font-semibold">
+                      {availability.message}
+                    </div>
                   )}
                 </div>
+
+                {/* Live Account Preview Chip */}
+                {availability.status === "available" && (
+                  <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-sky-50/60 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-600 dark:text-blue-400 font-display text-lg shadow-xs">
+                        G
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                          Active Google Workspace Account Identity
+                        </p>
+                        <p className="font-mono font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
+                          {availability.email}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-white dark:bg-slate-900 px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-800 shadow-2xs whitespace-nowrap">
+                      Ready to Link ✓
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Step 2: Password Card */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-7 sm:p-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                  <KeyRound className="w-5 h-5" />
+            {/* Card 2: Password Setup */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-start justify-between gap-4 mb-6">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center font-bold shadow-md shadow-indigo-500/20 shrink-0">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                      Set your account password
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                      You will use this password to sign in directly to Google Drive, Photos, and Gmail.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 font-display">
-                    Set your secure password
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500">
-                    Used to sign in directly to Google Drive, Photos, and your WebMyDrive portal.
-                  </p>
-                </div>
+
+                <span className="hidden sm:inline-block text-[11px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 px-3 py-1 rounded-full whitespace-nowrap">
+                  Step 2 of 2
+                </span>
               </div>
 
+              {/* Password Inputs Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 mb-1.5 block">Password</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                    Create Password
+                  </label>
                   <div className="relative">
                     <Input
                       type={showPw ? "text" : "password"}
                       placeholder="Enter strong password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="h-11 rounded-xl border-slate-200 pr-10 text-sm focus:border-blue-500"
+                      className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pr-10 text-sm font-medium focus:border-blue-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPw((v) => !v)}
                       aria-label={showPw ? "Hide password" : "Show password"}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
                     >
                       {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -456,201 +602,264 @@ export default function SubscribeUsernamePage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 mb-1.5 block">Confirm Password</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                    Confirm Password
+                  </label>
                   <Input
                     type={showPw ? "text" : "password"}
                     placeholder="Repeat password"
                     value={confirm}
                     onChange={(e) => setConfirm(e.target.value)}
-                    className="h-11 rounded-xl border-slate-200 text-sm focus:border-blue-500"
+                    className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm font-medium focus:border-blue-500"
                   />
                 </div>
               </div>
 
-              {/* Password Requirement Checklist */}
-              <div className="mt-5 p-3.5 rounded-2xl bg-slate-50 border border-slate-100 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+              {/* Password Strength Meter */}
+              {password && (
+                <div className="mt-4 pt-2">
+                  <div className="flex items-center justify-between text-xs mb-1.5 font-semibold">
+                    <span className="text-slate-500">Password Strength:</span>
+                    <span
+                      className={cn(
+                        "font-bold",
+                        pwStrength.score >= 3 ? "text-emerald-600" : pwStrength.score === 2 ? "text-amber-600" : "text-rose-600"
+                      )}
+                    >
+                      {pwStrength.label}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div className={cn("h-full transition-all duration-300", pwStrength.color, pwStrength.width)} />
+                  </div>
+                </div>
+              )}
+
+              {/* Password Requirement Checklist Pills */}
+              <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                 {[
                   ["8+ characters", password.length >= 8],
                   ["One letter", /[A-Za-z]/.test(password)],
                   ["One number", /[0-9]/.test(password)],
-                  ["Special char", /[^A-Za-z0-9]/.test(password)],
+                  ["Special character", /[^A-Za-z0-9]/.test(password)],
                   ["Passwords match", pwMatch],
                 ].map(([label, ok]) => (
-                  <div key={label as string} className="flex items-center gap-1.5 font-medium">
-                    {ok ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    ) : (
-                      <div className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" />
+                  <div
+                    key={label as string}
+                    className={cn(
+                      "flex items-center gap-2 p-2 rounded-xl border transition-all text-xs font-semibold",
+                      ok
+                        ? "bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400"
                     )}
-                    <span className={ok ? "text-emerald-700 font-bold" : "text-slate-500"}>
-                      {label}
-                    </span>
+                  >
+                    {ok ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <div className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-700 shrink-0" />
+                    )}
+                    <span>{label}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Step 3: Renewal Preference */}
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-7 sm:p-8">
-              <h3 className="text-base font-bold text-slate-900 mb-1">
-                Subscription Renewal Setting
-              </h3>
-              <p className="text-xs text-slate-500 mb-4">
-                Automated continuous storage vs manual renewal reminders.
-              </p>
+            {/* Card 3: Subscription Renewal Preference */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+                    Subscription Renewal Preference
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Choose how you want to handle subsequent storage renewals.
+                  </p>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* Auto Renew Tile */}
                 <button
                   type="button"
                   onClick={() => setAutoRenew(true)}
-                  className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                  className={cn(
+                    "p-5 rounded-2xl border-2 text-left transition-all relative cursor-pointer",
                     autoRenew
-                      ? "border-blue-600 bg-blue-50/50 shadow-sm"
-                      : "border-slate-200 hover:border-blue-200"
-                  }`}
+                      ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-sm"
+                      : "border-slate-200 dark:border-slate-800 hover:border-blue-200 dark:hover:border-blue-900 bg-white dark:bg-slate-900"
+                  )}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-xs uppercase tracking-wider text-blue-700 bg-blue-100/60 px-2 py-0.5 rounded-full">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-blue-600" />
                       Recommended
                     </span>
                     <div
-                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                        autoRenew ? "border-blue-600 bg-blue-600" : "border-slate-300"
-                      }`}
+                      className={cn(
+                        "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all",
+                        autoRenew ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-slate-700"
+                      )}
                     >
-                      {autoRenew && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      {autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
                   </div>
-                  <p className="font-bold text-slate-900 text-sm">Automated Renewal</p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Zero disruption to your Google Workspace team storage files.
+                  <p className="font-bold text-slate-900 dark:text-white text-base">Automated Renewal</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    Zero disruption to your Google Workspace files. Renews seamlessly at expiration with instant notification.
                   </p>
                 </button>
 
+                {/* Manual Renew Tile */}
                 <button
                   type="button"
                   onClick={() => setAutoRenew(false)}
-                  className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                  className={cn(
+                    "p-5 rounded-2xl border-2 text-left transition-all relative cursor-pointer",
                     !autoRenew
-                      ? "border-slate-800 bg-slate-50 shadow-sm"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
+                      ? "border-slate-800 dark:border-slate-400 bg-slate-50 dark:bg-slate-800/40 shadow-sm"
+                      : "border-slate-200 dark:border-slate-800 hover:border-slate-300 bg-white dark:bg-slate-900"
+                  )}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-xs uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                      Manual
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-slate-500" />
+                      Manual Notice
                     </span>
                     <div
-                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                        !autoRenew ? "border-slate-800 bg-slate-800" : "border-slate-300"
-                      }`}
+                      className={cn(
+                        "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all",
+                        !autoRenew ? "border-slate-800 dark:border-slate-400 bg-slate-800 dark:bg-slate-400 text-white dark:text-slate-900" : "border-slate-300 dark:border-slate-700"
+                      )}
                     >
-                      {!autoRenew && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      {!autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
                   </div>
-                  <p className="font-bold text-slate-900 text-sm">Manual Renewal</p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Email reminders sent 14 days before subscription expiry.
+                  <p className="font-bold text-slate-900 dark:text-white text-base">Manual Renewal</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    You will receive payment link reminders 14 days and 7 days prior to expiry via email and SMS.
                   </p>
                 </button>
               </div>
             </div>
+
           </div>
 
-          {/* Right Column: Sticky Order Summary & Payment CTA */}
+          {/* RIGHT COLUMN: Sticky Order Summary & Pay Action */}
           <div className="lg:col-span-5 sticky top-24 space-y-6">
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xl shadow-slate-200/60 p-6 sm:p-7">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Order Summary
-                </span>
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-200/60 dark:shadow-none p-6 sm:p-7">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Order Summary
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={handleEdit}
-                  className="text-xs font-bold text-blue-600 hover:underline"
+                  className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  Edit Plan
+                  <span>Edit Plan</span>
                 </button>
               </div>
 
-              {/* Plan Item */}
-              <div className="py-4 border-b border-slate-100">
-                <div className="flex items-start justify-between gap-2">
+              {/* Plan Card Spotlight */}
+              <div className="py-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="font-bold text-slate-900 text-base font-display">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                      Google Workspace Cloud
+                    </span>
+                    <h3 className="font-bold text-slate-900 dark:text-white text-lg font-display mt-1">
                       {state.planName}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {state.billingPeriod === "yearly" ? "Annual Billing (12 Months)" : "Monthly Billing"}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+                      {state.billingPeriod === "yearly" ? "Annual Subscription (12 Months)" : "Monthly Subscription"}
                     </p>
                   </div>
-                  <p className="font-bold text-slate-900 text-lg">
-                    {fmt(state.amount)}
-                  </p>
+                  <div className="text-right">
+                    <p className="font-black text-slate-900 dark:text-white text-xl font-display">
+                      {fmt(state.amount)}
+                    </p>
+                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                      GST Included
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Buyer Snapshot */}
-              <div className="py-4 border-b border-slate-100 space-y-2 text-xs">
+              {/* Customer Verification Snapshot */}
+              <div className="py-4 border-b border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">
+                  Billing Details
+                </p>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Customer Name:</span>
-                  <span className="font-semibold text-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400">Account Owner:</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
                     {state.firstName} {state.lastName}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Receipt Email:</span>
-                  <span className="font-semibold text-slate-800 truncate max-w-[180px]">
+                  <span className="text-slate-500 dark:text-slate-400">Invoice Email:</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[200px]" title={state.email}>
                     {state.email}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Mobile:</span>
-                  <span className="font-semibold text-slate-800">+91 {state.mobile}</span>
+                  <span className="text-slate-500 dark:text-slate-400">Mobile Phone:</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">+91 {state.mobile}</span>
                 </div>
                 {state.companyName && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Company:</span>
-                    <span className="font-semibold text-slate-800 truncate max-w-[180px]">
+                    <span className="text-slate-500 dark:text-slate-400">Company:</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[200px]" title={state.companyName}>
                       {state.companyName}
                     </span>
                   </div>
                 )}
                 {state.gstNumber && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">GSTIN:</span>
-                    <span className="font-mono font-bold text-blue-600">{state.gstNumber}</span>
+                    <span className="text-slate-500 dark:text-slate-400">GSTIN (18% ITC):</span>
+                    <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{state.gstNumber}</span>
                   </div>
                 )}
               </div>
 
-              {/* Total Row */}
-              <div className="py-5 flex items-baseline justify-between">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Total Payable
-                  </p>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    18% GST Included • Instant Tax Invoice
-                  </p>
+              {/* Tax & Total Breakdown */}
+              <div className="py-4 border-b border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                  <span>Taxable Base Amount:</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">{fmt(taxableBase)}</span>
                 </div>
-                <p className="text-3xl font-black text-blue-600 font-display">
-                  {fmt(state.amount)}
-                </p>
+                <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                  <span>Central + State GST (18%):</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">{fmt(gstAmount)}</span>
+                </div>
+                <div className="pt-2 flex items-baseline justify-between border-t border-dashed border-slate-200 dark:border-slate-800">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white block">
+                      Total Payable Today
+                    </span>
+                    <span className="text-[11px] text-slate-400">Instant GST Tax Invoice issued</span>
+                  </div>
+                  <span className="text-3xl font-black text-blue-600 dark:text-blue-400 font-display">
+                    {fmt(state.amount)}
+                  </span>
+                </div>
               </div>
 
-              {/* Payment CTA Button */}
-              <div className="pt-2">
+              {/* Confirm & Proceed Button */}
+              <div className="pt-4">
                 <Button
                   type="button"
                   onClick={handleConfirm}
                   disabled={!canProceed}
-                  className="w-full h-14 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-base shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 disabled:scale-100 disabled:shadow-none"
+                  className="w-full h-14 rounded-2xl bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 hover:opacity-95 text-white font-extrabold text-base shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:scale-100 disabled:shadow-none cursor-pointer"
                 >
                   {isProcessing ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>Opening Secure Gateway…</span>
+                      <span>Opening Secure Zoho Gateway…</span>
                     </>
                   ) : (
                     <>
@@ -661,23 +870,83 @@ export default function SubscribeUsernamePage() {
                   )}
                 </Button>
 
-                {!canProceed && (
-                  <p className="text-[11px] text-center text-slate-400 mt-2">
-                    Enter an available username and matching password to proceed.
-                  </p>
+                {!canProceed ? (
+                  <div className="mt-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-center">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                      {!username
+                        ? "Enter your desired username to continue"
+                        : availability.status !== "available"
+                        ? "Choose an available username to continue"
+                        : !pwCheck.ok || !pwMatch
+                        ? "Set a valid matching password to proceed"
+                        : "Ready to proceed"}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-3 text-center">
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center justify-center gap-1">
+                      <CheckCircle className="w-3.5 h-3.5" />
+                      <span>All details validated — ready to complete order</span>
+                    </p>
+                  </div>
                 )}
               </div>
 
-              {/* Security Strip */}
-              <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col items-center gap-1.5 text-center text-xs text-slate-400">
-                <div className="flex items-center gap-2 font-medium text-slate-600">
+              {/* Payment Trust Footer */}
+              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2 text-center">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Zoho Payments • Official Bank Gateway</span>
+                  <span>Zoho Payments • Verified Bank Gateway</span>
                 </div>
-                <p className="text-[11px]">
-                  UPI • NetBanking • Credit/Debit Cards • Corporate Invoices
-                </p>
+                <div className="flex items-center justify-center gap-2 flex-wrap text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">UPI (GPay / PhonePe / Paytm)</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Credit / Debit Cards</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">NetBanking</span>
+                </div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Trust Guarantee Strip */}
+        <div className="mt-14 pt-8 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-2 md:grid-cols-4 gap-6 text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200/80 dark:border-blue-800">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">256-Bit SSL Checkout</p>
+              <p className="text-[11px] text-slate-500">Bank-grade end-to-end encryption</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-200/80 dark:border-indigo-800">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">Official GST Invoices</p>
+              <p className="text-[11px] text-slate-500">18% input tax credit claimable</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-cyan-200/80 dark:border-cyan-800">
+              <Zap className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">Instant Provisioning</p>
+              <p className="text-[11px] text-slate-500">Storage ready in under 60 seconds</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200/80 dark:border-emerald-800">
+              <HardDrive className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">Google Workspace Cloud</p>
+              <p className="text-[11px] text-slate-500">Direct Google infrastructure</p>
             </div>
           </div>
         </div>
@@ -694,13 +963,13 @@ export default function SubscribeUsernamePage() {
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl"
+              className="bg-white dark:bg-slate-900 rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl border border-slate-200 dark:border-slate-800"
             >
               <div className="w-16 h-16 bg-emerald-500/10 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-6">
                 <Check className="w-8 h-8" />
               </div>
-              <h3 className="text-2xl font-bold text-slate-900 mb-2 font-display">Payment Successful!</h3>
-              <p className="text-slate-600 text-sm mb-8 leading-relaxed">
+              <h3 className="text-2xl font-bold text-slate-900 dark:text-white mb-2 font-display">Payment Successful!</h3>
+              <p className="text-slate-600 dark:text-slate-300 text-sm mb-8 leading-relaxed">
                 Your Google Workspace storage account is being provisioned. Credentials will be sent to {state?.email}.
               </p>
               <Button
