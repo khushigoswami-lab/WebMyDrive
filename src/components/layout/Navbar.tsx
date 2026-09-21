@@ -55,12 +55,12 @@ export function Navbar() {
   ];
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 transition-all duration-300 px-3 sm:px-6 lg:px-8 pt-3">
+    <header className="fixed top-0 left-0 right-0 z-40 transition-all duration-300 px-3 sm:px-6 lg:px-8 pt-3">
       <nav
         className={`max-w-7xl mx-auto transition-all duration-300 rounded-2xl ${
           scrolled
-            ? "bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 shadow-[0_8px_32px_rgba(0,0,0,0.08)] px-5 py-2.5"
-            : "bg-white/60 dark:bg-slate-950/60 backdrop-blur-md border border-slate-200/40 dark:border-slate-800/40 px-5 py-3.5"
+            ? "bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800/90 shadow-[0_8px_32px_rgba(0,0,0,0.08)] px-5 py-2.5"
+            : "bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl border border-slate-200/70 dark:border-slate-800/70 shadow-sm px-5 py-3.5"
         }`}
       >
         <div className="flex justify-between items-center">

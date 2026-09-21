@@ -195,34 +195,36 @@ export function CheckoutSheet({
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50/80 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden"
+        hideCloseButton
+        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden"
       >
-        {/* Modern Top Header (Fixed at top) */}
-        <SheetHeader className="bg-slate-950 text-white px-6 py-4.5 shrink-0 border-b border-slate-800 shadow-md">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-400/30 flex items-center justify-center text-cyan-300">
+        {/* Modern Top Header (Fixed at top with generous safe-area padding) */}
+        <SheetHeader className="bg-slate-950 text-white px-6 sm:px-8 pt-6 pb-5 shrink-0 border-b border-slate-800 shadow-md">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center text-cyan-300 shadow-inner shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <SheetTitle className="text-white text-lg font-bold font-display tracking-tight">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <SheetTitle className="text-white text-xl font-bold font-display tracking-tight leading-snug">
                     Order Summary
                   </SheetTitle>
-                  <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30">
+                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 whitespace-nowrap">
                     {cleanPlanName}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>256-Bit SSL Encrypted Checkout</span>
+                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-1 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span className="truncate">256-Bit SSL Encrypted Checkout</span>
                 </p>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 hover:border-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-all"
+              className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 hover:border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-xs active:scale-95"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
