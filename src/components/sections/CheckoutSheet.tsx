@@ -1,6 +1,21 @@
-import { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Lock, X, Tag, CheckCircle2 } from "lucide-react";
+import {
+  Lock,
+  X,
+  Tag,
+  CheckCircle2,
+  ShieldCheck,
+  Building2,
+  User,
+  MapPin,
+  Sparkles,
+  ArrowRight,
+  HelpCircle,
+  FileCheck,
+  Check,
+  Percent,
+} from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -63,9 +78,16 @@ export function CheckoutSheet({
     if (planKey) {
       setBillToCompany(false);
       setFormData({
-        firstName: "", lastName: "", email: "", mobile: "",
-        recoveryEmail: "", whatsapp: "",
-        companyName: "", gstNumber: "", accountantPhone: "", accountantEmail: "",
+        firstName: "",
+        lastName: "",
+        email: "",
+        mobile: "",
+        recoveryEmail: "",
+        whatsapp: "",
+        companyName: "",
+        gstNumber: "",
+        accountantPhone: "",
+        accountantEmail: "",
         billing: { country: "India", state: "Gujarat", city: "", address: "", zipCode: "" },
       });
       setCouponInput("");
@@ -116,12 +138,12 @@ export function CheckoutSheet({
       } else {
         setDiscountPercent(0);
         setCouponApplied(false);
-        toast.error(data.error || "Invalid code");
+        toast.error(data.error || "Invalid promo code");
       }
     } catch (err: any) {
       setDiscountPercent(0);
       setCouponApplied(false);
-      toast.error(err.message || "Invalid code");
+      toast.error(err.message || "Invalid promo code");
     } finally {
       setIsApplyingCoupon(false);
     }
@@ -136,7 +158,7 @@ export function CheckoutSheet({
     e.preventDefault();
     if (!plan) return;
     if (!formData.firstName || !formData.lastName || !formData.email || !formData.mobile) {
-      toast.error("Please fill in all required fields.");
+      toast.error("Please fill in all required contact details.");
       return;
     }
     onClose();
@@ -155,255 +177,540 @@ export function CheckoutSheet({
 
   if (!plan) return null;
 
-  const billingLabel = billingPeriod === "yearly"
-    ? `₹${plan.yearlyTotal.toLocaleString("en-IN")} / year`
-    : `₹${plan.monthlyPrice.toLocaleString("en-IN")} / month`;
+  const cleanPlanName = plan.name.replace(/^Cloud Storage\s*[–-]\s*/i, "").trim();
 
   return (
-    <Sheet open={open} onOpenChange={v => !v && onClose()}>
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:w-[80vw] sm:max-w-[900px] overflow-y-auto p-0 bg-[#f8fbff]"
+        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] overflow-y-auto p-0 bg-slate-50 border-l border-slate-200 shadow-2xl flex flex-col font-sans"
       >
-        {/* Header */}
-        <SheetHeader className="bg-[#4a90e2] text-white px-6 py-4 sticky top-0 z-10 flex flex-row items-center justify-between">
-          <SheetTitle className="text-white text-lg font-semibold">
-            Order Summary — {plan.name.replace(/^Cloud Storage\s*[–-]\s*/i, "")}
-          </SheetTitle>
-          <button onClick={onClose} className="text-white/80 hover:text-white transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </SheetHeader>
+        {/* Modern Top Header */}
+        <SheetHeader className="bg-slate-950 text-white px-6 py-5 sticky top-0 z-30 border-b border-slate-800 shadow-md">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-400/30 flex items-center justify-center text-cyan-300">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <SheetTitle className="text-white text-lg font-bold font-display tracking-tight">
+                    Order Summary
+                  </SheetTitle>
+                  <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30">
+                    {cleanPlanName}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>256-Bit SSL Encrypted Checkout</span>
+                </p>
+              </div>
+            </div>
 
-        <div className="px-6 py-6 space-y-6 max-w-2xl mx-auto">
-
-          {/* Billing toggle */}
-          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-full p-1 w-fit shadow-sm">
             <button
-              type="button"
-              onClick={() => onBillingPeriodChange("monthly")}
-              className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${billingPeriod === "monthly" ? "bg-[#4a90e2] text-white shadow" : "text-slate-500 hover:text-slate-700"}`}
+              onClick={onClose}
+              className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 hover:border-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-all"
+              aria-label="Close"
             >
-              Monthly
-            </button>
-            <button
-              type="button"
-              onClick={() => onBillingPeriodChange("yearly")}
-              className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${billingPeriod === "yearly" ? "bg-[#4a90e2] text-white shadow" : "text-slate-500 hover:text-slate-700"}`}
-            >
-              Yearly
-              {billingPeriod === "yearly" && plan.discount && (
-                <span className="ml-1.5 text-[10px] bg-white/25 px-1.5 py-0.5 rounded-full">{plan.discount}</span>
-              )}
+              <X className="w-5 h-5" />
             </button>
           </div>
+        </SheetHeader>
 
-          {/* Order table */}
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 text-slate-400 text-sm">
-                  <th className="px-6 py-4 font-normal">Item</th>
-                  <th className="px-6 py-4 font-normal text-center">Qty</th>
-                  <th className="px-6 py-4 font-normal text-right">Price</th>
-                </tr>
-              </thead>
-              <tbody className="text-slate-700 font-medium">
-                <tr className="border-b border-slate-50">
-                  <td className="px-6 py-5 italic">
-                    {plan.name}
-                    <span className="ml-2 text-xs font-normal text-slate-400 not-italic">
-                      ({billingPeriod === "yearly" ? "Annual" : "Monthly"})
-                    </span>
-                  </td>
-                  <td className="px-6 py-5 text-center">1</td>
-                  <td className="px-6 py-5 text-right">{formatMoney(baseAmount)}</td>
-                </tr>
-                <tr className="border-b border-slate-50 text-slate-600 font-normal text-sm">
-                  <td colSpan={2} className="px-6 py-3">Subtotal</td>
-                  <td className="px-6 py-3 text-right">{formatMoney(baseAmount)}</td>
-                </tr>
-                {discountPercent > 0 && (
-                  <tr className="border-b border-slate-50 text-emerald-600 font-normal text-sm">
-                    <td colSpan={2} className="px-6 py-3">Discount ({discountPercent}%)</td>
-                    <td className="px-6 py-3 text-right">-{formatMoney(discountAmount)}</td>
-                  </tr>
+        {/* Scrollable Form Body */}
+        <div className="flex-1 px-5 sm:px-8 py-6 space-y-6">
+          {/* 1. Billing Frequency Segmented Control */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => onBillingPeriodChange("monthly")}
+                className={`flex-1 sm:flex-initial px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 ${
+                  billingPeriod === "monthly"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Monthly Billing
+              </button>
+              <button
+                type="button"
+                onClick={() => onBillingPeriodChange("yearly")}
+                className={`flex-1 sm:flex-initial px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 ${
+                  billingPeriod === "yearly"
+                    ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <span>Annual Billing</span>
+                <span className="text-[10px] bg-emerald-400 text-emerald-950 font-black px-1.5 py-0.2 rounded-full uppercase tracking-wider">
+                  Save 40%
+                </span>
+              </button>
+            </div>
+
+            <span className="text-xs font-semibold text-slate-500 px-3 hidden sm:inline">
+              {billingPeriod === "yearly" ? "⚡ 2 Months Free Included" : "Cancel or upgrade anytime"}
+            </span>
+          </div>
+
+          {/* 2. Order Summary Card */}
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+            {/* Card Header */}
+            <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Selected Cloud Tier</p>
+                <h3 className="text-base font-bold text-slate-900 font-display mt-0.5">
+                  {plan.name}
+                </h3>
+              </div>
+              <div className="text-right">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700">
+                  {plan.storage}
+                </span>
+              </div>
+            </div>
+
+            {/* Line Items Table */}
+            <div className="p-5 space-y-3 text-sm">
+              <div className="flex items-center justify-between text-slate-700">
+                <span className="font-medium">
+                  {plan.name}{" "}
+                  <span className="text-xs text-slate-400">
+                    ({billingPeriod === "yearly" ? "12 Months Subscription" : "1 Month Subscription"})
+                  </span>
+                </span>
+                <span className="font-bold text-slate-900">{formatMoney(baseAmount)}</span>
+              </div>
+
+              {discountPercent > 0 && (
+                <div className="flex items-center justify-between text-emerald-600 font-semibold text-sm pt-1">
+                  <span className="flex items-center gap-1.5">
+                    <Percent className="w-4 h-4" />
+                    Special Discount ({discountPercent}%)
+                  </span>
+                  <span>-{formatMoney(discountAmount)}</span>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-500">
+                <div className="flex items-center justify-between">
+                  <span>Taxable Base Amount:</span>
+                  <span className="font-semibold text-slate-700">{formatMoney(taxableAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Central GST (CGST 9%):</span>
+                  <span className="font-semibold text-slate-700">{formatMoney(cgst)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>State GST (SGST 9%):</span>
+                  <span className="font-semibold text-slate-700">{formatMoney(sgst)}</span>
+                </div>
+              </div>
+
+              {/* Promo Code Input Group */}
+              <div className="pt-4 border-t border-dashed border-slate-200">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Tag className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      placeholder="Enter Referral or Promo Code"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value);
+                        setCouponApplied(false);
+                        setDiscountPercent(0);
+                      }}
+                      className={`h-10 pl-9 pr-3 rounded-xl text-xs sm:text-sm font-mono uppercase tracking-wide border transition-all ${
+                        couponApplied
+                          ? "border-emerald-500 bg-emerald-50/30 text-emerald-800"
+                          : "border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10"
+                      }`}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={applyCoupon}
+                    disabled={isApplyingCoupon || !couponInput.trim()}
+                    className={`h-10 px-5 rounded-xl text-xs font-bold transition-all ${
+                      couponApplied
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        : "bg-slate-900 hover:bg-slate-800 text-white"
+                    }`}
+                  >
+                    {isApplyingCoupon ? "Validating..." : couponApplied ? "Applied ✓" : "Apply Code"}
+                  </Button>
+                </div>
+
+                {couponApplied && (
+                  <p className="text-xs text-emerald-600 font-semibold mt-2 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Promo code verified and applied to your order.
+                  </p>
                 )}
-                <tr className="border-b border-slate-50 text-slate-500 font-normal text-sm">
-                  <td colSpan={2} className="px-6 py-3">CGST (9%)</td>
-                  <td className="px-6 py-3 text-right">{formatMoney(cgst)}</td>
-                </tr>
-                <tr className="border-b border-slate-50 text-slate-500 font-normal text-sm">
-                  <td colSpan={2} className="px-6 py-3">SGST (9%)</td>
-                  <td className="px-6 py-3 text-right">{formatMoney(sgst)}</td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200">
-                    <div className="flex items-center gap-2 max-w-xs">
-                      {couponApplied
-                        ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                        : <Tag className="w-4 h-4 text-slate-400 shrink-0" />
-                      }
-                      <Input
-                        placeholder="Referral / Promo Code"
-                        value={couponInput}
-                        onChange={e => { setCouponInput(e.target.value); setCouponApplied(false); setDiscountPercent(0); }}
-                        className={`h-9 focus-visible:ring-blue-500 rounded text-sm ${couponApplied ? "border-emerald-400" : "border-slate-200"}`}
-                      />
-                      <button
-                        type="button"
-                        onClick={applyCoupon}
-                        disabled={isApplyingCoupon || !couponInput.trim()}
-                        className="text-[#4a90e2] hover:text-blue-700 text-sm font-semibold whitespace-nowrap disabled:opacity-40"
-                      >
-                        {isApplyingCoupon ? "…" : couponApplied ? "Applied" : "Apply"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td colSpan={2} className="px-6 py-5 text-[#4a90e2] font-bold text-lg">Total</td>
-                  <td className="px-6 py-5 text-[#4a90e2] font-bold text-lg text-right">{formatMoney(total)}</td>
-                </tr>
-              </tfoot>
-            </table>
+              </div>
+
+              {/* Total Row */}
+              <div className="pt-4 border-t border-slate-200 flex items-baseline justify-between">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Total Amount Due
+                  </p>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    (Includes 18% GST • Official Tax Invoice)
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-2xl sm:text-3xl font-black text-blue-600 font-display">
+                    {formatMoney(total)}
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Account Information */}
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-              <h2 className="text-base font-bold text-slate-800 mb-5">Account Information</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input placeholder="First Name*" required value={formData.firstName}
-                  onChange={e => setFormData({ ...formData, firstName: e.target.value })}
-                  className="h-11 border-slate-200 rounded" />
-                <Input placeholder="Last Name*" required value={formData.lastName}
-                  onChange={e => setFormData({ ...formData, lastName: e.target.value })}
-                  className="h-11 border-slate-200 rounded" />
-                <Input type="email" placeholder="Email*" required value={formData.email}
-                  onChange={e => setFormData({ ...formData, email: e.target.value })}
-                  className="h-11 border-slate-200 rounded" />
-                <div className="flex gap-2">
-                  <select className="h-11 w-20 shrink-0 rounded border border-slate-200 bg-white px-2 text-sm">
-                    <option>+91</option>
-                  </select>
-                  <Input placeholder="Mobile No.*" required value={formData.mobile}
-                    onChange={e => setFormData({ ...formData, mobile: e.target.value })}
-                    className="h-11 border-slate-200 rounded w-full" />
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* 3. Account Information Card */}
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-6">
+              <div className="flex items-center gap-2.5 mb-5 pb-3 border-b border-slate-100">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">
+                  1
                 </div>
-                <Input type="email" placeholder="Recovery Email" value={formData.recoveryEmail}
-                  onChange={e => setFormData({ ...formData, recoveryEmail: e.target.value })}
-                  className="h-11 border-slate-200 rounded" />
-                <div className="flex gap-2">
-                  <select className="h-11 w-20 shrink-0 rounded border border-slate-200 bg-white px-2 text-sm">
-                    <option>+91</option>
-                  </select>
-                  <Input placeholder="WhatsApp No." value={formData.whatsapp}
-                    onChange={e => setFormData({ ...formData, whatsapp: e.target.value })}
-                    className="h-11 border-slate-200 rounded w-full" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Account & Contact Details</h4>
+                  <p className="text-xs text-slate-500">Your Google Workspace credentials and invoices will be sent here.</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 block">
+                    First Name <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    placeholder="e.g. Rahul"
+                    required
+                    value={formData.firstName}
+                    onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+                    className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 block">
+                    Last Name <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    placeholder="e.g. Sharma"
+                    required
+                    value={formData.lastName}
+                    onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+                    className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 block">
+                    Work or Personal Email <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    type="email"
+                    placeholder="name@company.com"
+                    required
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 block">
+                    Mobile Number <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <div className="h-11 px-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center text-xs font-bold text-slate-600 shrink-0 select-none">
+                      🇮🇳 +91
+                    </div>
+                    <Input
+                      placeholder="98250 12345"
+                      required
+                      value={formData.mobile}
+                      onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
+                      className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm w-full"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Recovery Email</span>
+                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
+                  </label>
+                  <Input
+                    type="email"
+                    placeholder="backup@gmail.com"
+                    value={formData.recoveryEmail}
+                    onChange={(e) => setFormData({ ...formData, recoveryEmail: e.target.value })}
+                    className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>WhatsApp Number</span>
+                    <span className="text-[10px] text-slate-400 font-normal">Optional for status alerts</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <div className="h-11 px-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center text-xs font-bold text-slate-600 shrink-0 select-none">
+                      🇮🇳 +91
+                    </div>
+                    <Input
+                      placeholder="WhatsApp alerts"
+                      value={formData.whatsapp}
+                      onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
+                      className="h-11 rounded-xl border-slate-200 focus:border-blue-500 text-sm w-full"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Billing Address */}
-            <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-base font-bold text-slate-800">Billing Address</h2>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <span className="text-sm text-slate-500">Bill to Company?</span>
+            {/* 4. Billing Address & Corporate GST Card */}
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-6">
+              <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-xs">
+                    2
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">Billing Address & GSTIN</h4>
+                    <p className="text-xs text-slate-500">Address printed on your official tax invoice.</p>
+                  </div>
+                </div>
+
+                {/* Bill to Company Switch */}
+                <label className="flex items-center gap-2.5 cursor-pointer select-none bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl hover:bg-slate-100 transition-colors">
+                  <span className="text-xs font-bold text-slate-700">Add Business GSTIN</span>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={billToCompany}
-                    onClick={() => setBillToCompany(v => !v)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${billToCompany ? "bg-blue-500" : "bg-slate-200"}`}
+                    onClick={() => setBillToCompany((v) => !v)}
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
+                      billToCompany ? "bg-blue-600" : "bg-slate-300"
+                    }`}
                   >
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${billToCompany ? "translate-x-6" : "translate-x-1"}`} />
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                        billToCompany ? "translate-x-4" : "translate-x-0.5"
+                      }`}
+                    />
                   </button>
                 </label>
               </div>
-              <div className="space-y-4">
-                {billToCompany && (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <Input placeholder="Company Name" value={formData.companyName}
-                        onChange={e => setFormData({ ...formData, companyName: e.target.value })}
-                        className="h-11 border-slate-200 rounded" />
-                      <Input placeholder="GST Number" value={formData.gstNumber}
-                        onChange={e => setFormData({ ...formData, gstNumber: e.target.value })}
-                        className="h-11 border-slate-200 rounded" />
+
+              {/* Company Info (Visible if billToCompany) */}
+              {billToCompany && (
+                <div className="mb-5 p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
+                    <Building2 className="w-4 h-4 text-blue-600" />
+                    <span>Business Entity & Input Tax Credit (ITC) Details</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">
+                        Registered Company Name <span className="text-rose-500">*</span>
+                      </label>
+                      <Input
+                        placeholder="e.g. Acme Technologies Pvt Ltd"
+                        value={formData.companyName}
+                        onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+                        className="h-11 rounded-xl border-slate-200 bg-white text-sm"
+                      />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">
+                        GSTIN Number <span className="text-rose-500">*</span>
+                      </label>
+                      <Input
+                        placeholder="e.g. 24AAAAA0000A1Z5"
+                        value={formData.gstNumber}
+                        onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
+                        className="h-11 rounded-xl border-slate-200 bg-white font-mono uppercase text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">
+                        Finance / Accounts Phone
+                      </label>
                       <div className="flex gap-2">
-                        <select className="h-11 w-20 shrink-0 rounded border border-slate-200 bg-white px-2 text-sm">
-                          <option>+91</option>
-                        </select>
-                        <Input placeholder="Accountant Phone" value={formData.accountantPhone}
-                          onChange={e => setFormData({ ...formData, accountantPhone: e.target.value })}
-                          className="h-11 border-slate-200 rounded w-full" />
+                        <div className="h-11 px-3 rounded-xl border border-slate-200 bg-white flex items-center text-xs font-bold text-slate-600 shrink-0">
+                          +91
+                        </div>
+                        <Input
+                          placeholder="Accountant Phone"
+                          value={formData.accountantPhone}
+                          onChange={(e) => setFormData({ ...formData, accountantPhone: e.target.value })}
+                          className="h-11 rounded-xl border-slate-200 bg-white text-sm w-full"
+                        />
                       </div>
-                      <Input type="email" placeholder="Accountant Email" value={formData.accountantEmail}
-                        onChange={e => setFormData({ ...formData, accountantEmail: e.target.value })}
-                        className="h-11 border-slate-200 rounded" />
                     </div>
-                  </>
-                )}
-                {!billToCompany && (
-                  <p className="text-sm text-slate-400 italic">
-                    Billing to: {formData.firstName || "First Name"} {formData.lastName || "Last Name"}
-                  </p>
-                )}
-                <select className="h-11 w-full rounded border border-slate-200 bg-white px-3 text-sm"
-                  value={formData.billing.country}
-                  onChange={e => setFormData({ ...formData, billing: { ...formData.billing, country: e.target.value } })}>
-                  <option>India</option>
-                  <option>United States</option>
-                  <option>Others</option>
-                </select>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <select className="h-11 w-full rounded border border-slate-200 bg-white px-3 text-sm"
-                    value={formData.billing.state}
-                    onChange={e => setFormData({ ...formData, billing: { ...formData.billing, state: e.target.value } })}>
-                    <option>Gujarat</option>
-                    <option>Maharashtra</option>
-                    <option>Delhi</option>
-                    <option>Others</option>
-                  </select>
-                  <Input placeholder="City" value={formData.billing.city}
-                    onChange={e => setFormData({ ...formData, billing: { ...formData.billing, city: e.target.value } })}
-                    className="h-11 border-slate-200 rounded" />
+
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 mb-1 block">
+                        Finance / Accounts Email
+                      </label>
+                      <Input
+                        type="email"
+                        placeholder="accounts@company.com"
+                        value={formData.accountantEmail}
+                        onChange={(e) => setFormData({ ...formData, accountantEmail: e.target.value })}
+                        className="h-11 rounded-xl border-slate-200 bg-white text-sm"
+                      />
+                    </div>
+                  </div>
                 </div>
+              )}
+
+              {/* Standard Address Inputs */}
+              <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input placeholder="Address" value={formData.billing.address}
-                    onChange={e => setFormData({ ...formData, billing: { ...formData.billing, address: e.target.value } })}
-                    className="h-11 border-slate-200 rounded" />
-                  <Input placeholder="ZIP Code" value={formData.billing.zipCode}
-                    onChange={e => setFormData({ ...formData, billing: { ...formData.billing, zipCode: e.target.value } })}
-                    className="h-11 border-slate-200 rounded" />
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 mb-1 block">Country</label>
+                    <select
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium focus:border-blue-500 focus:outline-none"
+                      value={formData.billing.country}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          billing: { ...formData.billing, country: e.target.value },
+                        })
+                      }
+                    >
+                      <option>India</option>
+                      <option>United States</option>
+                      <option>United Arab Emirates</option>
+                      <option>Singapore</option>
+                      <option>Others</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 mb-1 block">State</label>
+                    <select
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium focus:border-blue-500 focus:outline-none"
+                      value={formData.billing.state}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          billing: { ...formData.billing, state: e.target.value },
+                        })
+                      }
+                    >
+                      <option>Gujarat</option>
+                      <option>Maharashtra</option>
+                      <option>Delhi</option>
+                      <option>Karnataka</option>
+                      <option>Tamil Nadu</option>
+                      <option>Telangana</option>
+                      <option>Uttar Pradesh</option>
+                      <option>West Bengal</option>
+                      <option>Rajasthan</option>
+                      <option>Punjab</option>
+                      <option>Haryana</option>
+                      <option>Madhya Pradesh</option>
+                      <option>Others</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 mb-1 block">Billing Street Address</label>
+                  <Input
+                    placeholder="Office / Flat / Street address"
+                    value={formData.billing.address}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        billing: { ...formData.billing, address: e.target.value },
+                      })
+                    }
+                    className="h-11 rounded-xl border-slate-200 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 mb-1 block">City</label>
+                    <Input
+                      placeholder="e.g. Ahmedabad"
+                      value={formData.billing.city}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          billing: { ...formData.billing, city: e.target.value },
+                        })
+                      }
+                      className="h-11 rounded-xl border-slate-200 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 mb-1 block">PIN / Postal Code</label>
+                    <Input
+                      placeholder="e.g. 380015"
+                      value={formData.billing.zipCode}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          billing: { ...formData.billing, zipCode: e.target.value },
+                        })
+                      }
+                      className="h-11 rounded-xl border-slate-200 text-sm"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Billing period summary + submit */}
-            <div className="bg-white rounded-lg border border-slate-200 px-6 py-4 flex items-center justify-between gap-4 flex-wrap">
+            {/* 5. Sticky Floating Bottom Action Bar */}
+            <div className="sticky bottom-0 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-5 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
               <div>
-                <p className="text-xs text-slate-400 mb-0.5">You will be charged</p>
-                <p className="text-lg font-bold text-[#4a90e2]">{formatMoney(total)}</p>
-                <p className="text-xs text-slate-500">{billingLabel} + 18% GST</p>
+                <p className="text-xs font-semibold text-slate-400">Total payable today</p>
+                <p className="text-2xl font-black text-slate-900 font-display">
+                  {formatMoney(total)}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {billingPeriod === "yearly" ? "Billed annually" : "Billed monthly"} • GST included
+                </p>
               </div>
-              <Button type="submit"
-                className="h-12 px-8 bg-[#4a90e2] hover:bg-blue-600 text-white font-bold text-base rounded-md shadow-md transition-all hover:scale-[1.02] gap-2">
+
+              <Button
+                type="submit"
+                className="w-full sm:w-auto h-13 px-8 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2"
+              >
                 <Lock className="w-4 h-4" />
-                Continue to Username
+                <span>Continue to Choose Username</span>
+                <ArrowRight className="w-4 h-4" />
               </Button>
             </div>
 
-            <p className="text-center text-xs text-slate-400 pb-4">
-              Secured by Zoho Payments · Zoho Billing System · Powered by WebMyDrive
-            </p>
+            {/* Trust Footer Notice */}
+            <div className="text-center pt-2 pb-6 space-y-1">
+              <p className="text-xs text-slate-500 font-medium">
+                🔒 Secured by 256-bit SSL • Official GST Invoices • Instant Provisioning
+              </p>
+              <p className="text-[11px] text-slate-400">
+                WebMyDrive • TechnoDoc Services Enterprise Cloud
+              </p>
+            </div>
           </form>
         </div>
       </SheetContent>
