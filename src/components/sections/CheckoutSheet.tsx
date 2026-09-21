@@ -244,14 +244,16 @@ export function CheckoutSheet({
                 }`}
               >
                 <span>Annual Billing</span>
-                <span className="text-[10px] bg-emerald-400 text-emerald-950 font-black px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-                  Save 40%
-                </span>
+                {plan.discount && (
+                  <span className="text-[10px] bg-emerald-400 text-emerald-950 font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                    {plan.discount}
+                  </span>
+                )}
               </button>
             </div>
 
             <span className="text-xs font-semibold text-slate-500 px-3 hidden sm:inline">
-              {billingPeriod === "yearly" ? "⚡ 2 Months Free Included" : "Cancel or upgrade anytime"}
+              Cancel or upgrade anytime
             </span>
           </div>
 
