@@ -380,71 +380,72 @@ export default function SubscribeUsernamePage() {
 
             {/* Card 1: Google Workspace ID Creation */}
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-start justify-between gap-4 mb-6">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20 shrink-0">
-                    <User className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
-                        Choose your Google Workspace ID
-                      </h2>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                      This will be your primary login for Google Drive, Photos, and Workspace tools.
-                    </p>
-                  </div>
+              <div className="flex items-center gap-3.5 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                  <User className="w-5 h-5" />
                 </div>
-
-                <span className="hidden sm:inline-block text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800 px-3 py-1 rounded-full whitespace-nowrap">
-                  Step 1 of 2
-                </span>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                    Choose your Google Workspace ID
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                    This will be your primary login and email address for Google Drive & Workspace.
+                  </p>
+                </div>
               </div>
 
               {/* Username Input Field */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    Desired Username / Email Prefix
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Desired Username
                   </label>
                   <span className="text-[11px] text-slate-400 font-medium">
-                    Lowercase letters, numbers, dot (.) and hyphen (-)
+                    Letters, numbers, dot (.) and hyphen (-)
                   </span>
                 </div>
 
-                <div className="flex rounded-2xl border-2 border-slate-200 dark:border-slate-800 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 overflow-hidden transition-all bg-white dark:bg-slate-950">
-                  <Input
+                {/* Seamless Single-Field Container */}
+                <div className="relative flex items-center rounded-2xl border border-slate-300/90 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/60 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs overflow-hidden">
+                  <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
+                    <User className="w-4 h-4" />
+                  </span>
+                  <input
+                    type="text"
                     placeholder="e.g. john.doe"
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="h-13 border-0 rounded-none lowercase text-base font-semibold pl-4.5 text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
+                    onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
+                    className="w-full h-12 pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 placeholder:font-normal font-sans"
                     autoFocus
                   />
-                  <div className="h-13 flex items-center px-4.5 bg-slate-100 dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold font-mono text-sm sm:text-base select-none">
+                  <div className="pr-4 pl-2 text-slate-500 dark:text-slate-400 font-semibold text-sm sm:text-base select-none whitespace-nowrap shrink-0 font-sans">
                     {DOMAIN}
                   </div>
                 </div>
 
-                {/* Name-based Quick Suggestions if input is empty */}
+                {/* Name-based Quick Suggestions */}
                 {!username && nameSuggestions.length > 0 && (
-                  <div className="flex items-center gap-2 pt-1 flex-wrap text-xs text-slate-500">
-                    <span className="text-slate-400 font-medium">Suggested for you:</span>
+                  <div className="flex items-center gap-2 pt-1 flex-wrap text-xs">
+                    <span className="text-slate-400 dark:text-slate-500 flex items-center gap-1 font-medium">
+                      <Sparkles className="w-3.5 h-3.5 text-blue-500" />
+                      Suggested for you:
+                    </span>
                     {nameSuggestions.map((sug) => (
                       <button
                         key={sug}
                         type="button"
                         onClick={() => setUsername(sug)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-mono font-semibold transition-all cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-semibold text-xs border border-blue-200/80 dark:border-blue-800 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer shadow-2xs"
                       >
-                        {sug}
+                        <span>{sug}</span>
+                        <span className="text-[10px] text-blue-400 font-bold">+</span>
                       </button>
                     ))}
                   </div>
                 )}
 
                 {/* Real-time Status Alert */}
-                <div className="min-h-[32px] pt-1 text-xs">
+                <div className="min-h-[28px] pt-1 text-xs">
                   {availability.status === "checking" && (
                     <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-xl animate-pulse">
                       <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
@@ -453,40 +454,35 @@ export default function SubscribeUsernamePage() {
                   )}
 
                   {availability.status === "available" && (
-                    <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-4 py-2.5 rounded-xl shadow-xs">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-4 py-2 rounded-xl shadow-xs">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <div className="min-w-0">
                         <p className="font-bold text-sm">
-                          <span className="font-mono">{availability.email}</span> is available!
-                        </p>
-                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-                          Reserved for instant provisioning upon checkout completion.
+                          <span className="font-semibold">{availability.email}</span> is available!
                         </p>
                       </div>
                     </div>
                   )}
 
                   {availability.status === "taken" && (
-                    <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 space-y-2">
+                    <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
                         <span className="font-bold text-sm">This username is already taken.</span>
                       </div>
                       {availability.suggestions.length > 0 && (
-                        <div className="text-xs pt-1">
-                          <span className="text-slate-600 dark:text-slate-400">Available variations: </span>
-                          <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {availability.suggestions.map((s) => (
-                              <button
-                                key={s}
-                                type="button"
-                                onClick={() => setUsername(s.replace(DOMAIN, ""))}
-                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-mono font-bold hover:bg-rose-100 transition-colors"
-                              >
-                                {s}
-                              </button>
-                            ))}
-                          </div>
+                        <div className="text-xs pt-1 flex items-center gap-1.5 flex-wrap">
+                          <span className="text-slate-600 dark:text-slate-400">Available options: </span>
+                          {availability.suggestions.map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => setUsername(s.replace(DOMAIN, ""))}
+                              className="px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100 transition-colors cursor-pointer"
+                            >
+                              {s}
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -501,16 +497,16 @@ export default function SubscribeUsernamePage() {
 
                 {/* Live Account Preview Chip */}
                 {availability.status === "available" && (
-                  <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-sky-50/60 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-4">
+                  <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-sky-50/60 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-600 dark:text-blue-400 font-display text-lg shadow-xs">
+                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-600 dark:text-blue-400 font-display text-lg shadow-xs shrink-0">
                         G
                       </div>
                       <div className="min-w-0">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
                           Active Google Workspace Account Identity
                         </p>
-                        <p className="font-mono font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate">
+                        <p className="font-semibold text-slate-900 dark:text-white text-sm sm:text-base truncate font-sans">
                           {availability.email}
                         </p>
                       </div>
@@ -525,24 +521,18 @@ export default function SubscribeUsernamePage() {
 
             {/* Card 2: Password Setup */}
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-start justify-between gap-4 mb-6">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center font-bold shadow-md shadow-indigo-500/20 shrink-0">
-                    <KeyRound className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
-                      Set your account password
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                      You will use this password to sign in directly to Google Drive, Photos, and Gmail.
-                    </p>
-                  </div>
+              <div className="flex items-center gap-3.5 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
+                  <KeyRound className="w-5 h-5" />
                 </div>
-
-                <span className="hidden sm:inline-block text-[11px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 px-3 py-1 rounded-full whitespace-nowrap">
-                  Step 2 of 2
-                </span>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                    Set your account password
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                    Used to sign in directly to Google Drive, Photos, and Gmail.
+                  </p>
+                </div>
               </div>
 
               {/* Password Inputs Grid */}
