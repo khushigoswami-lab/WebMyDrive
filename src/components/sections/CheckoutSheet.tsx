@@ -5,7 +5,6 @@ import {
   X,
   Tag,
   CheckCircle2,
-  ShieldCheck,
   Building2,
   User,
   MapPin,
@@ -709,16 +708,6 @@ export function CheckoutSheet({
               </div>
             </div>
 
-            {/* Bottom Security Trust Notice */}
-            <div className="text-center pt-2 pb-6 space-y-1 text-slate-400 text-xs">
-              <p className="flex items-center justify-center gap-1.5 font-medium text-slate-600">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>256-Bit SSL Encrypted • Official GST Tax Invoices • 99.99% Cloud SLA</span>
-              </p>
-              <p className="text-[11px]">
-                WebMyDrive Platform • TechnoDoc Services Enterprise Cloud
-              </p>
-            </div>
           </div>
 
           {/* DOCKED BOTTOM ACTION BAR (Never overlaps or covers form fields!) */}
