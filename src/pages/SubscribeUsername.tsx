@@ -15,14 +15,9 @@ import {
   ArrowLeft,
   User,
   KeyRound,
-  FileText,
   Building2,
   Zap,
   Calendar,
-  HardDrive,
-  Info,
-  CheckCircle,
-  HelpCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -869,48 +864,7 @@ export default function SubscribeUsernamePage() {
           </div>
         </div>
 
-        {/* Bottom Trust Guarantee Strip */}
-        <div className="mt-14 pt-8 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-2 md:grid-cols-4 gap-6 text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200/80 dark:border-blue-800">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 dark:text-white">256-Bit SSL Checkout</p>
-              <p className="text-[11px] text-slate-500">Bank-grade end-to-end encryption</p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-200/80 dark:border-indigo-800">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 dark:text-white">Official GST Invoices</p>
-              <p className="text-[11px] text-slate-500">18% input tax credit claimable</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0 border border-cyan-200/80 dark:border-cyan-800">
-              <Zap className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 dark:text-white">Instant Provisioning</p>
-              <p className="text-[11px] text-slate-500">Storage ready in under 60 seconds</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200/80 dark:border-emerald-800">
-              <HardDrive className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900 dark:text-white">Google Workspace Cloud</p>
-              <p className="text-[11px] text-slate-500">Direct Google infrastructure</p>
-            </div>
-          </div>
-        </div>
       </main>
 
       {/* Success Modal */}
