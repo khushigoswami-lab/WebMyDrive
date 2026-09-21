@@ -329,7 +329,7 @@ export default function SubscribeUsernamePage() {
   return (
     <div
       className={cn(
-        "min-h-screen relative font-sans selection:bg-blue-500/20 text-slate-900 bg-slate-50/70 dark:bg-slate-950 dark:text-slate-100 pb-24",
+        "min-h-screen relative font-sans selection:bg-blue-500/20 text-slate-900 bg-slate-50/70 dark:bg-slate-950 dark:text-slate-100 pb-36 lg:pb-16",
         isDark && "dark"
       )}
     >
@@ -340,7 +340,7 @@ export default function SubscribeUsernamePage() {
 
       {/* Modern Frosted Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between gap-4">
           {/* Brand & Back Button */}
           <div className="flex items-center gap-3 shrink-0">
             <button
@@ -367,24 +367,53 @@ export default function SubscribeUsernamePage() {
       </header>
 
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 lg:pt-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-8 lg:pt-10">
+        {/* Mobile-Only Plan Snapshot Banner */}
+        <div className="lg:hidden mb-4 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80">
+                {state.billingPeriod === "yearly" ? "Annual" : "Monthly"}
+              </span>
+              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {state.planName}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+              Google Workspace Cloud Storage
+            </p>
+          </div>
+          <div className="text-right shrink-0 flex flex-col items-end">
+            <span className="text-base font-black text-blue-600 dark:text-blue-400 font-display leading-tight">
+              {fmt(state.amount)}
+            </span>
+            <button
+              type="button"
+              onClick={handleEdit}
+              className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline mt-0.5 cursor-pointer"
+            >
+              Change
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
 
           {/* LEFT COLUMN: Configuration Cards */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-6">
 
             {/* Card 1: Google Workspace ID Creation */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-center gap-3.5 mb-6">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
-                  <User className="w-5 h-5" />
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-4 sm:p-7 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-center gap-3 mb-4 sm:mb-6">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                  <User className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
                     Choose your Google Workspace ID
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                    This will be your primary login and email address for Google Drive & Workspace.
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Your primary login and email address for Google Drive & Workspace.
                   </p>
                 </div>
               </div>
@@ -395,14 +424,14 @@ export default function SubscribeUsernamePage() {
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     Desired Username
                   </label>
-                  <span className="text-[11px] text-slate-400 font-medium">
+                  <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium">
                     Letters, numbers, dot (.) and hyphen (-)
                   </span>
                 </div>
 
                 {/* Seamless Single-Field Container */}
-                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs">
-                  <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
+                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs overflow-hidden">
+                  <span className="pl-3 sm:pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                     <User className="w-4 h-4" />
                   </span>
                   <input
@@ -410,20 +439,20 @@ export default function SubscribeUsernamePage() {
                     placeholder="e.g. john.doe"
                     value={username}
                     onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
-                    className="flex-1 min-w-0 h-12 pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                    className="flex-1 min-w-0 h-12 pl-2.5 sm:pl-3 pr-1 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                     autoFocus
                     autoComplete="off"
                     spellCheck="false"
                   />
-                  <div className="pr-5 sm:pr-6 pl-2 text-slate-500 dark:text-slate-400 font-semibold text-sm sm:text-base select-none whitespace-nowrap shrink-0 font-sans tracking-tight pointer-events-none">
+                  <div className="pr-3 sm:pr-6 pl-1.5 sm:pl-2 text-slate-500 dark:text-slate-400 font-semibold text-xs sm:text-base select-none whitespace-nowrap shrink-0 font-sans tracking-tight pointer-events-none">
                     {DOMAIN}
                   </div>
                 </div>
 
                 {/* Name-based Quick Suggestions */}
                 {!username && nameSuggestions.length > 0 && (
-                  <div className="flex items-center gap-2 pt-1 flex-wrap text-xs">
-                    <span className="text-slate-400 dark:text-slate-500 flex items-center gap-1 font-medium">
+                  <div className="flex items-center gap-1.5 sm:gap-2 pt-1 flex-wrap text-xs">
+                    <span className="text-slate-400 dark:text-slate-500 flex items-center gap-1 font-medium text-[11px] sm:text-xs">
                       <Sparkles className="w-3.5 h-3.5 text-blue-500" />
                       Suggested for you:
                     </span>
@@ -432,7 +461,7 @@ export default function SubscribeUsernamePage() {
                         key={sug}
                         type="button"
                         onClick={() => setUsername(sug)}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-semibold text-xs border border-blue-200/80 dark:border-blue-800 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer shadow-2xs"
+                        className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-semibold text-xs border border-blue-200/80 dark:border-blue-800 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer shadow-2xs"
                       >
                         <span>{sug}</span>
                         <span className="text-[10px] text-blue-400 font-bold">+</span>
@@ -445,16 +474,16 @@ export default function SubscribeUsernamePage() {
                 <div className="min-h-[28px] pt-1 text-xs">
                   {availability.status === "checking" && (
                     <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-xl animate-pulse">
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                      <span className="font-medium">Querying Google Cloud directory for availability…</span>
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                      <span className="font-medium text-xs">Checking availability…</span>
                     </div>
                   )}
 
                   {availability.status === "available" && (
-                    <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-4 py-2 rounded-xl shadow-xs">
+                    <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-3.5 sm:px-4 py-2 rounded-xl shadow-xs">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <div className="min-w-0">
-                        <p className="font-bold text-sm">
+                        <p className="font-bold text-xs sm:text-sm">
                           <span className="font-semibold">{availability.email}</span> is available!
                         </p>
                       </div>
@@ -462,20 +491,20 @@ export default function SubscribeUsernamePage() {
                   )}
 
                   {availability.status === "taken" && (
-                    <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 space-y-1.5">
+                    <div className="p-3 sm:p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                        <span className="font-bold text-sm">This username is already taken.</span>
+                        <span className="font-bold text-xs sm:text-sm">This username is already taken.</span>
                       </div>
                       {availability.suggestions.length > 0 && (
                         <div className="text-xs pt-1 flex items-center gap-1.5 flex-wrap">
-                          <span className="text-slate-600 dark:text-slate-400">Available options: </span>
+                          <span className="text-slate-600 dark:text-slate-400 text-[11px]">Available options: </span>
                           {availability.suggestions.map((s) => (
                             <button
                               key={s}
                               type="button"
                               onClick={() => setUsername(s.replace(DOMAIN, ""))}
-                              className="px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100 transition-colors cursor-pointer"
+                              className="px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100 transition-colors cursor-pointer text-xs"
                             >
                               {s}
                             </button>
@@ -494,16 +523,16 @@ export default function SubscribeUsernamePage() {
 
                 {/* Live Account Preview Chip */}
                 {availability.status === "available" && (
-                  <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-sky-50/60 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-600 dark:text-blue-400 font-display text-lg shadow-xs shrink-0">
+                  <div className="mt-3 p-3 sm:p-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-sky-50/60 dark:from-blue-950/30 dark:via-indigo-950/20 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-600 dark:text-blue-400 font-display text-base sm:text-lg shadow-xs shrink-0">
                         G
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                          Active Google Workspace Account Identity
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                          Active Google Account
                         </p>
-                        <p className="font-semibold text-slate-900 dark:text-white text-sm sm:text-base truncate font-sans">
+                        <p className="font-semibold text-slate-900 dark:text-white text-xs sm:text-base truncate font-sans">
                           {availability.email}
                         </p>
                       </div>
@@ -517,23 +546,23 @@ export default function SubscribeUsernamePage() {
             </div>
 
             {/* Card 2: Password Setup */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-center gap-3.5 mb-6">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
-                  <KeyRound className="w-5 h-5" />
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-4 sm:p-7 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-center gap-3 mb-4 sm:mb-6">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold shrink-0">
+                  <KeyRound className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
                     Set your account password
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Used to sign in directly to Google Drive, Photos, and Gmail.
                   </p>
                 </div>
               </div>
 
               {/* Password Inputs Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">
                     Create Password
@@ -544,7 +573,7 @@ export default function SubscribeUsernamePage() {
                       placeholder="Enter strong password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pr-10 text-sm font-medium focus:border-blue-500"
+                      className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pr-10 text-base font-medium focus:border-blue-500"
                     />
                     <button
                       type="button"
@@ -566,14 +595,14 @@ export default function SubscribeUsernamePage() {
                     placeholder="Repeat password"
                     value={confirm}
                     onChange={(e) => setConfirm(e.target.value)}
-                    className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-sm font-medium focus:border-blue-500"
+                    className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-base font-medium focus:border-blue-500"
                   />
                 </div>
               </div>
 
               {/* Password Strength Meter */}
               {password && (
-                <div className="mt-4 pt-2">
+                <div className="mt-4 pt-1">
                   <div className="flex items-center justify-between text-xs mb-1.5 font-semibold">
                     <span className="text-slate-500">Password Strength:</span>
                     <span
@@ -592,39 +621,39 @@ export default function SubscribeUsernamePage() {
               )}
 
               {/* Password Requirement Checklist Pills */}
-              <div className="mt-5 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="mt-4 sm:mt-5 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                 {[
                   ["8+ characters", password.length >= 8],
                   ["One letter", /[A-Za-z]/.test(password)],
                   ["One number", /[0-9]/.test(password)],
-                  ["Special character", /[^A-Za-z0-9]/.test(password)],
+                  ["Special char", /[^A-Za-z0-9]/.test(password)],
                   ["Passwords match", pwMatch],
                 ].map(([label, ok]) => (
                   <div
                     key={label as string}
                     className={cn(
-                      "flex items-center gap-2 p-2 rounded-xl border transition-all text-xs font-semibold",
+                      "flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border transition-all text-[11px] sm:text-xs font-semibold",
                       ok
                         ? "bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
                         : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400"
                     )}
                   >
                     {ok ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     ) : (
-                      <div className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-700 shrink-0" />
+                      <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border border-slate-300 dark:border-slate-700 shrink-0" />
                     )}
-                    <span>{label}</span>
+                    <span className="truncate">{label}</span>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Card 3: Subscription Renewal Preference */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-6 sm:p-8 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-4 sm:p-7 transition-all hover:border-slate-300 dark:hover:border-slate-700">
+              <div className="flex items-center justify-between mb-3.5">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white font-display">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">
                     Subscription Renewal Preference
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -633,20 +662,20 @@ export default function SubscribeUsernamePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Auto Renew Tile */}
                 <button
                   type="button"
                   onClick={() => setAutoRenew(true)}
                   className={cn(
-                    "p-5 rounded-2xl border-2 text-left transition-all relative cursor-pointer",
+                    "p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 text-left transition-all relative cursor-pointer",
                     autoRenew
                       ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-sm"
                       : "border-slate-200 dark:border-slate-800 hover:border-blue-200 dark:hover:border-blue-900 bg-white dark:bg-slate-900"
                   )}
                 >
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 px-2 py-0.5 rounded-full flex items-center gap-1">
                       <Zap className="w-3 h-3 text-blue-600" />
                       Recommended
                     </span>
@@ -659,8 +688,8 @@ export default function SubscribeUsernamePage() {
                       {autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
                   </div>
-                  <p className="font-bold text-slate-900 dark:text-white text-base">Automated Renewal</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">Automated Renewal</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
                     Zero disruption to your Google Workspace files. Renews seamlessly at expiration with instant notification.
                   </p>
                 </button>
@@ -670,14 +699,14 @@ export default function SubscribeUsernamePage() {
                   type="button"
                   onClick={() => setAutoRenew(false)}
                   className={cn(
-                    "p-5 rounded-2xl border-2 text-left transition-all relative cursor-pointer",
+                    "p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 text-left transition-all relative cursor-pointer",
                     !autoRenew
                       ? "border-slate-800 dark:border-slate-400 bg-slate-50 dark:bg-slate-800/40 shadow-sm"
                       : "border-slate-200 dark:border-slate-800 hover:border-slate-300 bg-white dark:bg-slate-900"
                   )}
                 >
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full flex items-center gap-1">
                       <Calendar className="w-3 h-3 text-slate-500" />
                       Manual Notice
                     </span>
@@ -690,8 +719,8 @@ export default function SubscribeUsernamePage() {
                       {!autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
                   </div>
-                  <p className="font-bold text-slate-900 dark:text-white text-base">Manual Renewal</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">Manual Renewal</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
                     You will receive payment link reminders 14 days and 7 days prior to expiry via email and SMS.
                   </p>
                 </button>
@@ -700,10 +729,10 @@ export default function SubscribeUsernamePage() {
 
           </div>
 
-          {/* RIGHT COLUMN: Sticky Order Summary & Pay Action */}
-          <div className="lg:col-span-5 sticky top-24 space-y-6">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-200/60 dark:shadow-none p-6 sm:p-7">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+          {/* RIGHT COLUMN: Order Summary & Pay Action */}
+          <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-6">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-200/60 dark:shadow-none p-4 sm:p-7">
+              <div className="flex items-center justify-between pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -720,13 +749,13 @@ export default function SubscribeUsernamePage() {
               </div>
 
               {/* Plan Card Spotlight */}
-              <div className="py-5 border-b border-slate-100 dark:border-slate-800">
+              <div className="py-4 sm:py-5 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                       Google Workspace Cloud
                     </span>
-                    <h3 className="font-bold text-slate-900 dark:text-white text-lg font-display mt-1">
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg font-display mt-1">
                       {state.planName}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -734,10 +763,10 @@ export default function SubscribeUsernamePage() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-black text-slate-900 dark:text-white text-xl font-display">
+                    <p className="font-black text-slate-900 dark:text-white text-lg sm:text-xl font-display">
                       {fmt(state.amount)}
                     </p>
-                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <span className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
                       GST Included
                     </span>
                   </div>
@@ -745,7 +774,7 @@ export default function SubscribeUsernamePage() {
               </div>
 
               {/* Customer Verification Snapshot */}
-              <div className="py-4 border-b border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">
                   Billing Details
                 </p>
@@ -757,7 +786,7 @@ export default function SubscribeUsernamePage() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 dark:text-slate-400">Invoice Email:</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[200px]" title={state.email}>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[180px] sm:max-w-[200px]" title={state.email}>
                     {state.email}
                   </span>
                 </div>
@@ -768,7 +797,7 @@ export default function SubscribeUsernamePage() {
                 {state.companyName && (
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500 dark:text-slate-400">Company:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[200px]" title={state.companyName}>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[180px] sm:max-w-[200px]" title={state.companyName}>
                       {state.companyName}
                     </span>
                   </div>
@@ -782,7 +811,7 @@ export default function SubscribeUsernamePage() {
               </div>
 
               {/* Tax & Total Breakdown */}
-              <div className="py-4 border-b border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+              <div className="py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
                   <span>Taxable Base Amount:</span>
                   <span className="font-semibold text-slate-700 dark:text-slate-300">{fmt(taxableBase)}</span>
@@ -796,21 +825,21 @@ export default function SubscribeUsernamePage() {
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white block">
                       Total Payable Today
                     </span>
-                    <span className="text-[11px] text-slate-400">Instant GST Tax Invoice issued</span>
+                    <span className="text-[10px] sm:text-[11px] text-slate-400">Instant GST Tax Invoice issued</span>
                   </div>
-                  <span className="text-3xl font-black text-blue-600 dark:text-blue-400 font-display">
+                  <span className="text-2xl sm:text-3xl font-black text-blue-600 dark:text-blue-400 font-display">
                     {fmt(state.amount)}
                   </span>
                 </div>
               </div>
 
-              {/* Confirm & Proceed Button */}
+              {/* Confirm & Proceed Button (Desktop & In-card) */}
               <div className="pt-4">
                 <Button
                   type="button"
                   onClick={handleConfirm}
                   disabled={!canProceed}
-                  className="w-full h-14 rounded-2xl bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 hover:opacity-95 text-white font-extrabold text-base shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:scale-100 disabled:shadow-none cursor-pointer"
+                  className="w-full h-12 sm:h-14 rounded-xl sm:rounded-2xl bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 hover:opacity-95 text-white font-extrabold text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:shadow-2xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:scale-100 disabled:shadow-none cursor-pointer"
                 >
                   {isProcessing ? (
                     <>
@@ -849,7 +878,7 @@ export default function SubscribeUsernamePage() {
               </div>
 
               {/* Payment Trust Footer */}
-              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2 text-center">
+              <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2 text-center">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   <span>Zoho Payments • Verified Bank Gateway</span>
@@ -863,9 +892,66 @@ export default function SubscribeUsernamePage() {
             </div>
           </div>
         </div>
-
-
       </main>
+
+      {/* Docked Mobile Sticky Bottom Action Bar */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 py-3 shadow-[0_-10px_30px_rgba(0,0,0,0.12)]">
+        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
+              Total Due
+            </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xl font-black text-slate-900 dark:text-white font-display leading-tight">
+                {fmt(state.amount)}
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                GST incl.
+              </span>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            onClick={() => {
+              if (!canProceed) {
+                if (!username) {
+                  toast.error("Please enter a username first");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                } else if (availability.status !== "available") {
+                  toast.error("Please choose an available username");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                } else if (!pwCheck.ok || !pwMatch) {
+                  toast.error("Please set matching passwords");
+                  window.scrollTo({ top: 320, behavior: "smooth" });
+                }
+                return;
+              }
+              handleConfirm();
+            }}
+            disabled={isProcessing}
+            className={cn(
+              "h-12 px-5 rounded-xl font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer",
+              canProceed
+                ? "bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 text-white shadow-blue-500/25 active:scale-95"
+                : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+            )}
+          >
+            {isProcessing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Opening…</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{canProceed ? "Proceed to Pay" : "Complete Details"}</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
 
       {/* Success Modal */}
       <AnimatePresence>

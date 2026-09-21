@@ -261,14 +261,14 @@ export default function Login() {
 
     // ── Render ─────────────────────────────────────────────────────────────────
     return (
-        <div className="relative min-h-screen flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
+        <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
             {/* Tech grid pattern & subtle ambient glow */}
             <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
             <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-500/10 dark:bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
             <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-indigo-500/10 dark:bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
 
             {/* Top theme switch */}
-            <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
+            <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
                 <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Theme</span>
                 <ThemeSwitch checked={isDark} onCheckedChange={handleThemeChange} size={12} ariaLabel="Toggle theme" />
             </div>
@@ -279,7 +279,7 @@ export default function Login() {
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className={`relative z-10 w-full max-w-md ${shake ? "animate-shake" : ""}`}
             >
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl p-7 sm:p-9 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
 
                     {/* Referral banner */}
                     {mode === "login" && pendingRef && (
@@ -369,7 +369,7 @@ export default function Login() {
                                         onChange={e => setUsername(e.target.value.trim())}
                                         autoComplete="username"
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                 </div>
                             </div>
@@ -392,7 +392,7 @@ export default function Login() {
                                         value={password}
                                         onChange={e => setPassword(e.target.value)}
                                         autoComplete="current-password"
-                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                     <button
                                         type="button"
@@ -440,7 +440,7 @@ export default function Login() {
                                         value={username}
                                         onChange={e => setUsername(e.target.value.trim())}
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                 </div>
                             </div>
@@ -518,7 +518,7 @@ export default function Login() {
                                         value={newPassword}
                                         onChange={e => setNewPassword(e.target.value)}
                                         autoComplete="new-password"
-                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                     <button
                                         type="button"
@@ -542,7 +542,7 @@ export default function Login() {
                                         value={confirmPassword}
                                         onChange={e => setConfirmPassword(e.target.value)}
                                         autoComplete="new-password"
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                 </div>
                             </div>
@@ -591,7 +591,7 @@ export default function Login() {
                                         value={newPassword}
                                         onChange={e => setNewPassword(e.target.value)}
                                         autoComplete="new-password"
-                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-11 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                     <button
                                         type="button"
@@ -615,7 +615,7 @@ export default function Login() {
                                         value={confirmPassword}
                                         onChange={e => setConfirmPassword(e.target.value)}
                                         autoComplete="new-password"
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
                                 </div>
                             </div>

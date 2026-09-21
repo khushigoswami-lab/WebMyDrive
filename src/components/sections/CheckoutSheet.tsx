@@ -234,7 +234,7 @@ export function CheckoutSheet({
         {/* Scrollable Body wrapped in Form */}
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
           {/* Scrollable Container */}
-          <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-6">
+          <div className="flex-1 overflow-y-auto px-3.5 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
             {/* 1. Billing Frequency Segmented Control */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-2xl bg-white border border-slate-200 shadow-xs">
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
@@ -387,8 +387,8 @@ export function CheckoutSheet({
             </div>
 
             {/* 3. Account Information Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-6">
-              <div className="flex items-center gap-2.5 mb-5 pb-3 border-b border-slate-100">
+            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 sm:p-6">
+              <div className="flex items-center gap-2.5 mb-4 sm:mb-5 pb-3 border-b border-slate-100">
                 <div className="w-6 h-6 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shadow-blue-500/30 shrink-0">
                   1
                 </div>
@@ -398,7 +398,7 @@ export function CheckoutSheet({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
                   <label className="text-xs font-bold text-slate-700 mb-1.5 flex items-center">
                     First Name <span className="text-rose-500 ml-0.5">*</span>
@@ -408,7 +408,7 @@ export function CheckoutSheet({
                     required
                     value={formData.firstName}
                     onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
@@ -421,7 +421,7 @@ export function CheckoutSheet({
                     required
                     value={formData.lastName}
                     onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
@@ -435,7 +435,7 @@ export function CheckoutSheet({
                     required
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
@@ -455,7 +455,7 @@ export function CheckoutSheet({
                       required
                       value={formData.mobile}
                       onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
-                      className="w-full h-full px-3.5 text-sm bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
+                      className="w-full h-full px-3.5 text-base bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
                 </div>
@@ -470,7 +470,7 @@ export function CheckoutSheet({
                     placeholder="backup@gmail.com"
                     value={formData.recoveryEmail}
                     onChange={(e) => setFormData({ ...formData, recoveryEmail: e.target.value })}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
@@ -490,7 +490,7 @@ export function CheckoutSheet({
                       placeholder="WhatsApp alerts"
                       value={formData.whatsapp}
                       onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
-                      className="w-full h-full px-3.5 text-sm bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
+                      className="w-full h-full px-3.5 text-base bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
                 </div>
@@ -498,8 +498,8 @@ export function CheckoutSheet({
             </div>
 
             {/* 4. Billing Address & Corporate GST Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-6">
-              <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100">
+            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 sm:p-6">
+              <div className="flex items-center justify-between mb-4 sm:mb-5 pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <div className="w-6 h-6 rounded-full bg-indigo-600 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shadow-indigo-500/30 shrink-0">
                     2
@@ -548,7 +548,7 @@ export function CheckoutSheet({
                         placeholder="e.g. Acme Technologies Pvt Ltd"
                         value={formData.companyName}
                         onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                       />
                     </div>
 
@@ -560,7 +560,7 @@ export function CheckoutSheet({
                         placeholder="e.g. 24AAAAA0000A1Z5"
                         value={formData.gstNumber}
                         onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white font-mono uppercase text-sm font-bold text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white font-mono uppercase text-base font-bold text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                       />
                     </div>
                   </div>
@@ -580,7 +580,7 @@ export function CheckoutSheet({
                           placeholder="Accountant Phone"
                           value={formData.accountantPhone}
                           onChange={(e) => setFormData({ ...formData, accountantPhone: e.target.value })}
-                          className="w-full h-full px-3.5 text-sm bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400"
+                          className="w-full h-full px-3.5 text-base bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400"
                         />
                       </div>
                     </div>
@@ -594,7 +594,7 @@ export function CheckoutSheet({
                         placeholder="accounts@company.com"
                         value={formData.accountantEmail}
                         onChange={(e) => setFormData({ ...formData, accountantEmail: e.target.value })}
-                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                        className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                       />
                     </div>
                   </div>
@@ -608,7 +608,7 @@ export function CheckoutSheet({
                     <label className="text-xs font-bold text-slate-700 mb-1.5 block">Country</label>
                     <div className="relative">
                       <select
-                        className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-sm font-medium text-slate-800 appearance-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all hover:border-slate-300 cursor-pointer"
+                        className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-base font-medium text-slate-800 appearance-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all hover:border-slate-300 cursor-pointer"
                         value={formData.billing.country}
                         onChange={(e) =>
                           setFormData({
@@ -631,7 +631,7 @@ export function CheckoutSheet({
                     <label className="text-xs font-bold text-slate-700 mb-1.5 block">State</label>
                     <div className="relative">
                       <select
-                        className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-sm font-medium text-slate-800 appearance-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all hover:border-slate-300 cursor-pointer"
+                        className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 pr-10 text-base font-medium text-slate-800 appearance-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all hover:border-slate-300 cursor-pointer"
                         value={formData.billing.state}
                         onChange={(e) =>
                           setFormData({
@@ -670,7 +670,7 @@ export function CheckoutSheet({
                         billing: { ...formData.billing, address: e.target.value },
                       })
                     }
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
@@ -686,7 +686,7 @@ export function CheckoutSheet({
                           billing: { ...formData.billing, city: e.target.value },
                         })
                       }
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                      className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                     />
                   </div>
 
@@ -701,7 +701,7 @@ export function CheckoutSheet({
                           billing: { ...formData.billing, zipCode: e.target.value },
                         })
                       }
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
+                      className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                     />
                   </div>
                 </div>
@@ -711,7 +711,7 @@ export function CheckoutSheet({
           </div>
 
           {/* DOCKED BOTTOM ACTION BAR (Never overlaps or covers form fields!) */}
-          <div className="shrink-0 bg-white border-t border-slate-200/90 p-5 px-6 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
+          <div className="shrink-0 bg-white border-t border-slate-200/90 p-4 sm:p-5 px-4 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
             <div>
               <p className="text-xs font-semibold text-slate-400">Total payable today</p>
               <p className="text-2xl font-black text-slate-900 font-display">
