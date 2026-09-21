@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { formatDistanceToNow } from "date-fns";
+import { safeDistanceToNow } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 
@@ -89,8 +89,9 @@ export default function Referrals() {
     const filtered = useMemo(() => {
         const q = search.toLowerCase();
         return logs.filter(r => {
-            const matchSearch = !q || r.referrer?.includes(q) || r.referee?.includes(q);
-            const matchStatus = !statusFilter || r.status.toLowerCase() === statusFilter.toLowerCase();
+            const matchSearch = !q || r.referrer?.toLowerCase().includes(q) || r.referee?.toLowerCase().includes(q);
+            const rStatus = (r.status || "").toLowerCase();
+            const matchStatus = !statusFilter || rStatus === statusFilter.toLowerCase();
             return matchSearch && matchStatus;
         });
     }, [logs, search, statusFilter]);
@@ -98,7 +99,7 @@ export default function Referrals() {
     const statusCounts = useMemo(() => {
         const counts: Record<string, number> = { pending: 0, vested: 0, redeemed: 0, cancelled: 0 };
         logs.forEach(l => {
-            const key = l.status.toLowerCase();
+            const key = (l.status || "").toLowerCase();
             if (key in counts) counts[key]++;
         });
         return counts;
@@ -269,24 +270,24 @@ export default function Referrals() {
                                         </tr>
                                     ) : (
                                         filtered.map((ref, i) => {
-                                            const cfg = statusConfig[ref.status] || statusConfig["pending"];
+                                            const cfg = statusConfig[ref.status] || (ref.status && statusConfig[ref.status.toLowerCase()]) || statusConfig.pending;
                                             return (
                                                 <motion.tr
                                                     key={ref.id}
-                                                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.03 }}
-                                                    className="border-b border-border/50 hover:bg-surface-2/50 transition-colors"
+                                                    initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                                                    className="border-b border-border/60 hover:bg-surface-2/40 transition-colors"
                                                 >
-                                                    <td className="px-4 py-3.5 text-xs font-mono text-foreground">{ref.referrer}</td>
+                                                    <td className="px-4 py-3.5 text-xs font-mono text-foreground">{ref.referrer || "—"}</td>
                                                     <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground">{ref.referee || "—"}</td>
-                                                    <td className="px-4 py-3.5 text-xs text-foreground">Year {ref.year}</td>
-                                                    <td className="px-4 py-3.5 text-xs font-mono text-success">₹{Number(ref.amount).toLocaleString("en-IN")}</td>
+                                                    <td className="px-4 py-3.5 text-xs text-foreground">Year {ref.year || "—"}</td>
+                                                    <td className="px-4 py-3.5 text-xs font-mono text-success">₹{(Number(ref.amount) || 0).toLocaleString("en-IN")}</td>
                                                     <td className="px-4 py-3.5">
                                                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${cfg.className}`}>
                                                             {cfg.icon} {cfg.label}
                                                         </span>
                                                     </td>
                                                     <td className="px-4 py-3.5 text-xs text-muted-foreground">
-                                                        {ref.date ? formatDistanceToNow(new Date(ref.date), { addSuffix: true }) : "—"}
+                                                        {safeDistanceToNow(ref.date)}
                                                     </td>
                                                 </motion.tr>
                                             );

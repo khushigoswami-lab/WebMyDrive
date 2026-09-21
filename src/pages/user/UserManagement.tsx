@@ -82,7 +82,7 @@ export default function UserManagement() {
     return users.filter((u) => {
       const matchesSearch =
         (u.name || "").toLowerCase().includes(search.toLowerCase()) ||
-        u.email.toLowerCase().includes(search.toLowerCase());
+        (u.email || "").toLowerCase().includes(search.toLowerCase());
 
       if (!matchesSearch) return false;
 
@@ -264,7 +264,7 @@ export default function UserManagement() {
                 ) : (
                   filteredUsers.map((u) => {
                     const isSuspended = !!u.isDisabled || u.status === "SUSPENDED";
-                    const initials = (u.name || u.email[0]).slice(0, 2).toUpperCase();
+                    const initials = ((u.name || u.email || "U").slice(0, 2)).toUpperCase();
 
                     return (
                       <tr key={u.id} className="hover:bg-surface-2/40 transition-colors group">
@@ -275,8 +275,8 @@ export default function UserManagement() {
                               {initials}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-medium text-foreground truncate">{u.name || u.email.split("@")[0]}</p>
-                              <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+                              <p className="font-medium text-foreground truncate">{u.name || (u.email ? u.email.split("@")[0] : "User")}</p>
+                              <p className="text-xs text-muted-foreground truncate">{u.email || "—"}</p>
                             </div>
                           </div>
                         </td>

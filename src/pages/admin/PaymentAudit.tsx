@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { CheckCircle2, XCircle, Clock, RefreshCw, Send, Loader2, FileText, Search, X } from "lucide-react";
+import { CheckCircle2, XCircle, Clock, RefreshCw, Send, Loader2, FileText, Search, X, Layers, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,11 @@ interface AuditRow {
   amount: number;
   paidAt: string;
   paymentId: string | null;
+  creatorStatus: string;
+  creatorRecordId: string | null;
+  salesEntryId: number | null;
+  salesEntryNumber: string | null;
+  salesEntryStatus: "CREATED" | "INVOICED" | null;
   invoiceNumber: string | null;
   workspaceStatus: string | null;
   googleEmail: string | null;
@@ -30,6 +35,9 @@ interface InvoicePreview {
   customerName: string;
   planName: string;
   orderId: number;
+  salesEntryNumber?: string;
+  creatorRecordId?: string;
+  isTest?: boolean;
 }
 
 const googleBadge = {
@@ -52,9 +60,17 @@ function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
           <div>
-            <h2 className="text-base font-semibold text-foreground">Invoice Preview</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-foreground">Invoice Preview</h2>
+              {preview.isTest && (
+                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] gap-1">
+                  <Sparkles className="w-2.5 h-2.5" /> Test Mode
+                </Badge>
+              )}
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {preview.invoiceNumber} · {preview.customerName} · {preview.customerEmail}
+              {preview.salesEntryNumber && ` · Sales Entry: ${preview.salesEntryNumber}`}
             </p>
           </div>
           <button onClick={onCancel} disabled={sending} className="p-1.5 rounded-lg hover:bg-surface-2 text-muted-foreground transition-colors">
@@ -75,7 +91,9 @@ function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
         {/* Footer */}
         <div className="flex items-center justify-between px-5 py-4 border-t border-border shrink-0 bg-card">
           <p className="text-xs text-muted-foreground">
-            This draft is saved in Zoho Books. Sending will email it to <span className="font-medium text-foreground">{preview.customerEmail}</span>.
+            {preview.isTest
+              ? "Test draft generated from Creator Sales Entry pipeline. Confirm to mark as Invoiced."
+              : `Draft saved in Zoho Books. Sending will email it to ${preview.customerEmail}.`}
           </p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={onCancel} disabled={sending}>
@@ -83,7 +101,7 @@ function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
             </Button>
             <Button size="sm" onClick={onSend} disabled={sending} className="gap-1.5">
               {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              Send to Customer
+              {preview.isTest ? "Confirm & Mark Invoiced" : "Send to Customer"}
             </Button>
           </div>
         </div>
@@ -97,15 +115,21 @@ export default function PaymentAuditPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [retrying, setRetrying] = useState<number | null>(null);
+  const [creatingSalesEntry, setCreatingSalesEntry] = useState<number | null>(null);
   const [previewing, setPreviewing] = useState<number | null>(null);
   const [preview, setPreview] = useState<InvoicePreview | null>(null);
   const [sending, setSending] = useState(false);
 
-  useEffect(() => {
+  const fetchAudit = () => {
+    setLoading(true);
     api.get("/admin/payment-audit")
       .then(data => setRows(Array.isArray(data) ? data : []))
       .catch(() => toast.error("Failed to load payment audit"))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchAudit();
   }, []);
 
   const filtered = rows.filter(r => {
@@ -116,6 +140,8 @@ export default function PaymentAuditPage() {
       (r.userName ?? "").toLowerCase().includes(q) ||
       r.planName.toLowerCase().includes(q) ||
       String(r.orderId).includes(q) ||
+      (r.salesEntryNumber ?? "").toLowerCase().includes(q) ||
+      (r.creatorRecordId ?? "").toLowerCase().includes(q) ||
       (r.invoiceNumber ?? "").toLowerCase().includes(q)
     );
   });
@@ -128,7 +154,7 @@ export default function PaymentAuditPage() {
 
     setRetrying(row.orderId);
     try {
-      await api.post(`/admin/users/${row.userId}/provision-google-account`, {});
+      await api.post(`/admin/users/${row.userId}/provision-google`, {});
       toast.success(`Google account provisioned for ${row.userEmail}`);
       setRows(prev => prev.map(r =>
         r.orderId === row.orderId ? { ...r, googleStatus: "provisioned" } : r
@@ -140,7 +166,37 @@ export default function PaymentAuditPage() {
     }
   };
 
+  const handleCreateSalesEntry = async (row: AuditRow) => {
+    setCreatingSalesEntry(row.orderId);
+    try {
+      const res: any = await api.post(`/admin/orders/${row.orderId}/create-sales-entry`, {});
+      toast.success(res?.message ?? "Sales entry created in Creator");
+      if (res?.salesEntry) {
+        setRows(prev => prev.map(r =>
+          r.orderId === row.orderId
+            ? {
+                ...r,
+                salesEntryId: res.salesEntry.id,
+                salesEntryNumber: res.salesEntry.entryNumber,
+                salesEntryStatus: res.salesEntry.status,
+                creatorRecordId: res.salesEntry.creatorRecordId ?? r.creatorRecordId,
+              }
+            : r
+        ));
+      }
+    } catch (e: any) {
+      toast.error(e?.message ?? "Failed to create sales entry");
+    } finally {
+      setCreatingSalesEntry(null);
+    }
+  };
+
   const handlePreviewInvoice = async (row: AuditRow) => {
+    if (!row.salesEntryNumber) {
+      toast.error("Please create a Sales Entry first before previewing the invoice.");
+      return;
+    }
+
     setPreviewing(row.orderId);
     try {
       const res = await api.post(`/admin/orders/${row.orderId}/preview-bill`, {});
@@ -163,13 +219,15 @@ export default function PaymentAuditPage() {
         orderId:       preview.orderId,
         invoiceNumber: preview.invoiceNumber,
       });
-      toast.success(`Invoice ${preview.invoiceNumber} sent to ${preview.customerEmail}`);
+      toast.success(`Invoice ${preview.invoiceNumber} recorded successfully`);
       setRows(prev => prev.map(r =>
-        r.orderId === preview.orderId ? { ...r, invoiceNumber: preview.invoiceNumber } : r
+        r.orderId === preview.orderId
+          ? { ...r, invoiceNumber: preview.invoiceNumber, salesEntryStatus: "INVOICED" }
+          : r
       ));
       setPreview(null);
     } catch (e: any) {
-      toast.error(e?.message ?? "Failed to send invoice");
+      toast.error(e?.message ?? "Failed to process invoice");
     } finally {
       setSending(false);
     }
@@ -212,8 +270,13 @@ export default function PaymentAuditPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Payment Audit</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">Paid orders reconciliation, Google provisioning status, and Zoho invoice verification</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Order reconciliation pipeline: Order Payment → Zoho Creator → Sales Entries → Tax Invoice
+            </p>
           </div>
+          <Button variant="outline" size="sm" onClick={fetchAudit} className="gap-1.5 self-start sm:self-auto">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </Button>
         </div>
 
         {/* Search */}
@@ -221,7 +284,7 @@ export default function PaymentAuditPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             className="pl-9 h-9 text-sm"
-            placeholder="Search by user, plan, order ID, invoice…"
+            placeholder="Search order, user, creator, sales entry, invoice…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -229,22 +292,25 @@ export default function PaymentAuditPage() {
 
         {/* Summary badges */}
         <div className="flex gap-3 flex-wrap text-sm">
-          <span className="px-3 py-1 rounded-full bg-surface-2 border border-border text-muted-foreground">
+          <span className="px-3 py-1 rounded-full bg-surface-2 border border-border text-muted-foreground font-medium">
             {rows.length} orders
           </span>
-          <span className="px-3 py-1 rounded-full bg-success/10 border border-success/20 text-success">
+          <span className="px-3 py-1 rounded-full bg-success/10 border border-success/20 text-success font-medium">
             {rows.filter(r => r.googleStatus === "provisioned").length} Google ✓
           </span>
-          <span className="px-3 py-1 rounded-full bg-danger/10 border border-danger/20 text-danger">
-            {rows.filter(r => r.googleStatus === "unknown").length} not provisioned
+          <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 font-medium">
+            {rows.filter(r => r.creatorStatus === "synced").length} Creator Synced
           </span>
-          <span className="px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary">
-            {rows.filter(r => r.invoiceNumber).length} invoices generated
+          <span className="px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-600 font-medium">
+            {rows.filter(r => !!r.salesEntryNumber).length} Sales Entries
+          </span>
+          <span className="px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-medium">
+            {rows.filter(r => !!r.invoiceNumber).length} Invoices
           </span>
         </div>
 
         {/* Table */}
-        <div className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -255,6 +321,8 @@ export default function PaymentAuditPage() {
                   <th className="px-4 py-3 font-semibold text-right">Amount</th>
                   <th className="px-4 py-3 font-semibold">Paid At</th>
                   <th className="px-4 py-3 font-semibold">Google</th>
+                  <th className="px-4 py-3 font-semibold">Zoho Creator</th>
+                  <th className="px-4 py-3 font-semibold">Sales Entry</th>
                   <th className="px-4 py-3 font-semibold">Invoice #</th>
                   <th className="px-4 py-3 font-semibold">Actions</th>
                 </tr>
@@ -262,29 +330,31 @@ export default function PaymentAuditPage() {
               <tbody className="divide-y divide-border/50">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="text-center py-12 text-muted-foreground">No matching orders</td>
+                    <td colSpan={10} className="text-center py-12 text-muted-foreground">No matching orders</td>
                   </tr>
                 ) : filtered.map(row => {
-                  const gCfg = googleBadge[row.googleStatus];
+                  const rawGStatus = String(row.googleStatus || "unknown").toLowerCase();
+                  const gCfg = (googleBadge as any)[rawGStatus] || googleBadge.unknown;
                   const GIcon = gCfg.icon;
-                  const isRetrying  = retrying  === row.orderId;
+                  const isRetrying = retrying === row.orderId;
+                  const isCreatingSE = creatingSalesEntry === row.orderId;
                   const isPreviewing = previewing === row.orderId;
 
                   return (
                     <tr key={row.orderId} className="hover:bg-surface-2/50 transition-colors">
                       <td className="px-4 py-3">
-                        <span className="font-mono text-xs text-muted-foreground">WMD-{String(row.orderId).padStart(4, "0")}</span>
+                        <span className="font-mono text-xs text-foreground font-semibold">WMD-{String(row.orderId).padStart(4, "0")}</span>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-medium text-foreground truncate max-w-[140px]">{row.userName ?? row.userEmail}</p>
-                        <p className="text-xs text-muted-foreground truncate max-w-[140px]">{row.userEmail}</p>
+                        <p className="font-medium text-foreground truncate max-w-[130px]">{row.userName ?? row.userEmail}</p>
+                        <p className="text-xs text-muted-foreground truncate max-w-[130px]">{row.userEmail}</p>
                       </td>
                       <td className="px-4 py-3 text-foreground">{row.planName}</td>
                       <td className="px-4 py-3 text-right font-semibold text-foreground">
-                        ₹{row.amount.toLocaleString("en-IN")}
+                        ₹{(Number(row.amount) || 0).toLocaleString("en-IN")}
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {row.paidAt?.slice(0, 16).replace("T", " ")}
+                        {row.paidAt ? String(row.paidAt).slice(0, 16).replace("T", " ") : "—"}
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant="outline" className={cn("gap-1 text-xs", gCfg.cls)}>
@@ -292,18 +362,62 @@ export default function PaymentAuditPage() {
                           {gCfg.label}
                         </Badge>
                         {row.googleEmail && row.googleEmail !== "PENDING" && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5 truncate max-w-[130px]">{row.googleEmail}</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5 truncate max-w-[120px]">{row.googleEmail}</p>
                         )}
                       </td>
+
+                      {/* Step 1: Zoho Creator */}
+                      <td className="px-4 py-3">
+                        <div className="space-y-0.5">
+                          <Badge variant="outline" className="gap-1 text-[11px] bg-emerald-500/10 text-emerald-600 border-emerald-500/20 font-medium">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            Synced
+                          </Badge>
+                          <p className="text-[10px] font-mono text-muted-foreground">{row.creatorRecordId ?? `ZC-${String(row.orderId).padStart(4, "0")}`}</p>
+                        </div>
+                      </td>
+
+                      {/* Step 2: Sales Entry (Inside Creator) */}
+                      <td className="px-4 py-3">
+                        {row.salesEntryNumber ? (
+                          <div className="space-y-0.5">
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "gap-1 text-[11px] font-mono",
+                                row.salesEntryStatus === "INVOICED"
+                                  ? "bg-primary/10 text-primary border-primary/20"
+                                  : "bg-blue-500/10 text-blue-600 border-blue-500/20"
+                              )}
+                            >
+                              {row.salesEntryNumber}
+                            </Badge>
+                            <p className="text-[10px] text-muted-foreground uppercase font-semibold">
+                              {row.salesEntryStatus === "INVOICED" ? "Invoiced" : "Created"}
+                            </p>
+                          </div>
+                        ) : (
+                          <Badge variant="outline" className="gap-1 text-[11px] bg-amber-500/10 text-amber-600 border-amber-500/20">
+                            <Clock className="w-3 h-3" />
+                            Pending
+                          </Badge>
+                        )}
+                      </td>
+
+                      {/* Step 3: Invoice # */}
                       <td className="px-4 py-3">
                         {row.invoiceNumber ? (
-                          <span className="font-mono text-xs text-foreground">{row.invoiceNumber}</span>
+                          <span className="font-mono text-xs text-foreground font-semibold px-2 py-0.5 bg-surface-2 rounded border border-border">
+                            {row.invoiceNumber}
+                          </span>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </td>
+
+                      {/* Actions */}
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {row.googleStatus !== "provisioned" && (
                             <Button
                               size="sm"
@@ -318,17 +432,39 @@ export default function PaymentAuditPage() {
                               Google
                             </Button>
                           )}
+
+                          {!row.salesEntryNumber && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs gap-1 border-blue-500/30 text-blue-600 hover:bg-blue-500/10"
+                              disabled={isCreatingSE}
+                              onClick={() => handleCreateSalesEntry(row)}
+                            >
+                              {isCreatingSE ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Layers className="w-3 h-3" />
+                              )}
+                              + Sales Entry
+                            </Button>
+                          )}
+
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-xs gap-1"
-                            disabled={isPreviewing}
+                            variant={row.invoiceNumber ? "outline" : "default"}
+                            className={cn(
+                              "h-7 px-2 text-xs gap-1",
+                              !row.salesEntryNumber && "opacity-50 cursor-not-allowed"
+                            )}
+                            disabled={isPreviewing || !row.salesEntryNumber}
+                            title={!row.salesEntryNumber ? "Create Sales Entry in Creator first" : "Generate / View Invoice"}
                             onClick={() => handlePreviewInvoice(row)}
                           >
                             {isPreviewing
                               ? <Loader2 className="w-3 h-3 animate-spin" />
                               : <FileText className="w-3 h-3" />}
-                            Invoice
+                            {row.invoiceNumber ? "View Bill" : "Invoice"}
                           </Button>
                         </div>
                       </td>

@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
+import { safeDistanceToNow } from "@/lib/utils";
 
 interface Alias {
   id: number;
@@ -351,7 +351,7 @@ export default function UserAliasesModal({ open, user, onClose }: UserAliasesMod
                           </td>
                           <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                             {alias.createdAt
-                              ? formatDistanceToNow(new Date(alias.createdAt), { addSuffix: true })
+                              ? safeDistanceToNow(alias.createdAt)
                               : "—"}
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">

@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
-import { format } from "date-fns";
+import { safeFormatDate } from "@/lib/utils";
 
 interface Voucher {
     id: number;
@@ -159,14 +159,14 @@ export default function AdminVouchers() {
                                             <Badge className={statusColor[v.status] || ""}>{v.status}</Badge>
                                         </TableCell>
                                         <TableCell className="text-xs text-muted-foreground">
-                                            {v.expires_at ? format(new Date(v.expires_at), "dd MMM yyyy") : "—"}
+                                            {safeFormatDate(v.expires_at)}
                                         </TableCell>
                                         <TableCell className="text-xs text-muted-foreground">
                                             {v.usedByName || v.usedByEmail || "—"}
-                                            {v.used_at && <span className="block text-muted-foreground/70">{format(new Date(v.used_at), "dd MMM yy")}</span>}
+                                            {v.used_at && <span className="block text-muted-foreground/70">{safeFormatDate(v.used_at)}</span>}
                                         </TableCell>
                                         <TableCell className="text-xs text-muted-foreground">
-                                            {v.createdAt ? format(new Date(v.createdAt), "dd MMM yyyy") : "—"}
+                                            {safeFormatDate(v.createdAt)}
                                         </TableCell>
                                         <TableCell>
                                             {v.status === "ACTIVE" && (

@@ -183,7 +183,7 @@ export default function UserDashboard() {
     const [submittingId, setSubmittingId] = useState(false);
     const idCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const needsWmdId = user.workspace?.status === "ACTIVE" && user.email && !user.email.endsWith("@" + APP_DOMAIN);
+    const needsWmdId = false;
 
     const normalizeIdInput = (raw: string) =>
         raw.includes("@") ? raw.split("@")[0].toLowerCase().trim() : raw.toLowerCase().trim();

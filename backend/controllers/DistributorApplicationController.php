@@ -306,13 +306,13 @@ class DistributorApplicationController
 
                         $newDistId = Database::insert(
                             'INSERT INTO "Distributor"
-                                 (name, email, displayEmail, passwordHash, referralCode, walletBalance, status,
+                                 (name, email, displayEmail, passwordHash, referralCode, tier, commissionPct, walletBalance, status,
                                   passwordResetRequired, linkedUserId,
                                   entityType, panNumber, gstin,
                                   bankAccountHolder, bankName, bankAccountNumber, bankIfscCode, bankAccountType, upiId,
                                   createdAt, updatedAt)
                              VALUES
-                                 (:name, :email, :display, :hash, :ref, 0, \'ACTIVE\', 0, :uid,
+                                 (:name, :email, :display, :hash, :ref, \'Silver\', 10, 0, \'ACTIVE\', 0, :uid,
                                   :entityType, :panNumber, :gstin,
                                   :bankAccountHolder, :bankName, :bankAccountNumber, :bankIfscCode, :bankAccountType, :upiId,
                                   :now1, :now2)',

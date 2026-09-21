@@ -73,7 +73,8 @@ export default function SubscribePage() {
     },
   });
 
-  const [couponInput, setCouponInput] = useState<string>(saved?.couponInput ?? navState?.couponInput ?? "");
+  const pendingRef = typeof window !== "undefined" ? localStorage.getItem("wmd_pending_ref") : null;
+  const [couponInput, setCouponInput] = useState<string>(saved?.couponInput ?? navState?.couponInput ?? pendingRef ?? "");
   const [couponState, setCouponState] = useState<"idle" | "checking" | "applied" | "invalid">(
     saved?.discountPercent > 0 ? "applied" : "idle"
   );
@@ -121,27 +122,35 @@ export default function SubscribePage() {
     } catch {}
   }
 
-  const applyCoupon = async (e: React.MouseEvent) => {
-    e.preventDefault();
+  const applyCoupon = async (e?: React.MouseEvent) => {
+    if (e) e.preventDefault();
     if (!couponInput.trim() || !selectedPlan) return;
     setCouponState("checking");
     try {
-      const res = await api.get(`/referral/validate-code?code=${encodeURIComponent(couponInput.trim())}&planId=${selectedPlan.id}`);
-      if (res?.valid && res.discountPct > 0) {
-        setDiscountPercent(res.discountPct);
-        setDiscountLabel(`${res.discountPct}% off`);
+      const res = await api.post("/referral/validate-code", {
+        promoCode: couponInput.trim(),
+        planName: selectedPlan.name,
+      });
+      if (res?.success || res?.valid) {
+        const pct = Number(res.discountPct) || 0;
+        setDiscountPercent(pct);
+        setDiscountLabel(pct > 0 ? `${pct}% off` : "Referral applied");
         setCouponState("applied");
-        saveToSession({ discountPercent: res.discountPct, discountLabel: `${res.discountPct}% off` });
-        toast.success(`Coupon applied — ${res.discountPct}% discount!`);
+        saveToSession({ discountPercent: pct, discountLabel: pct > 0 ? `${pct}% off` : "Referral applied", couponInput: couponInput.trim() });
+        if (pct > 0) {
+          toast.success(`🎉 Coupon applied — ${pct}% discount!`);
+        } else {
+          toast.success("Referral code applied! Your referrer will earn commission.");
+        }
       } else {
         setDiscountPercent(0);
         setDiscountLabel("");
         setCouponState("invalid");
-        toast.error("Invalid or expired coupon code");
+        toast.error(res?.error || "Invalid or expired coupon code");
       }
-    } catch {
+    } catch (err: any) {
       setCouponState("invalid");
-      toast.error("Could not validate coupon. Please try again.");
+      toast.error(err.message || "Could not validate coupon. Please try again.");
     }
   };
 

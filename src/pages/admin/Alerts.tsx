@@ -6,7 +6,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { formatDistanceToNow, format } from "date-fns";
+import { safeDistanceToNow, safeFormatDate } from "@/lib/utils";
 import { api } from "@/lib/api";
 
 type AlertSeverity = "critical" | "warning" | "info";
@@ -21,7 +21,7 @@ interface Alert {
 }
 
 // Design tokens per severity
-const severityConfig: Record<AlertSeverity, {
+const severityConfig: Record<string, {
   label: string;
   badgeClass: string;
   rowClass: string;
@@ -51,7 +51,7 @@ const severityConfig: Record<AlertSeverity, {
   },
 };
 
-const statusConfig: Record<AlertStatus, { label: string; className: string }> = {
+const statusConfig: Record<string, { label: string; className: string }> = {
   active: { label: "Active", className: "bg-surface-2 text-foreground border-border" },
   acknowledged: { label: "Acknowledged", className: "bg-success/10 text-success border-success/20" },
   dismissed: { label: "Dismissed", className: "bg-muted text-muted-foreground border-border" },
@@ -67,8 +67,8 @@ function AlertCard({
   onAcknowledge: (id: string) => void;
   onDismiss: (id: string) => void;
 }) {
-  const sev = severityConfig[alert.severity];
-  const status = statusConfig[alert.status];
+  const sev = severityConfig[alert.severity] || severityConfig.info;
+  const status = statusConfig[alert.status] || statusConfig.active;
   const isDone = alert.status !== "active";
 
   return (
@@ -114,8 +114,8 @@ function AlertCard({
         </p>
 
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span title={format(new Date(alert.timestamp), "PPpp")}>
-            {formatDistanceToNow(new Date(alert.timestamp), { addSuffix: true })}
+          <span title={safeFormatDate(alert.timestamp)}>
+            {safeDistanceToNow(alert.timestamp)}
           </span>
         </div>
       </div>
@@ -166,7 +166,8 @@ export default function Alerts() {
           const payload = log.payloadJson ? JSON.parse(log.payloadJson) : {};
           if (log.actionName === "PLAN_PURCHASE_REQUEST") {
             severity = "warning";
-            message = `New purchase request: "${payload.planName}" - INR ${payload.amount?.toLocaleString("en-IN")} (Order #${payload.orderId})`;
+            const amtStr = (Number(payload.amount) || 0).toLocaleString("en-IN");
+            message = `New purchase request: "${payload.planName || 'Plan'}" - INR ${amtStr} (Order #${payload.orderId || '—'})`;
             category = "Purchase";
           } else if (log.actionName?.includes("DELETE")) {
             severity = "critical";
@@ -182,8 +183,8 @@ export default function Alerts() {
           id: String(log.id),
           severity,
           status: "active" as AlertStatus,
-          message,
-          category,
+          message: message || "System event",
+          category: category || "System",
           timestamp: log.createdAt,
         };
       });
@@ -206,7 +207,9 @@ export default function Alerts() {
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return alerts.filter(a => {
-      const matchSearch = !q || a.message.toLowerCase().includes(q) || a.category.toLowerCase().includes(q);
+      const msg = (a.message || "").toLowerCase();
+      const cat = (a.category || "").toLowerCase();
+      const matchSearch = !q || msg.includes(q) || cat.includes(q);
       const matchSeverity = !severityFilter || a.severity === severityFilter;
       const matchStatus = !statusFilter || a.status === statusFilter;
       return matchSearch && matchSeverity && matchStatus;

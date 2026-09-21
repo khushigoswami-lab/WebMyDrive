@@ -131,23 +131,24 @@ class DistributorService
 
         // Resolve current tier rate
         $currentTierConfig = null;
-        foreach ($config['tiers'] as $tier) {
-            if ($tier['name'] === $dist['tier']) {
-                $currentTierConfig = $tier;
-                break;
+        if (!empty($dist['tier'])) {
+            foreach ($config['tiers'] as $tier) {
+                if ($tier['name'] === $dist['tier']) {
+                    $currentTierConfig = $tier;
+                    break;
+                }
             }
         }
-        if (!$currentTierConfig) {
-            Logger::warn("[DistributorService] Tier '{$dist['tier']}' not found in config for distributor $distributorId");
-            return;
+
+        $rate = 0.0;
+        if ($currentTierConfig) {
+            $rate = (float) ($currentTierConfig['rate'] ?? 0);
         }
-
-        $rate = (float) ($currentTierConfig['rate'] ?? 0);
-
-        // Starter (rate = 0) earns nothing
+        if ($rate <= 0 && !empty($dist['commissionPct'])) {
+            $rate = (float) $dist['commissionPct'] / 100.0;
+        }
         if ($rate <= 0) {
-            Logger::info("[DistributorService] Skipping sale — distributor $distributorId is on Starter (0% commission)");
-            return;
+            $rate = 0.10; // Default 10% commission
         }
 
         $commission = round($amount * $rate, 2);
@@ -177,6 +178,12 @@ class DistributorService
                     ':renew' => $isRenewal ? 1 : 0,
                     ':now'   => $now,
                 ]
+            );
+
+            // Ensure customer is linked to this distributor
+            Database::execute(
+                'UPDATE "User" SET distributorId = :did WHERE id = :uid AND (distributorId IS NULL OR distributorId = 0)',
+                [':did' => $distributorId, ':uid' => $purchasingUserId]
             );
 
             // Optimistic concurrency guard
@@ -437,6 +444,7 @@ class DistributorService
             'commission' => (float) $s['commissionEarned'],
             'rate'       => number_format((float) $s['commissionRate'] * 100, 1) . '%',
             'isRenewal'  => !empty($s['isRenewal']),
+            'status'     => $s['status'] ?? 'COMPLETED',
         ], $sales);
     }
 }

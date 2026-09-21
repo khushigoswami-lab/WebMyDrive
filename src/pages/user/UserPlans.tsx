@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Loader2, AlertCircle, Check, Eye, EyeOff, AtSign, CheckCircle2, XCircle,
-    Mail, Lock, Crown, Calendar, ArrowUp, ArrowDown, Tag, X, CreditCard,
+    Mail, Lock, Crown, Calendar, ArrowUp, ArrowDown, Tag, X, CreditCard, Wallet,
 } from "lucide-react";
 import { WmdLogo } from "@/components/WmdLogo";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -59,13 +59,17 @@ interface UpgradeBreakdown {
     targetPlanName: string;
     billingPeriod: string;
     newPlanRemaining: number;
-    discountPct: number;
-    discountAmt: number;
+    discountPct?: number;
+    discountAmt?: number;
+    lockedDiscountPct?: number;
     remainingValue: number;
     upgradeBase: number;
     upgradeGST: number;
     upgradeTotal: number;
-    promoValid: boolean;
+    promoValid?: boolean;
+    walletBalance?: number;
+    maxWalletDeduction?: number;
+    totalAfterWallet?: number;
 }
 
 function parseFeatures(f: string | null): { label: string; value: string }[] {
@@ -153,6 +157,7 @@ export default function UserPlans() {
     const [upgradePreview, setUpgradePreview] = useState<UpgradeBreakdown | null>(null);
     const [upgradePreviewLoading, setUpgradePreviewLoading] = useState(false);
     const [upgradePaymentLoading, setUpgradePaymentLoading] = useState(false);
+    const [useWallet, setUseWallet] = useState(true);
 
     // Downgrade modal
     const [downgradeTargetPlan, setDowngradeTargetPlan] = useState<Plan | null>(null);
@@ -222,7 +227,7 @@ export default function UserPlans() {
             if (res.success) {
                 setDiscount({ pct: res.discountPct });
                 setAppliedCode(code);
-                localStorage.setItem("wmd_pending_ref", code);
+                localStorage.removeItem("wmd_pending_ref");
                 if (!isAuto) toast.success(`Code "${code}" applied!`);
                 else toast.success(`Referral code "${code}" auto-applied!`, { id: "ref-applied", duration: 5000 });
             }
@@ -325,7 +330,16 @@ export default function UserPlans() {
                 planId: upgradeTargetPlan.id,
                 billingPeriod: upgradeBillingPeriod,
                 promoCode: upgradeAppliedPromo || undefined,
+                useWallet: useWallet,
             });
+
+            if (initData.paidWithWallet) {
+                toast.success(initData.message || `Upgraded to ${upgradeTargetPlan.name}!`);
+                setUpgradeTargetPlan(null);
+                await fetchCurrentPlan();
+                if (refreshUser) await refreshUser();
+                return;
+            }
 
             const loaded = await loadZohoPayScript();
             if (!loaded) { toast.error("Could not load payment gateway."); return; }
@@ -353,6 +367,7 @@ export default function UserPlans() {
                 toast.success(`Upgraded to ${upgradeTargetPlan.name}!`);
                 setUpgradeTargetPlan(null);
                 await fetchCurrentPlan();
+                if (refreshUser) await refreshUser();
             } else if (result?.status !== "widget_closed" && result?.status !== "cancelled") {
                 toast.error("Payment not completed");
             }
@@ -710,6 +725,7 @@ export default function UserPlans() {
                                                     setUpgradePromoInput("");
                                                     setUpgradeAppliedPromo("");
                                                     setUpgradePreview(null);
+                                                    setUseWallet(true);
                                                 }}
                                                 className="w-full mb-6 font-semibold"
                                             >
@@ -940,55 +956,114 @@ export default function UserPlans() {
                     <p className="text-xs text-green-600 -mt-1">"{upgradeAppliedPromo}" applied — {upgradePreview.discountPct}% off</p>
                 )}
 
+                {/* Wallet credit deduction toggle */}
+                {upgradePreview && (upgradePreview.walletBalance ?? 0) > 0 && (
+                    <div className="flex items-center justify-between p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-sm">
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+                                <Wallet className="w-4 h-4" />
+                            </div>
+                            <div>
+                                <p className="font-semibold text-foreground text-xs sm:text-sm leading-tight">
+                                    Apply Wallet Credits
+                                </p>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Available balance: <strong className="text-emerald-600 font-semibold">₹{(upgradePreview.walletBalance ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                </p>
+                            </div>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={useWallet}
+                                onChange={e => setUseWallet(e.target.checked)}
+                                className="sr-only peer"
+                            />
+                            <div className="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                        </label>
+                    </div>
+                )}
+
                 {/* Preview breakdown */}
                 {upgradePreviewLoading ? (
                     <div className="flex items-center justify-center py-8">
                         <Loader2 className="w-6 h-6 animate-spin text-primary" />
                     </div>
-                ) : upgradePreview ? (
-                    <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-2 text-sm">
-                        <div className="flex justify-between">
-                            <span className="text-muted-foreground">{upgradeTargetPlan?.name} for {upgradePreview.daysRemaining} days</span>
-                            <span>₹{upgradePreview.newPlanRemaining.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
-                        </div>
-                        {upgradePreview.discountAmt > 0 && (
-                            <div className="flex justify-between text-green-600">
-                                <span>Promo discount ({upgradePreview.discountPct}%)</span>
-                                <span>−₹{upgradePreview.discountAmt.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                ) : upgradePreview ? (() => {
+                    const walletDed = useWallet
+                        ? Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal)
+                        : 0;
+                    const finalPayable = Math.max(0, Math.round((upgradePreview.upgradeTotal - walletDed) * 100) / 100);
+
+                    return (
+                        <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-2 text-sm">
+                            <div className="flex justify-between">
+                                <span className="text-muted-foreground">{upgradeTargetPlan?.name} for {upgradePreview.daysRemaining} days</span>
+                                <span>₹{upgradePreview.newPlanRemaining.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
                             </div>
-                        )}
-                        <div className="flex justify-between text-muted-foreground">
-                            <span>Less: {currentPlan?.planName} unused value</span>
-                            <span>−₹{upgradePreview.remainingValue.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                            {upgradePreview.discountAmt && upgradePreview.discountAmt > 0 && (
+                                <div className="flex justify-between text-green-600">
+                                    <span>Promo discount ({upgradePreview.discountPct}%)</span>
+                                    <span>−₹{upgradePreview.discountAmt.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                                </div>
+                            )}
+                            <div className="flex justify-between text-muted-foreground">
+                                <span>Less: {currentPlan?.planName} unused value</span>
+                                <span>−₹{upgradePreview.remainingValue.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                            </div>
+                            <div className="flex justify-between border-t border-border pt-2 text-muted-foreground">
+                                <span>Subtotal</span>
+                                <span>₹{upgradePreview.upgradeBase.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                            </div>
+                            <div className="flex justify-between text-muted-foreground">
+                                <span>GST (18%)</span>
+                                <span>₹{upgradePreview.upgradeGST.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                            </div>
+                            {walletDed > 0 && (
+                                <div className="flex justify-between text-emerald-600 font-medium">
+                                    <span className="flex items-center gap-1">
+                                        <Wallet className="w-3.5 h-3.5" /> Less: Wallet credits applied
+                                    </span>
+                                    <span>−₹{walletDed.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                                </div>
+                            )}
+                            <div className="flex justify-between font-bold text-base border-t border-border pt-2">
+                                <span>Total to pay</span>
+                                <span className={finalPayable === 0 && walletDed > 0 ? "text-emerald-600" : "text-primary"}>
+                                    ₹{finalPayable.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
                         </div>
-                        <div className="flex justify-between border-t border-border pt-2 text-muted-foreground">
-                            <span>Subtotal</span>
-                            <span>₹{upgradePreview.upgradeBase.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between text-muted-foreground">
-                            <span>GST (18%)</span>
-                            <span>₹{upgradePreview.upgradeGST.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between font-bold text-base border-t border-border pt-2">
-                            <span>Total to pay</span>
-                            <span className="text-primary">₹{upgradePreview.upgradeTotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
-                        </div>
-                    </div>
-                ) : null}
+                    );
+                })() : null}
 
                 <div className="flex justify-end gap-2 pt-1">
                     <Button variant="outline" onClick={() => setUpgradeTargetPlan(null)} disabled={upgradePaymentLoading}>Cancel</Button>
                     <Button
                         onClick={handleUpgradePayment}
                         disabled={!upgradePreview || upgradePreviewLoading || upgradePaymentLoading}
-                        className="gap-1.5"
+                        className={cn(
+                            "gap-1.5",
+                            upgradePreview && useWallet && (upgradePreview.walletBalance ?? 0) >= upgradePreview.upgradeTotal && "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        )}
                     >
-                        {upgradePaymentLoading
-                            ? <Loader2 className="w-4 h-4 animate-spin" />
-                            : <CreditCard className="w-4 h-4" />}
-                        {upgradePreview
-                            ? `Pay ₹${upgradePreview.upgradeTotal.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
-                            : "Pay"}
+                        {upgradePaymentLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : upgradePreview && useWallet && (upgradePreview.walletBalance ?? 0) >= upgradePreview.upgradeTotal ? (
+                            <Wallet className="w-4 h-4" />
+                        ) : (
+                            <CreditCard className="w-4 h-4" />
+                        )}
+                        {upgradePreview ? (() => {
+                            const walletDed = useWallet
+                                ? Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal)
+                                : 0;
+                            const finalPayable = Math.max(0, Math.round((upgradePreview.upgradeTotal - walletDed) * 100) / 100);
+                            if (finalPayable === 0 && walletDed > 0) {
+                                return `Pay with Wallet (₹${walletDed.toLocaleString("en-IN", { maximumFractionDigits: 0 })})`;
+                            }
+                            return `Pay ₹${finalPayable.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+                        })() : "Pay"}
                     </Button>
                 </div>
             </DialogContent>

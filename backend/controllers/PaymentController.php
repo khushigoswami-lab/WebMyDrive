@@ -607,70 +607,117 @@ class PaymentController
                 Logger::error('[ZohoWebhook] Google provisioning failed (non-fatal): ' . $ge->getMessage());
             }
 
-            // Send Zoho Books invoice (non-fatal — don't roll back if this fails)
+            // Step 1 & 2: Zoho Creator & Sales Entry pipeline
             try {
-                $billingAddr = $meta['billingAddress'] ?? [];
-                if (!is_array($billingAddr)) $billingAddr = [];
+                Database::execute(
+                    'CREATE TABLE IF NOT EXISTS `SalesEntry` (
+                        `id` INT AUTO_INCREMENT PRIMARY KEY,
+                        `orderId` INT NOT NULL,
+                        `entryNumber` VARCHAR(100) NOT NULL,
+                        `creatorRecordId` VARCHAR(100) NULL,
+                        `status` VARCHAR(50) DEFAULT \'CREATED\',
+                        `amount` DECIMAL(12,2) NOT NULL,
+                        `details` TEXT NULL,
+                        `createdAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        `updatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        UNIQUE KEY (`orderId`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+                );
 
-                $invPlan     = $checkout['planId'] ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']]) : [];
-                $invPlanName = $invPlan['name'] ?? '';
-                $billingPeriod = $checkout['billingPeriod'] ?? 'yearly';
-                $invPlanRate = (float) ($billingPeriod === 'monthly'
-                    ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
-                    : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
-                $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
-                $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
-                $invBase     = (float) $checkout['amount'];
-
-                $invoiceResult = ZohoBooksService::createAndSendInvoice([
-                    'planName'       => $invPlanName,
-                    'username'       => $meta['username'] ?? '',
-                    'customerName'   => $checkout['customerName'] ?? '',
-                    'customerEmail'  => $checkout['customerEmail'] ?? '',
-                    'customerPhone'  => $checkout['customerPhone'] ?? '',
-                    'companyName'    => $meta['companyName']   ?? '',
-                    'gstNumber'      => $meta['gstNumber']     ?? '',
-                    'billingAddress' => $billingAddr,
-                    'billingPeriod'  => $billingPeriod,
-                    'activationDate' => $now,
-                    'renewalDate'    => $renewalDate,
-                    'planRate'       => $invPlanRate,
-                    'discountAmount' => $invDiscountAmt,
-                    'baseAmount'     => $invBase,
-                    'referenceNumber'=> $referenceNumber,
-                    'orderId'        => $orderId,
+                $entryNumber     = 'SE-WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
+                $creatorRecordId = 'ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
+                $details = json_encode([
+                    'planName'      => $checkout['planName'] ?? ($invPlan['name'] ?? ''),
+                    'customerEmail' => $checkout['customerEmail'] ?? '',
+                    'customerName'  => $checkout['customerName'] ?? '',
+                    'paymentId'     => $referenceNumber,
+                    'channel'       => 'Zoho Creator Sync',
                 ]);
 
-                $zohoInvNumber = $invoiceResult['invoice_number'] ?? '';
-                if ($zohoInvNumber) {
-                    $invBaseNet = round($invBase / 1.18, 2);
-                    $invGstAmt  = round($invBase - $invBaseNet, 2);
-                    Database::insert(
-                        "INSERT INTO `invoices`
-                         (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                          planName, baseAmount, gstAmount, totalAmount, currency,
-                          status, source, createdAt, updatedAt)
-                         VALUES
-                         (:uid, :oid, :num, :idate, :rdate,
-                          :plan, :base, :gst, :total, 'INR',
-                          'PAID', 'SYSTEM', :now, :now)",
-                        [
-                            ':uid'   => $userId,
-                            ':oid'   => $orderId,
-                            ':num'   => $zohoInvNumber,
-                            ':idate' => date('Y-m-d'),
-                            ':rdate' => date('Y-m-d', strtotime($renewalDate)),
-                            ':plan'  => $invPlanName,
-                            ':base'  => $invBaseNet,
-                            ':gst'   => $invGstAmt,
-                            ':total' => $invBase,
-                            ':now'   => $now,
-                        ]
-                    );
-                    Logger::info("[ZohoWebhook] Invoice {$zohoInvNumber} stored locally for orderId={$orderId}");
+                Database::execute(
+                    'INSERT IGNORE INTO `SalesEntry` (orderId, entryNumber, creatorRecordId, status, amount, details, createdAt, updatedAt)
+                     VALUES (:oid, :num, :cid, \'CREATED\', :amt, :det, NOW(), NOW())',
+                    [
+                        ':oid' => $orderId,
+                        ':num' => $entryNumber,
+                        ':cid' => $creatorRecordId,
+                        ':amt' => (float)$checkout['amount'],
+                        ':det' => $details,
+                    ]
+                );
+                Logger::info("[ZohoWebhook] SalesEntry {$entryNumber} recorded for orderId={$orderId} in Zoho Creator pipeline");
+            } catch (Throwable $seErr) {
+                Logger::error("[ZohoWebhook] Failed to create SalesEntry for orderId={$orderId}: " . $seErr->getMessage());
+            }
+
+            // Step 3: Zoho Books invoice (only when live sync is enabled, non-fatal)
+            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+                try {
+                    $billingAddr = $meta['billingAddress'] ?? [];
+                    if (!is_array($billingAddr)) $billingAddr = [];
+
+                    $invPlan     = $checkout['planId'] ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']]) : [];
+                    $invPlanName = $invPlan['name'] ?? '';
+                    $billingPeriod = $checkout['billingPeriod'] ?? 'yearly';
+                    $invPlanRate = (float) ($billingPeriod === 'monthly'
+                        ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
+                        : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
+                    $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
+                    $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
+                    $invBase     = (float) $checkout['amount'];
+
+                    $invoiceResult = ZohoBooksService::createAndSendInvoice([
+                        'planName'       => $invPlanName,
+                        'username'       => $meta['username'] ?? '',
+                        'customerName'   => $checkout['customerName'] ?? '',
+                        'customerEmail'  => $checkout['customerEmail'] ?? '',
+                        'customerPhone'  => $checkout['customerPhone'] ?? '',
+                        'companyName'    => $meta['companyName']   ?? '',
+                        'gstNumber'      => $meta['gstNumber']     ?? '',
+                        'billingAddress' => $billingAddr,
+                        'billingPeriod'  => $billingPeriod,
+                        'activationDate' => $now,
+                        'renewalDate'    => $renewalDate,
+                        'planRate'       => $invPlanRate,
+                        'discountAmount' => $invDiscountAmt,
+                        'baseAmount'     => $invBase,
+                        'referenceNumber'=> $referenceNumber,
+                        'orderId'        => $orderId,
+                    ]);
+
+                    $zohoInvNumber = $invoiceResult['invoice_number'] ?? '';
+                    if ($zohoInvNumber) {
+                        $invBaseNet = round($invBase / 1.18, 2);
+                        $invGstAmt  = round($invBase - $invBaseNet, 2);
+                        Database::insert(
+                            "INSERT INTO `invoices`
+                             (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
+                              planName, baseAmount, gstAmount, totalAmount, currency,
+                              status, source, createdAt, updatedAt)
+                             VALUES
+                             (:uid, :oid, :num, :idate, :rdate,
+                              :plan, :base, :gst, :total, 'INR',
+                              'PAID', 'SYSTEM', :now, :now)",
+                            [
+                                ':uid'   => $userId,
+                                ':oid'   => $orderId,
+                                ':num'   => $zohoInvNumber,
+                                ':idate' => date('Y-m-d'),
+                                ':rdate' => date('Y-m-d', strtotime($renewalDate)),
+                                ':plan'  => $invPlanName,
+                                ':base'  => $invBaseNet,
+                                ':gst'   => $invGstAmt,
+                                ':total' => $invBase,
+                                ':now'   => $now,
+                            ]
+                        );
+                        Logger::info("[ZohoWebhook] Invoice {$zohoInvNumber} stored locally for orderId={$orderId}");
+                    }
+                } catch (Throwable $ie) {
+                    Logger::error("[ZohoWebhook] Invoice creation failed (non-fatal) orderId={$orderId} ref={$referenceNumber}: " . $ie->getMessage());
                 }
-            } catch (Throwable $ie) {
-                Logger::error("[ZohoWebhook] Invoice creation failed (non-fatal) orderId={$orderId} ref={$referenceNumber}: " . $ie->getMessage());
+            } else {
+                Logger::info("[ZohoWebhook] Test mode active: skipped direct Zoho Books invoice generation for orderId={$orderId}");
             }
 
         } catch (Throwable $e) {

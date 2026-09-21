@@ -25,11 +25,13 @@ export default function DistributorCustomers() {
                 const rows = (data?.customers ?? []).map((c: any) => ({
                     ...c,
                     plan: c.planName ?? "—",
-                    joined: c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-IN") : "—",
+                    joined: c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—",
                     status: (c.wsStatus ?? "active").toLowerCase(),
                     level: "Direct",
-                    commission: "—",
-                    phone: "—",
+                    commission: c.commission !== undefined && c.commission !== null
+                        ? `₹${Number(c.commission).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : "₹0.00",
+                    phone: c.phone || "—",
                 }));
                 setCustomers(rows);
             })
@@ -70,7 +72,7 @@ export default function DistributorCustomers() {
                                     ? parseFloat(c.commission.replace(/[^\d.]/g, "")) || 0
                                     : (c.commission || 0);
                                 return s + v;
-                            }, 0).toLocaleString("en-IN")}`,
+                            }, 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
                             value: 0, icon: TrendingUp, color: "text-emerald-500", bg: "bg-emerald-500/10"
                         },
                     ].map((s, i) => (
@@ -133,11 +135,11 @@ export default function DistributorCustomers() {
                                             <TableCell>
                                                 <div className="flex items-center gap-3">
                                                     <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
-                                                        {c.name[0]?.toUpperCase()}
+                                                        {((c.name || c.email || "U")[0] || "U").toUpperCase()}
                                                     </div>
                                                     <div>
-                                                        <p className="text-sm font-medium text-foreground">{c.name}</p>
-                                                        <p className="text-[10px] text-muted-foreground">{c.id}</p>
+                                                        <p className="text-sm font-medium text-foreground">{c.name || c.email || "Customer"}</p>
+                                                        <p className="text-[10px] text-muted-foreground">{c.id ? `ID: #${c.id}` : ""}</p>
                                                     </div>
                                                 </div>
                                             </TableCell>

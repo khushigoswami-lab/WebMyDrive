@@ -27,9 +27,10 @@ export default function DistributorWallet() {
         ])
             .then(([dash, wallet]) => {
                 if (dash?.distributor) {
-                    setBalance(dash.distributor.walletBalance);
+                    setBalance(Number(dash.distributor.walletBalance) || 0);
                 }
-                setWalletTx(wallet?.transactions || []);
+                const txs = wallet?.transactions ?? [];
+                setWalletTx(Array.isArray(txs) ? txs : []);
             })
             .catch(console.error);
     }, []);
@@ -42,12 +43,12 @@ export default function DistributorWallet() {
         api.post("/distributor/request-payout", { amount: amt })
             .then((result: any) => {
                 if (result.success) {
-                    toast.success(`Withdrawal of ₹${amt.toLocaleString()} initiated.`);
+                    toast.success(`Withdrawal of ₹${amt.toLocaleString("en-IN")} initiated.`);
                     setWithdrawAmt("");
                     setBalance(prev => prev - amt);
                     // Refresh history or push mock
                     setWalletTx([{
-                        id: "NEW", desc: `Withdrawal Requested`, amount: -amt, type: "debit", date: new Date().toLocaleDateString()
+                        id: "NEW", desc: `Withdrawal Requested`, amount: -amt, type: "debit", date: new Date().toLocaleDateString("en-IN")
                     }, ...walletTx]);
                 } else {
                     toast.error(result.error || "Failed");
@@ -57,8 +58,11 @@ export default function DistributorWallet() {
             .finally(() => setWithdrawing(false));
     };
 
-    const txIcon = (type: string) =>
-        type === "debit" ? <ArrowUpRight className="w-4 h-4 text-danger" /> : <ArrowDownLeft className="w-4 h-4 text-success" />;
+    const txIcon = (type?: string, amt = 0) =>
+        (type === "debit" || type === "PAYOUT" || amt < 0)
+            ? <ArrowUpRight className="w-4 h-4 text-danger" />
+            : <ArrowDownLeft className="w-4 h-4 text-success" />;
+
 
     return (
         <DistributorLayout>
@@ -147,19 +151,31 @@ export default function DistributorWallet() {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {walletTx.map(tx => (
-                                        <TableRow key={tx.id} className="hover:bg-surface-2">
-                                            <TableCell>{txIcon(tx.type)}</TableCell>
-                                            <TableCell>
-                                                <p className="text-sm text-foreground">{tx.desc}</p>
-                                                <p className="text-[10px] text-muted-foreground">{tx.id}</p>
-                                            </TableCell>
-                                            <TableCell className="text-muted-foreground text-xs">{tx.date}</TableCell>
-                                            <TableCell className={`text-right font-semibold text-sm ${tx.type === "debit" ? "text-danger" : "text-success"}`}>
-                                                {tx.amount > 0 ? `+₹${tx.amount.toLocaleString()}` : `−₹${Math.abs(tx.amount).toLocaleString()}`}
-                                            </TableCell>
+                                    {walletTx.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">No transactions recorded</TableCell>
                                         </TableRow>
-                                    ))}
+                                    ) : walletTx.map(tx => {
+                                        const rawAmt = tx.amount;
+                                        const numAmt = typeof rawAmt === "number" ? rawAmt : parseFloat(String(rawAmt || 0).replace(/[^0-9.-]/g, ""));
+                                        const isDebit = tx.type === "debit" || tx.type === "PAYOUT" || numAmt < 0;
+                                        const dateStr = tx.date || (tx.createdAt ? new Date(tx.createdAt).toLocaleDateString("en-IN") : "—");
+                                        const descStr = tx.description || tx.desc || (isDebit ? "Payout / Withdrawal" : "Commission Credit");
+
+                                        return (
+                                            <TableRow key={tx.id} className="hover:bg-surface-2">
+                                                <TableCell>{txIcon(tx.type, numAmt)}</TableCell>
+                                                <TableCell>
+                                                    <p className="text-sm text-foreground">{descStr}</p>
+                                                    <p className="text-[10px] text-muted-foreground">{tx.id}</p>
+                                                </TableCell>
+                                                <TableCell className="text-muted-foreground text-xs">{dateStr}</TableCell>
+                                                <TableCell className={`text-right font-semibold text-sm ${isDebit ? "text-danger" : "text-success"}`}>
+                                                    {numAmt > 0 ? `+₹${numAmt.toLocaleString("en-IN")}` : `−₹${Math.abs(numAmt).toLocaleString("en-IN")}`}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
                                 </TableBody>
                             </Table>
                         </CardContent>

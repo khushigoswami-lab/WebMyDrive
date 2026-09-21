@@ -25,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, getApiUrl } from "@/lib/api";
-import { format } from "date-fns";
+import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface Invoice {
@@ -644,8 +644,8 @@ export default function AdminInvoices() {
 
                                         {/* Invoice Date */}
                                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                                            {inv.invoiceDate ? format(new Date(inv.invoiceDate), "dd MMM yyyy") : "—"}
-                                        </TableCell>
+                                            {safeFormatDate(inv.invoiceDate)}
+                                         </TableCell>
 
                                         {/* Status */}
                                         <TableCell>
@@ -782,7 +782,7 @@ export default function AdminInvoices() {
                                     <div className="flex items-center justify-between p-2 rounded-md bg-background border border-border">
                                         <div className="flex items-center gap-2.5">
                                             <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">
-                                                {(modalSelectedUser.name || modalSelectedUser.email)?.[0]?.toUpperCase()}
+                                                {((modalSelectedUser.name || modalSelectedUser.email || "U")[0] || "U").toUpperCase()}
                                             </div>
                                             <div>
                                                 <p className="text-xs font-medium text-foreground">

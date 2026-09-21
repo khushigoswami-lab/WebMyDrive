@@ -73,7 +73,7 @@ class ConfigService
             'payoutConfig' => [
                 'tdsEnabled'      => false,
                 'tdsRate'         => 10,
-                'minPayoutAmount' => 5000,
+                'minPayoutAmount' => 500,
             ],
         ];
     }
@@ -81,8 +81,8 @@ class ConfigService
     public static function defaultWalletConfig(): array
     {
         return [
-            'distributorMinBalance' => 2000,
-            'payoutThreshold' => 5000,
+            'distributorMinBalance' => 0,
+            'payoutThreshold' => 500,
             'deactivationWalletForfeit' => true,
         ];
     }

@@ -86,13 +86,18 @@ class ReferralController
 
     public function validatePromoCode(Request $req): void
     {
-        $promoCode = trim((string) ($req->body['promoCode'] ?? ''));
-        $planName  = trim((string) ($req->body['planName'] ?? ''));
+        $promoCode = trim((string) ($req->body['promoCode'] ?? ($req->query['code'] ?? ($req->query['promoCode'] ?? ''))));
+        $planName  = trim((string) ($req->body['planName'] ?? ($req->query['planName'] ?? '')));
+        if (!$planName && !empty($req->query['planId'])) {
+            $p = Database::queryOne('SELECT name FROM "Plan" WHERE id = :id', [':id' => (int)$req->query['planId']]);
+            if ($p) $planName = $p['name'];
+        }
+
         if (!$promoCode)
             Response::error('Promo code required', 400);
 
         if (strtoupper($promoCode) === 'DEMO123') {
-            Response::json(['success' => true, 'discountPct' => 0]);
+            Response::json(['success' => true, 'valid' => true, 'discountPct' => 0]);
         }
 
         // Check distributor promo code (PromoCode linked via DistributorPromoCode)
@@ -109,6 +114,7 @@ class ReferralController
             $discountPct = (float)($config['promoDiscounts'][self::shortPlanName($planName)] ?? 0);
             Response::json([
                 'success' => true,
+                'valid' => true,
                 'discountPct' => $discountPct,
                 'type' => 'DISTRIBUTOR_PROMO',
                 'distributorId' => (int)$promoRow['distributorId'],
@@ -127,6 +133,7 @@ class ReferralController
         if ($standalonePromo) {
             Response::json([
                 'success'     => true,
+                'valid'       => true,
                 'discountPct' => (float) $standalonePromo['discountPercent'],
                 'type'        => 'PROMO_CODE',
             ]);
@@ -146,12 +153,12 @@ class ReferralController
         if ($validLink['role'] === 'DISTRIBUTOR') {
             $distCfg = ConfigService::getDistributorConfig();
             $discountPct = (float)($distCfg['promoDiscounts'][self::shortPlanName($planName)] ?? 0);
-            Response::json(['success' => true, 'discountPct' => $discountPct, 'type' => 'DISTRIBUTOR_REF']);
+            Response::json(['success' => true, 'valid' => true, 'discountPct' => $discountPct, 'type' => 'DISTRIBUTOR_REF']);
         }
 
         // USER referral link — discount from plan slab
         $slab = ConfigService::getPlanReferralSlab($planName);
-        Response::json(['success' => true, 'discountPct' => $slab['referredDiscount'] * 100, 'type' => 'USER_REF']);
+        Response::json(['success' => true, 'valid' => true, 'discountPct' => $slab['referredDiscount'] * 100, 'type' => 'USER_REF']);
     }
 
     public function createCheckoutSession(Request $req): void

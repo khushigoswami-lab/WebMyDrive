@@ -59,12 +59,18 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
         sessionStorage.removeItem("wmd_user_auth");
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
+        localStorage.removeItem("wmd_pending_ref");
         window.location.href = `${import.meta.env.BASE_URL}login`;
     };
 
-    const initials = user.name
-        ? user.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
-        : user.email[0].toUpperCase();
+    const initials = (user?.name || user?.email || "D")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(n => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "D";
 
     function NavItem({ item, mobile = false }: { item: typeof navItems[0]; mobile?: boolean }) {
         const isActive = location.pathname === item.href;

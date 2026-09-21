@@ -262,22 +262,14 @@ class UserController
             : ((int)($userRow['storageLimit'] ?? (500 * 1024 * 1024 * 1024)));
 
         // Try Google Drive API for real user quota
-        $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM `Workspace`
-             WHERE userId = :uid AND status = \'ACTIVE\'
-             ORDER BY createdAt DESC LIMIT 1',
-            [':uid' => $userId]
-        );
-        if ($ws) {
-            $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-            $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
-            if (GoogleWorkspaceService::isProvisioned($wsEmail)) {
-                $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
-                if ($info) {
-                    Database::execute(
-                        'UPDATE `User` SET storageUsed = :used WHERE id = :id',
-                        [':used' => $info['used'], ':id' => $userId]
-                    );
+        $wsEmail = $this->resolveWorkspaceEmailForUser((int)$userId);
+        if ($wsEmail && GoogleWorkspaceService::isProvisioned($wsEmail)) {
+            $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
+            if ($info) {
+                Database::execute(
+                    'UPDATE `User` SET storageUsed = :used WHERE id = :id',
+                    [':used' => $info['used'], ':id' => $userId]
+                );
 
                     Response::json([
                         'used'          => $info['used'],
@@ -295,7 +287,6 @@ class UserController
                     return;
                 }
             }
-        }
 
         // Fallback: DB-stored values
         Response::json([
@@ -371,27 +362,38 @@ class UserController
         Response::json(['success' => true]);
     }
 
-    public function getSharedDrives(Request $req): void
+    private function resolveWorkspaceEmailForUser(int $userId): ?string
     {
-        $userId = $req->user['userId'] ?? null;
-        if (!$userId) Response::error('Unauthorized', 401);
-
         $ws = Database::queryOne(
             'SELECT googleCustomerId, metadata FROM `Workspace`
              WHERE userId = :uid AND status = \'ACTIVE\'
              ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $userId]
         );
-
-        if (!$ws) {
-            Response::json(['drives' => [], 'provisioned' => false]);
-            return;
+        if ($ws) {
+            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $email = $meta['email'] ?? null;
+            if (!$email && !empty($ws['googleCustomerId']) && str_contains((string)$ws['googleCustomerId'], '@')) {
+                $email = (string)$ws['googleCustomerId'];
+            }
+            if ($email && GoogleWorkspaceService::isProvisioned($email)) {
+                return $email;
+            }
         }
+        $user = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $userId]);
+        if ($user && GoogleWorkspaceService::isProvisioned($user['email'])) {
+            return $user['email'];
+        }
+        return null;
+    }
 
-        $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-        $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+    public function getSharedDrives(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? null;
+        if (!$userId) Response::error('Unauthorized', 401);
 
-        if (!GoogleWorkspaceService::isProvisioned($wsEmail)) {
+        $wsEmail = $this->resolveWorkspaceEmailForUser((int)$userId);
+        if (!$wsEmail || !GoogleWorkspaceService::isProvisioned($wsEmail)) {
             Response::json(['drives' => [], 'provisioned' => false]);
             return;
         }
@@ -406,22 +408,8 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
-        $ws = Database::queryOne(
-            'SELECT googleCustomerId, metadata FROM `Workspace`
-             WHERE userId = :uid AND status = \'ACTIVE\'
-             ORDER BY createdAt DESC LIMIT 1',
-            [':uid' => $userId]
-        );
-
-        if (!$ws) {
-            Response::error('Active workspace not found', 404);
-            return;
-        }
-
-        $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-        $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
-
-        if (!GoogleWorkspaceService::isProvisioned($wsEmail)) {
+        $wsEmail = $this->resolveWorkspaceEmailForUser((int)$userId);
+        if (!$wsEmail || !GoogleWorkspaceService::isProvisioned($wsEmail)) {
             Response::error('Google Workspace account is not provisioned or active yet', 400);
             return;
         }
@@ -697,36 +685,59 @@ class UserController
 
         // Locked referral discount from workspace (grandfathered)
         $lockedDiscountPct = (float)($ws['discount_percent'] ?? 0);
+        $promoDiscountPct  = $this->resolvePromoDiscount($promoCode, $targetPlanId);
+        $effectiveDiscount = max($lockedDiscountPct, $promoDiscountPct);
 
-        // Current plan remaining value (back out from stored base amount, with locked discount)
-        $currentBase     = (float)($ws['baseAmountPaid'] ?? 0);
+        // Current plan remaining value (back out from stored base amount)
+        $currentBase = (float)($ws['baseAmountPaid'] ?? 0);
+        if ($currentBase <= 0) {
+            $currentPlanRow = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $ws['planId']]);
+            if ($currentPlanRow) {
+                $currentBase = ($ws['billingPeriod'] === 'monthly')
+                    ? (float)($currentPlanRow['priceMonthlyINR'] ?? $currentPlanRow['monthlyPrice'] ?? ((float)($currentPlanRow['priceINR'] ?? $currentPlanRow['price'] ?? 0) / 12))
+                    : (float)($currentPlanRow['priceYearlyINR'] ?? $currentPlanRow['priceINR'] ?? $currentPlanRow['price'] ?? 0);
+            }
+        }
         $currentBillingDays = ($ws['billingPeriod'] === 'monthly') ? 30 : 365;
         $currentDailyRate   = $currentBase > 0 ? $currentBase / $currentBillingDays : 0;
         $remainingValue     = round($currentDailyRate * $daysRemaining, 2);
 
-        // New plan cost for remaining days, with same locked discount applied
+        // New plan cost for remaining days
         $newPlanFullBase = ($billingPeriod === 'monthly')
-            ? (float)($targetPlan['monthlyPrice'] ?? 0)
-            : (float)($targetPlan['yearlyPrice'] ?? 0) * 12;
-        $newPlanDiscounted = round($newPlanFullBase * (1 - $lockedDiscountPct / 100), 2);
-        $newDailyRate      = $newPlanDiscounted / $billingDays;
-        $newPlanRemaining  = round($newDailyRate * $daysRemaining, 2);
+            ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
+            : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
 
-        $upgradeBase  = round($newPlanRemaining - $remainingValue, 2);
+        $newDailyRateFull     = $newPlanFullBase / $billingDays;
+        $newPlanRemainingFull = round($newDailyRateFull * $daysRemaining, 2);
+        $discountAmt          = round($newPlanRemainingFull * ($effectiveDiscount / 100), 2);
+        $newPlanRemaining     = max(0.0, round($newPlanRemainingFull - $discountAmt, 2));
+
+        $upgradeBase  = max(0.0, round($newPlanRemaining - $remainingValue, 2));
         $upgradeGST   = round($upgradeBase * 0.18, 2);
-        $upgradeTotal = round($upgradeBase * 1.18, 2);
+        $upgradeTotal = max(1.0, round($upgradeBase * 1.18, 2));
+
+        $userRow = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id', [':id' => $userId]);
+        $walletBalance = (float)($userRow['walletBalance'] ?? 0);
+        $maxWalletDeduction = min($walletBalance, $upgradeTotal);
+        $totalAfterWallet   = max(0.0, round($upgradeTotal - $maxWalletDeduction, 2));
 
         Response::json([
-            'daysRemaining'    => $daysRemaining,
-            'currentPlanName'  => $ws['planName'],
-            'targetPlanName'   => $targetPlan['name'],
-            'billingPeriod'    => $billingPeriod,
-            'lockedDiscountPct'=> $lockedDiscountPct,
-            'newPlanRemaining' => $newPlanRemaining,
-            'remainingValue'   => $remainingValue,
-            'upgradeBase'      => $upgradeBase,
-            'upgradeGST'       => $upgradeGST,
-            'upgradeTotal'     => max(1.0, $upgradeTotal),
+            'daysRemaining'       => $daysRemaining,
+            'currentPlanName'     => $ws['planName'],
+            'targetPlanName'      => $targetPlan['name'],
+            'billingPeriod'       => $billingPeriod,
+            'lockedDiscountPct'   => $lockedDiscountPct,
+            'discountPct'         => $effectiveDiscount,
+            'discountAmt'         => $discountAmt,
+            'promoValid'          => ($promoDiscountPct > 0),
+            'newPlanRemaining'    => $newPlanRemaining,
+            'remainingValue'      => $remainingValue,
+            'upgradeBase'         => $upgradeBase,
+            'upgradeGST'          => $upgradeGST,
+            'upgradeTotal'        => $upgradeTotal,
+            'walletBalance'       => $walletBalance,
+            'maxWalletDeduction'  => $maxWalletDeduction,
+            'totalAfterWallet'    => $totalAfterWallet,
         ]);
     }
 
@@ -747,25 +758,133 @@ class UserController
         $targetPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id AND isActive = 1', [':id' => $targetPlanId]);
         if (!$targetPlan) Response::error('Plan not found', 404);
 
-        // Build preview data using locked discount
+        // Build preview data using locked discount or applied promo
+        $promoCode     = strtoupper(trim($req->body['promoCode'] ?? ''));
         $billingDays   = ($billingPeriod === 'monthly') ? 30 : 365;
         $renewalTs     = $ws['renewalDate'] ? strtotime($ws['renewalDate']) : (time() + $billingDays * 86400);
         $daysRemaining = max(0, (int)ceil(($renewalTs - time()) / 86400));
         $lockedDisc    = (float)($ws['discount_percent'] ?? 0);
+        $promoDisc     = $this->resolvePromoDiscount($promoCode, $targetPlanId);
+        $effectiveDisc = max($lockedDisc, $promoDisc);
 
-        $currentBase       = (float)($ws['baseAmountPaid'] ?? 0);
+        $currentBase = (float)($ws['baseAmountPaid'] ?? 0);
+        if ($currentBase <= 0) {
+            $currentPlanRow = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $ws['planId']]);
+            if ($currentPlanRow) {
+                $currentBase = ($ws['billingPeriod'] === 'monthly')
+                    ? (float)($currentPlanRow['priceMonthlyINR'] ?? $currentPlanRow['monthlyPrice'] ?? ((float)($currentPlanRow['priceINR'] ?? $currentPlanRow['price'] ?? 0) / 12))
+                    : (float)($currentPlanRow['priceYearlyINR'] ?? $currentPlanRow['priceINR'] ?? $currentPlanRow['price'] ?? 0);
+            }
+        }
         $currentBillingD   = ($ws['billingPeriod'] === 'monthly') ? 30 : 365;
         $remainingValue    = $currentBase > 0 ? round(($currentBase / $currentBillingD) * $daysRemaining, 2) : 0;
 
         $newPlanFull       = ($billingPeriod === 'monthly')
-            ? (float)($targetPlan['monthlyPrice'] ?? 0)
-            : (float)($targetPlan['yearlyPrice'] ?? 0) * 12;
-        $newPlanDiscounted = round($newPlanFull * (1 - $lockedDisc / 100), 2);
+            ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
+            : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
+        $newPlanDiscounted = round($newPlanFull * (1 - $effectiveDisc / 100), 2);
         $newPlanRemaining  = round(($newPlanDiscounted / $billingDays) * $daysRemaining, 2);
 
-        $upgradeBase  = round($newPlanRemaining - $remainingValue, 2);
+        $upgradeBase  = max(0.0, round($newPlanRemaining - $remainingValue, 2));
         $upgradeGST   = round($upgradeBase * 0.18, 2);
-        $amountINR    = max(1.0, round($upgradeBase * 1.18, 2));
+        $upgradeTotal = max(1.0, round($upgradeBase * 1.18, 2));
+
+        $useWallet = !empty($req->body['useWallet']);
+        $userRow = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id', [':id' => $userId]);
+        $walletBalance = (float)($userRow['walletBalance'] ?? 0);
+
+        $walletDeduction = 0.0;
+        if ($useWallet && $walletBalance > 0) {
+            $walletDeduction = min($walletBalance, $upgradeTotal);
+        }
+        $amountToPay = round($upgradeTotal - $walletDeduction, 2);
+
+        $now = date('Y-m-d H:i:s');
+        $newRenewal = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
+
+        // 100% Paid with wallet credits!
+        if ($useWallet && $amountToPay <= 0 && $walletDeduction > 0) {
+            Database::beginTransaction();
+            try {
+                $baseAmt = round($upgradeTotal / 1.18, 2);
+                $gstAmt  = round($upgradeTotal - $baseAmt, 2);
+                $orderId = Database::insert(
+                    'INSERT INTO `Order` (userId, planId, amount, baseAmount, gstAmount, currency, status, paymentId,
+                     orderType, billingPeriod, fromPlanId, gatewayTxId, promoCode, createdAt, updatedAt)
+                     VALUES (:uid, :pid, :amt, :base, :gst, \'INR\', \'COMPLETED\', \'WALLET\',
+                     \'UPGRADE\', :bp, :fpid, \'WALLET_PAYMENT\', :promo, :now1, :now2)',
+                    [':uid' => $userId, ':pid' => $targetPlanId, ':amt' => $upgradeTotal,
+                     ':base' => $baseAmt, ':gst' => $gstAmt, ':bp' => $billingPeriod,
+                     ':fpid' => $ws['planId'], ':promo' => $promoCode ?: null, ':now1' => $now, ':now2' => $now]
+                );
+
+                Database::insert(
+                    "INSERT INTO `WalletTransaction`
+                     (userId, amount, type, source, description, orderId, createdAt)
+                     VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, :now)",
+                    [':uid' => $userId, ':amt' => $walletDeduction,
+                     ':desc' => "Wallet used for upgrade to {$targetPlan['name']}",
+                     ':oid' => $orderId, ':now' => $now]
+                );
+                Database::execute(
+                    'UPDATE `User` SET walletBalance = GREATEST(0, walletBalance - :amt) WHERE id = :id',
+                    [':amt' => $walletDeduction, ':id' => $userId]
+                );
+
+                if (!empty($promoCode)) {
+                    Database::execute(
+                        'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = NOW() WHERE code = :c',
+                        [':c' => $promoCode]
+                    );
+                }
+
+                $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
+                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+                $orgUnit = $targetPlan['googleOrgUnit'] ?? '';
+                if ($orgUnit && $wsEmail) {
+                    try {
+                        GoogleWorkspaceService::moveUserToOrgUnit($wsEmail, $orgUnit);
+                    } catch (Throwable $e) {
+                        Logger::error("[Plans] moveUserToOrgUnit error: " . $e->getMessage());
+                    }
+                }
+
+                Database::execute(
+                    'UPDATE `Workspace` SET planId = :pid, billingPeriod = :bp,
+                     baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
+                    [':pid' => $targetPlan['id'], ':bp' => $billingPeriod,
+                     ':base' => $newPlanDiscounted, ':wid' => $ws['id']]
+                );
+
+                Database::execute(
+                    'UPDATE "Subscription" SET plan_name = :pn, planId = :pid, billingPeriod = :bp,
+                     end_date = :ed, updated_at = NOW() WHERE user_id = :uid',
+                    [':pn' => $targetPlan['name'], ':pid' => $targetPlan['id'],
+                     ':bp' => $billingPeriod, ':ed' => $newRenewal, ':uid' => $userId]
+                );
+
+                Database::commit();
+
+                AuditService::log('PLAN_UPGRADED_VIA_WALLET', $userId, $req->ip,
+                    ['fromPlanId' => $ws['planId'], 'toPlanId' => $targetPlanId, 'walletDeduction' => $walletDeduction]);
+
+                Response::json([
+                    'success'            => true,
+                    'paidWithWallet'     => true,
+                    'walletDeduction'    => $walletDeduction,
+                    'newPlanName'        => $targetPlan['name'],
+                    'message'            => "Upgraded to {$targetPlan['name']} successfully using ₹" . number_format($walletDeduction, 2) . " wallet credits!"
+                ]);
+                return;
+            } catch (Throwable $e) {
+                Database::rollback();
+                Logger::error("[initiateUpgrade] Wallet upgrade failed: " . $e->getMessage());
+                Response::error("Failed to process wallet upgrade: " . $e->getMessage(), 500);
+            }
+        }
+
+        // Partial payment via Zoho gateway
+        $amountINR = max(1.0, $amountToPay);
 
         // Create Zoho payment session
         $referenceNumber = 'WMD-UPG-' . strtoupper(bin2hex(random_bytes(4)));
@@ -776,24 +895,34 @@ class UserController
         );
         $zohoSessionId = $session['id'] ?? '';
 
+        $gatewayTxId = $walletDeduction > 0 ? ('WD:' . $walletDeduction . '|' . $zohoSessionId) : $zohoSessionId;
+
         // Create pending Order record
         $baseAmt = round($amountINR / 1.18, 2);
         $gstAmt  = round($amountINR - $baseAmt, 2);
         $orderId = Database::insert(
             'INSERT INTO `Order` (userId, planId, amount, baseAmount, gstAmount, currency, status,
-             orderType, billingPeriod, fromPlanId, gatewayTxId, createdAt, updatedAt)
+             orderType, billingPeriod, fromPlanId, gatewayTxId, promoCode, createdAt, updatedAt)
              VALUES (:uid, :pid, :amt, :base, :gst, \'INR\', \'PENDING\',
-             \'UPGRADE\', :bp, :fpid, :sid, NOW(), NOW())',
+             \'UPGRADE\', :bp, :fpid, :sid, :promo, NOW(), NOW())',
             [':uid' => $userId, ':pid' => $targetPlanId, ':amt' => $amountINR,
              ':base' => $baseAmt, ':gst' => $gstAmt, ':bp' => $billingPeriod,
-             ':fpid' => $ws['planId'], ':sid' => $zohoSessionId]
+             ':fpid' => $ws['planId'], ':sid' => $gatewayTxId, ':promo' => $promoCode ?: null]
         );
 
-        $preview = ['upgradeBase' => $upgradeBase, 'upgradeGST' => $upgradeGST, 'upgradeTotal' => $amountINR,
-                    'lockedDiscountPct' => $lockedDisc, 'remainingValue' => $remainingValue, 'newPlanRemaining' => $newPlanRemaining];
+        $preview = [
+            'upgradeBase'        => $upgradeBase,
+            'upgradeGST'         => $upgradeGST,
+            'upgradeTotal'       => $upgradeTotal,
+            'walletDeduction'    => $walletDeduction,
+            'amountToPay'        => $amountINR,
+            'lockedDiscountPct'  => $lockedDisc,
+            'remainingValue'     => $remainingValue,
+            'newPlanRemaining'   => $newPlanRemaining
+        ];
 
         AuditService::log('PLAN_UPGRADE_INITIATED', $userId, $req->ip,
-            ['fromPlanId' => $ws['planId'], 'toPlanId' => $targetPlanId, 'amount' => $amountINR]);
+            ['fromPlanId' => $ws['planId'], 'toPlanId' => $targetPlanId, 'amount' => $amountINR, 'walletDeduction' => $walletDeduction]);
 
         Response::json([
             'orderId'            => $orderId,
@@ -802,6 +931,7 @@ class UserController
             'api_key'            => ZOHO_PAYMENTS_API_KEY,
             'referenceNumber'    => $referenceNumber,
             'amount'             => $amountINR,
+            'walletDeduction'    => $walletDeduction,
             'breakdown'          => $preview,
         ]);
     }
@@ -821,8 +951,16 @@ class UserController
         );
         if (!$order) Response::error('Order not found or already processed', 404);
 
-        // Verify payment via Zoho
-        $sessionId = $order['gatewayTxId'] ?? '';
+        // Parse gatewayTxId and wallet deduction
+        $rawTx = $order['gatewayTxId'] ?? '';
+        $walletDeduction = 0.0;
+        $sessionId = $rawTx;
+        if (str_starts_with($rawTx, 'WD:')) {
+            $parts = explode('|', substr($rawTx, 3), 2);
+            $walletDeduction = (float)($parts[0] ?? 0);
+            $sessionId = $parts[1] ?? '';
+        }
+
         if (!$sessionId) Response::error('No payment session found for this order', 400);
         $sessionStatus = ZohoPaymentService::getSessionStatus($sessionId);
         if ($sessionStatus !== 'paid') Response::error('Payment not completed (status: ' . $sessionStatus . ')', 402);
@@ -834,6 +972,22 @@ class UserController
 
         $ws = $this->getActiveWorkspacePlan($userId);
         if (!$ws) Response::error('No active workspace', 400);
+
+        // Debit wallet if partial deduction was used
+        if ($walletDeduction > 0) {
+            Database::insert(
+                "INSERT INTO `WalletTransaction`
+                 (userId, amount, type, source, description, orderId, createdAt)
+                 VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, NOW())",
+                [':uid' => $userId, ':amt' => $walletDeduction,
+                 ':desc' => "Wallet used for upgrade to {$targetPlan['name']}",
+                 ':oid' => $orderId]
+            );
+            Database::execute(
+                'UPDATE `User` SET walletBalance = GREATEST(0, walletBalance - :amt) WHERE id = :id',
+                [':amt' => $walletDeduction, ':id' => $userId]
+            );
+        }
 
         // Mark order complete
         Database::execute(
@@ -860,11 +1014,12 @@ class UserController
         }
 
         // Update Workspace — keep discount_percent and renewalDate unchanged (pro-rata model)
+        $newRenewal      = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
         $billingPeriod   = $order['billingPeriod'] ?? 'yearly';
         $lockedDisc      = (float)($ws['discount_percent'] ?? 0);
         $newPeriodBase   = ($billingPeriod === 'monthly')
-            ? (float)($targetPlan['monthlyPrice'] ?? 0)
-            : (float)($targetPlan['yearlyPrice'] ?? 0) * 12;
+            ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
+            : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
         $discountedBase  = round($newPeriodBase * (1 - $lockedDisc / 100), 2);
 
         Database::execute(

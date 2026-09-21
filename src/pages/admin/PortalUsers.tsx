@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
+import { safeDistanceToNow } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 
@@ -212,7 +212,7 @@ export default function PortalUsers() {
                   <p className="text-xs text-muted-foreground">{user.email}</p>
                 </div>
                 <div className="px-4 py-3.5 text-xs text-muted-foreground">
-                  {formatDistanceToNow(new Date(user.createdAt.replace(' ', 'T') + 'Z'), { addSuffix: true })}
+                  {safeDistanceToNow(user.createdAt)}
                 </div>
                 <div className="px-4 py-3.5 flex items-center justify-end gap-2">
                   <Button

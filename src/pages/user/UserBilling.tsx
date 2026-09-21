@@ -22,7 +22,7 @@ import {
     TableRow
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { formatDistanceToNow, format } from "date-fns";
+import { safeFormatDate, safeDistanceToNow } from "@/lib/utils";
 
 function parseFeatures(f: string | null): string[] {
     if (!f) return [];
@@ -308,10 +308,10 @@ export default function UserBilling() {
                                     <div className="p-4 rounded-lg border border-border bg-surface-2/50 space-y-1">
                                         <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Next Renewal</p>
                                         <p className="text-lg font-semibold text-foreground">
-                                            {format(new Date(currentPlan.renewalDate), "dd MMM yyyy")}
+                                            {safeFormatDate(currentPlan.renewalDate)}
                                         </p>
                                         <p className="text-xs text-muted-foreground">
-                                            {formatDistanceToNow(new Date(currentPlan.renewalDate), { addSuffix: true })}
+                                            {safeDistanceToNow(currentPlan.renewalDate)}
                                         </p>
                                     </div>
                                     {autoRenewal && (
@@ -420,9 +420,9 @@ export default function UserBilling() {
                                 <TableBody>
                                     {walletTxs.slice(0, 10).map((tx: any) => (
                                         <TableRow key={tx.id}>
-                                            <TableCell className="text-xs text-muted-foreground">{tx.createdAt ? format(new Date(tx.createdAt), "dd MMM yy") : "—"}</TableCell>
+                                            <TableCell className="text-xs text-muted-foreground">{safeFormatDate(tx.createdAt)}</TableCell>
                                             <TableCell className="text-xs text-foreground max-w-[200px] truncate">{tx.description || tx.source}</TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">{tx.expires_at ? format(new Date(tx.expires_at), "dd MMM yy") : "—"}</TableCell>
+                                            <TableCell className="text-xs text-muted-foreground">{safeFormatDate(tx.expires_at)}</TableCell>
                                             <TableCell className="text-right font-semibold text-sm">
                                                 <span className={tx.type === "CREDIT" ? "text-success" : "text-destructive"}>
                                                     {tx.type === "CREDIT" ? <TrendingUp className="inline w-3 h-3 mr-1" /> : <TrendingDown className="inline w-3 h-3 mr-1" />}
@@ -485,9 +485,7 @@ export default function UserBilling() {
                                                 </div>
                                             </TableCell>
                                             <TableCell className="text-xs text-muted-foreground">
-                                                {item.date ? (
-                                                    <span>{format(new Date(item.date), "dd MMM yyyy")}</span>
-                                                ) : "—"}
+                                                {safeFormatDate(item.date)}
                                             </TableCell>
                                             <TableCell className="text-xs text-foreground max-w-[150px] truncate">
                                                 {item.planName || "—"}

@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
+import { safeDistanceToNow } from "@/lib/utils";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
 import EditUserModal from "@/components/admin/EditUserModal";
@@ -666,7 +666,7 @@ export default function UsersPage() {
                     </td>
 
                     <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {formatDistanceToNow(new Date(user.createdAt), { addSuffix: true })}
+                      {safeDistanceToNow(user.createdAt)}
                     </td>
 
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">

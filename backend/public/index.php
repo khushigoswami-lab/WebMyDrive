@@ -44,6 +44,7 @@ require BASE_PATH . '/helpers/JwtHelper.php';
 require BASE_PATH . '/helpers/Request.php';
 require BASE_PATH . '/helpers/Response.php';
 require BASE_PATH . '/helpers/Router.php';
+require BASE_PATH . '/helpers/InvoicePdfGenerator.php';
 
 // Services
 require BASE_PATH . '/services/AuditService.php';
@@ -192,6 +193,7 @@ $router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactiv
 $router->get('/api/admin/price-revision',      [AdminController::class, 'getPriceRevision'],  $adminOnly);
 $router->post('/api/admin/price-revision',     [AdminController::class, 'setPriceRevision'],  $adminOnly);
 $router->get('/api/admin/payment-audit',              [AdminController::class, 'getPaymentAudit'],  $adminOnly);
+$router->post('/api/admin/orders/:id/create-sales-entry', [AdminController::class, 'createSalesEntry'], $adminOnly);
 $router->post('/api/admin/orders/:id/send-bill',      [AdminController::class, 'resendInvoice'],   $adminOnly);
 $router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, 'previewInvoice'],  $adminOnly);
 $router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
@@ -273,6 +275,7 @@ $router->get('/api/user/audit-logs',             [UserController::class, 'getAud
 $router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);
 $router->get('/api/referral/history', [ReferralController::class, 'getHistory'], $auth);
 $router->get('/api/referral/my-orders', [ReferralController::class, 'getMyOrders'], $auth);
+$router->get('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
 $router->post('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
 $router->get('/api/referral/resolve', [ReferralController::class, 'resolveReferral']);
 $router->post('/api/referral/create-checkout', [ReferralController::class, 'createCheckoutSession'], $auth);
@@ -331,4 +334,9 @@ $router->get('/api/payment/status',          [PaymentController::class, 'getStat
 $router->post('/api/webhook/zoho-payment',   [PaymentController::class, 'zohoWebhook']);
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
-$router->dispatch();
+try {
+    $router->dispatch();
+} catch (Throwable $e) {
+    Logger::error('[Fatal] Unhandled exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+    Response::error($e->getMessage() ?: 'Internal Server Error', 500);
+}

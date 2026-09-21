@@ -40,17 +40,30 @@ interface Plan {
 
 function daysRemaining(date: string | null): number | null {
   if (!date) return null;
-  const diff = new Date(date).getTime() - Date.now();
+  const raw = String(date);
+  const clean = raw.includes(" ") && !raw.includes("T") ? raw.replace(" ", "T") : raw;
+  const d = new Date(clean);
+  if (isNaN(d.getTime())) return null;
+  const diff = d.getTime() - Date.now();
   return Math.ceil(diff / 86400000);
 }
 
 function fmtDate(date: string | null): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  try {
+    const raw = String(date);
+    const clean = raw.includes(" ") && !raw.includes("T") ? raw.replace(" ", "T") : raw;
+    const d = new Date(clean);
+    if (isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  } catch {
+    return "—";
+  }
 }
 
-function planShortName(name: string): string {
-  return name.replace(/^Cloud Storage\s*[-–]\s*/i, "");
+function planShortName(name?: string | null): string {
+  if (!name) return "—";
+  return String(name).replace(/^Cloud Storage\s*[-–]\s*/i, "");
 }
 
 // ─── Change Plan Drawer ───────────────────────────────────────────────────────
@@ -367,7 +380,7 @@ export default function ChangePlan() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold shrink-0">
-                            {(u.name?.[0] ?? u.email[0]).toUpperCase()}
+                            {((u.name || u.email || "U")[0] || "U").toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <p className="font-medium text-foreground truncate max-w-[200px]">{u.email}</p>

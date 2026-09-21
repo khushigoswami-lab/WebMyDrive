@@ -53,7 +53,11 @@ class DistributorController
             Response::error('Distributor not found', 404);
 
         $salesCount = Database::count('"DistributorSale"', 'distributorId = :id', [':id' => $distributorId]);
-        $custCount = Database::count('`User`', 'distributorId = :id', [':id' => $distributorId]);
+        $custCount = (int) (Database::scalar(
+            'SELECT COUNT(DISTINCT u.id) FROM `User` u
+             WHERE u.distributorId = :id1 OR u.id IN (SELECT purchasingUserId FROM `DistributorSale` WHERE distributorId = :id2)',
+            [':id1' => $distributorId, ':id2' => $distributorId]
+        ) ?? 0);
         $commission = (float) (Database::scalar(
             'SELECT COALESCE(SUM(commissionEarned), 0) FROM "DistributorSale" WHERE distributorId = :id',
             [':id' => $distributorId]
@@ -248,13 +252,37 @@ class DistributorController
     {
         $distributorId = $this->requireDistributor($req);
         $customers = Database::query(
-            'SELECT u.id, u.name, u.email, u.walletBalance, u.createdAt, w.status AS wsStatus, p.name AS planName
-             FROM `User` u
-             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
-             LEFT JOIN "Plan" p ON p.id = w.planId
-             WHERE u.distributorId = :id
-             ORDER BY u.createdAt DESC',
-            [':id' => $distributorId]
+            "SELECT DISTINCT
+                u.id,
+                u.name,
+                u.email,
+                u.phone,
+                u.walletBalance,
+                u.createdAt,
+                COALESCE(w.status, 'ACTIVE') AS wsStatus,
+                COALESCE(p.name, '—') AS planName,
+                COALESCE((
+                    SELECT SUM(ds.commissionEarned) 
+                    FROM `DistributorSale` ds 
+                    WHERE ds.purchasingUserId = u.id AND ds.distributorId = :id1
+                ), 0) AS commission,
+                COALESCE((
+                    SELECT SUM(ds.amount)
+                    FROM `DistributorSale` ds 
+                    WHERE ds.purchasingUserId = u.id AND ds.distributorId = :id2
+                ), 0) AS totalSpent
+            FROM `User` u
+            LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+            LEFT JOIN `Plan` p ON p.id = w.planId
+            WHERE u.distributorId = :id3 
+               OR u.id IN (SELECT purchasingUserId FROM `DistributorSale` WHERE distributorId = :id4)
+            ORDER BY u.createdAt DESC",
+            [
+                ':id1' => $distributorId,
+                ':id2' => $distributorId,
+                ':id3' => $distributorId,
+                ':id4' => $distributorId
+            ]
         );
         Response::json(['customers' => $customers]);
     }

@@ -11,11 +11,15 @@ import DistributorLayout from "@/components/distributor/DistributorLayout";
 import { toast } from "sonner";
 import { api, getApiUrl } from "@/lib/api";
 
-const statusConfig = {
+const statusConfig: Record<string, { label: string; icon: any; cls: string; bg: string }> = {
     completed: { label: "Completed", icon: CheckCircle, cls: "text-success", bg: "bg-success/10 text-success border-success/30" },
-    pending: { label: "Pending", icon: Clock, cls: "text-warning", bg: "bg-warning/10 text-warning border-warning/30" },
-    failed: { label: "Failed", icon: XCircle, cls: "text-danger", bg: "bg-danger/10 text-danger border-danger/30" },
+    approved:  { label: "Approved",  icon: CheckCircle, cls: "text-success", bg: "bg-success/10 text-success border-success/30" },
+    paid:      { label: "Paid",      icon: CheckCircle, cls: "text-success", bg: "bg-success/10 text-success border-success/30" },
+    pending:   { label: "Pending",   icon: Clock, cls: "text-warning", bg: "bg-warning/10 text-warning border-warning/30" },
+    rejected:  { label: "Rejected",  icon: XCircle, cls: "text-danger", bg: "bg-danger/10 text-danger border-danger/30" },
+    failed:    { label: "Failed",    icon: XCircle, cls: "text-danger", bg: "bg-danger/10 text-danger border-danger/30" },
 };
+const defaultStatusCfg = { label: "Pending", icon: Clock, cls: "text-warning", bg: "bg-warning/10 text-warning border-warning/30" };
 
 export default function DistributorPayouts() {
     const [showForm, setShowForm] = useState(false);
@@ -39,7 +43,7 @@ export default function DistributorPayouts() {
         ])
             .then(([dash, payData]) => {
                 if (dash?.distributor) {
-                    setAvailableBalance(dash.distributor.walletBalance);
+                    setAvailableBalance(Number(dash.distributor.walletBalance) || 0);
                     const d = dash.distributor;
                     if (d.bankName || d.bankAccountNumber) {
                         setBankInfo({
@@ -51,7 +55,8 @@ export default function DistributorPayouts() {
                     }
                 }
                 if (dash?.payoutConfig) setPayoutConfig(dash.payoutConfig);
-                setPayouts(payData?.payouts ?? []);
+                const rawList = payData?.payouts ?? [];
+                setPayouts(Array.isArray(rawList) ? rawList : []);
             })
             .catch(console.error);
     }, []);
@@ -97,7 +102,14 @@ export default function DistributorPayouts() {
     const tdsAmount = payoutConfig.tdsEnabled ? Math.round(parseFloat(amount || "0") * payoutConfig.tdsRate / 100) : 0;
     const netAmount = parseFloat(amount || "0") - tdsAmount;
 
-    const totalPaid = payouts.filter(p => p.status === "completed").reduce((s, p) => s + parseInt(p.amount.replace(/[^0-9]/g, "")), 0);
+    const totalPaid = payouts
+        .filter(p => ["completed", "approved", "paid"].includes(String(p?.status || "").toLowerCase()))
+        .reduce((s, p) => {
+            const rawAmt = p?.amount;
+            const val = typeof rawAmt === "number" ? rawAmt : parseFloat(String(rawAmt || 0).replace(/[^0-9.-]/g, ""));
+            return s + (isNaN(val) ? 0 : Math.abs(val));
+        }, 0);
+
 
     return (
         <DistributorLayout>
@@ -211,22 +223,34 @@ export default function DistributorPayouts() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {payouts.map(p => {
-                                    const cfg = statusConfig[p.status as keyof typeof statusConfig];
+                                {payouts.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">No payout records found</TableCell>
+                                    </TableRow>
+                                ) : payouts.map(p => {
+                                    const rawStatus = String(p?.status || "pending").toLowerCase();
+                                    const cfg = statusConfig[rawStatus] || defaultStatusCfg;
+                                    const dateStr = p.date || (p.createdAt ? new Date(p.createdAt).toLocaleDateString("en-IN") : "—");
+                                    const rawAmt = p.amount;
+                                    const numAmt = typeof rawAmt === "number" ? rawAmt : parseFloat(String(rawAmt || 0).replace(/[^0-9.-]/g, ""));
+                                    const displayAmt = `₹${(isNaN(numAmt) ? 0 : Math.abs(numAmt)).toLocaleString("en-IN")}`;
+                                    const displayMethod = p.method || (p.type === "PAYOUT" ? "Bank Transfer" : (p.type || "Bank Transfer"));
+                                    const isCompleted = ["completed", "approved", "paid"].includes(rawStatus);
+
                                     return (
                                         <TableRow key={p.id} className="hover:bg-surface-2">
                                             <TableCell className="font-mono text-xs text-muted-foreground">{p.id}</TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">{p.date}</TableCell>
-                                            <TableCell className="text-sm text-muted-foreground">{p.method}</TableCell>
+                                            <TableCell className="text-sm text-muted-foreground">{dateStr}</TableCell>
+                                            <TableCell className="text-sm text-muted-foreground">{displayMethod}</TableCell>
                                             <TableCell className="font-mono text-xs text-muted-foreground">{p.utrNumber ?? p.txRef ?? "—"}</TableCell>
-                                            <TableCell className="font-semibold text-foreground">{p.amount}</TableCell>
+                                            <TableCell className="font-semibold text-foreground">{displayAmt}</TableCell>
                                             <TableCell>
                                                 <Badge variant="outline" className={cfg.bg}>{cfg.label}</Badge>
                                             </TableCell>
                                             <TableCell>
-                                                {p.status === "completed" && (
+                                                {isCompleted && (
                                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => {
-                                                        const text = `WebMyDrive Payout Receipt\n\nID: ${p.id}\nDate: ${p.date}\nAmount: ${p.amount}\nMethod: ${p.method}\nReference (UTR): ${p.txRef}\nStatus: ${p.status.toUpperCase()}`;
+                                                        const text = `WebMyDrive Payout Receipt\n\nID: ${p.id}\nDate: ${dateStr}\nAmount: ${displayAmt}\nMethod: ${displayMethod}\nReference (UTR): ${p.utrNumber || p.txRef || "N/A"}\nStatus: ${rawStatus.toUpperCase()}`;
                                                         const blob = new Blob([text], { type: "text/plain" });
                                                         const url = URL.createObjectURL(blob);
                                                         const a = document.createElement("a");

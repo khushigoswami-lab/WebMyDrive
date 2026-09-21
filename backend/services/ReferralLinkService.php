@@ -49,6 +49,23 @@ class ReferralLinkService
         $code = ($userRow && !empty($userRow['referralCode'])) ? $userRow['referralCode'] : $fallbackCode;
         $now = date('Y-m-d H:i:s');
 
+        // Check if code already exists in ReferralLink to avoid unique constraint violation
+        $existingByCode = Database::queryOne('SELECT * FROM "ReferralLink" WHERE code = :code', [':code' => $code]);
+        if ($existingByCode) {
+            Database::execute(
+                'UPDATE "ReferralLink" SET referrerId = :rid, role = :role, status = \'ACTIVE\' WHERE id = :id',
+                [':rid' => $referrerId, ':role' => $role, ':id' => $existingByCode['id']]
+            );
+            return [
+                'id' => $existingByCode['id'],
+                'code' => $code,
+                'referrerId' => $referrerId,
+                'role' => $role,
+                'status' => 'ACTIVE',
+                'createdAt' => $existingByCode['createdAt'] ?? $now,
+            ];
+        }
+
         $id = Database::insert(
             'INSERT INTO "ReferralLink" (code, referrerId, role, status, createdAt)
              VALUES (:code, :referrerId, :role, \'ACTIVE\', :now)',

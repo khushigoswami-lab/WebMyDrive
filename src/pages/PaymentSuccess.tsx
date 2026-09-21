@@ -25,6 +25,7 @@ export default function PaymentSuccess() {
   useEffect(() => {
     if (!ref) return; // stays as loading=false, will show error below
     sessionStorage.removeItem("wmd_pending_payment");
+    localStorage.removeItem("wmd_pending_ref");
     let attempts = 0;
     const interval = setInterval(async () => {
       attempts++;

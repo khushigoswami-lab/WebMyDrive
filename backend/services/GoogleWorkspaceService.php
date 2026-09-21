@@ -379,9 +379,19 @@ class GoogleWorkspaceService
      * Requires drive.readonly scope in domain-wide delegation.
      * Returns empty array on error or missing scope.
      */
-    public static function getSharedDrives(string $workspaceEmail): array
+    public static function getSharedDrives(string $workspaceEmail, bool $forceRefresh = false): array
     {
         if (!self::isProvisioned($workspaceEmail)) return [];
+
+        $cacheFile = sys_get_temp_dir() . '/gws_shared_drives_' . md5($workspaceEmail) . '.json';
+        if (!$forceRefresh && file_exists($cacheFile) && (time() - filemtime($cacheFile) < 300)) {
+            $cached = @json_decode((string)@file_get_contents($cacheFile), true);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
+        @set_time_limit(180);
 
         try {
             $drive  = self::getDriveServiceForUser($workspaceEmail);
@@ -461,6 +471,7 @@ class GoogleWorkspaceService
                     'quotaPercent' => round(($totalItems / 400000) * 100, 4),
                 ];
             }
+            @file_put_contents($cacheFile, json_encode($drives));
             Logger::info("[GWS] getSharedDrives OK → $workspaceEmail (" . count($drives) . " drives)");
             return $drives;
         } catch (Throwable $e) {

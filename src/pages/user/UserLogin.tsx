@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, Lock, Loader2, Tag, ArrowLeft, KeyRound, Phone } from "lucide-react";
+import { Eye, EyeOff, Lock, Loader2, Tag, ArrowLeft, KeyRound, Phone, Mail, X } from "lucide-react";
 import confetti from "canvas-confetti";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +49,24 @@ export default function Login() {
             navigate(`/ref/${refFromUrl.toUpperCase()}`, { replace: true });
             return;
         }
+
+        const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+        const isAuth = sessionStorage.getItem("wmd_user_auth") === "true";
+        const isAdminAuth = sessionStorage.getItem("wmd_admin_auth") === "true";
+        const role = (sessionStorage.getItem("wmd_user_role") || "").toLowerCase();
+        if (token && (isAuth || isAdminAuth)) {
+            localStorage.removeItem("wmd_pending_ref");
+            setPendingRef(null);
+            if (role === "admin" || role === "superadmin" || isAdminAuth) {
+                navigate("/admin/dashboard", { replace: true });
+            } else if (role === "distributor") {
+                navigate("/distributor/dashboard", { replace: true });
+            } else {
+                navigate("/user/dashboard", { replace: true });
+            }
+            return;
+        }
+
         const saved = localStorage.getItem("wmd_pending_ref");
         if (saved) setPendingRef(saved);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -63,7 +81,8 @@ export default function Login() {
 
     const getLoginEmail = () => {
         const u = username.trim().toLowerCase();
-        return u.includes("@") ? u : u + "@" + APP_DOMAIN;
+        if (u.includes("@")) return u;
+        return u + "@webmydrive.com";
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
@@ -73,6 +92,11 @@ export default function Login() {
         sessionStorage.setItem("wmd_user_auth", "true");
         sessionStorage.setItem("wmd_user_email", user?.email);
         sessionStorage.setItem("wmd_user_role", role.toLowerCase());
+
+        // Clear pending referral once sign-in is done
+        const ref = pendingRef || localStorage.getItem("wmd_pending_ref");
+        localStorage.removeItem("wmd_pending_ref");
+        setPendingRef(null);
 
         if (role === "ADMIN" || role === "SUPERADMIN") {
             sessionStorage.setItem("wmd_admin_auth", "true");
@@ -111,7 +135,6 @@ export default function Login() {
         if (role === "DISTRIBUTOR") {
             navigate("/distributor/dashboard");
         } else {
-            const ref = pendingRef || localStorage.getItem("wmd_pending_ref");
             if (ref) navigate(`/plans?ref=${encodeURIComponent(ref)}`);
             else navigate("/user/dashboard");
         }
@@ -258,12 +281,26 @@ export default function Login() {
 
                     {/* Referral banner */}
                     {mode === "login" && pendingRef && (
-                        <div className="mb-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400">
-                            <Tag className="w-5 h-5 shrink-0" />
-                            <div>
-                                <p className="text-sm font-semibold">Referral activated!</p>
-                                <p className="text-xs opacity-80">Code <span className="font-mono font-bold">{pendingRef}</span> is queued — sign in to activate it.</p>
+                        <div className="mb-6 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400">
+                            <div className="flex items-center gap-3">
+                                <Tag className="w-5 h-5 shrink-0" />
+                                <div>
+                                    <p className="text-sm font-semibold">Referral activated!</p>
+                                    <p className="text-xs opacity-80">Code <span className="font-mono font-bold">{pendingRef}</span> is queued — sign in to activate it.</p>
+                                </div>
                             </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    localStorage.removeItem("wmd_pending_ref");
+                                    setPendingRef(null);
+                                }}
+                                className="p-1 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/50 text-green-600 dark:text-green-400 transition-colors ml-auto"
+                                title="Dismiss referral"
+                                aria-label="Dismiss referral"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
                         </div>
                     )}
 
@@ -326,23 +363,20 @@ export default function Login() {
                                 <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Secure Access</span>
                             </div>
 
-                            {/* Username + @{APP_DOMAIN} suffix */}
+                            {/* Email or User ID */}
                             <div className="space-y-1.5">
-                                <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">User ID</Label>
-                                <div className="flex rounded-lg border border-border bg-card overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all h-11">
-                                    <input
+                                <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">Email or User ID</Label>
+                                <div className="relative">
+                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <Input
                                         type="text"
-                                        placeholder="yourname"
+                                        placeholder="test@webmydrive.com"
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
+                                        onChange={e => setUsername(e.target.value.trim())}
                                         autoComplete="username"
                                         autoFocus
-                                        className="flex-1 px-3 text-sm bg-transparent outline-none text-foreground placeholder:text-muted-foreground/60"
-                                        style={{ fontFamily: "monospace" }}
+                                        className="pl-10 bg-card border-border focus:border-primary h-11"
                                     />
-                                    <span className="px-3 flex items-center text-sm text-muted-foreground bg-muted border-l border-border whitespace-nowrap select-none shrink-0">
-                                        @{APP_DOMAIN}
-                                    </span>
                                 </div>
                             </div>
 
@@ -380,20 +414,17 @@ export default function Login() {
                     {mode === "forgot" && forgotStep === 1 && (
                         <form onSubmit={handleRequestOtp} className="space-y-4">
                             <div className="space-y-1.5">
-                                <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">Your WebMyDrive ID</Label>
-                                <div className="flex rounded-lg border border-border bg-card overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all h-11">
-                                    <input
+                                <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">Your Email or WebMyDrive ID</Label>
+                                <div className="relative">
+                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <Input
                                         type="text"
-                                        placeholder="yourname"
+                                        placeholder="test@webmydrive.com"
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
+                                        onChange={e => setUsername(e.target.value.trim())}
                                         autoFocus
-                                        className="flex-1 px-3 text-sm bg-transparent outline-none text-foreground placeholder:text-muted-foreground/60"
-                                        style={{ fontFamily: "monospace" }}
+                                        className="pl-10 bg-card border-border focus:border-primary h-11"
                                     />
-                                    <span className="px-3 flex items-center text-sm text-muted-foreground bg-muted border-l border-border whitespace-nowrap select-none shrink-0">
-                                        @{APP_DOMAIN}
-                                    </span>
                                 </div>
                             </div>
 

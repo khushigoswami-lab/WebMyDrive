@@ -95,10 +95,13 @@ export default function DistributorDashboard() {
     const nextTier = data.nextTier;
     const promoCode: string | null = data.promoCode ?? null;
     const promoDiscounts: Record<string, number> = data.promoDiscounts ?? {};
-    const availablePayout = Math.max(0, dist.walletBalance - 2000);
+    const walletBal = Number(dist?.walletBalance) || 0;
+    const availablePayout = Math.max(0, walletBal - 2000);
+    const revThisYear = Number(dist?.revenueThisYear) || 0;
+    const nextThreshold = Number(nextTier?.threshold) || 0;
     const refCode: string = data.referralCode || (dist as any).referralCode || `DIST${dist.id}`;
     const refLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${refCode}`;
-    const progressValue = nextTier ? Math.min(100, (dist.revenueThisYear / nextTier.threshold) * 100) : 100;
+    const progressValue = nextTier && nextThreshold > 0 ? Math.min(100, (revThisYear / nextThreshold) * 100) : 100;
     const recentActivity = history.slice(0, 5);
 
     return (
@@ -199,13 +202,13 @@ export default function DistributorDashboard() {
                     <Card className="border-border shadow-sm">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallet Balance</p>
-                            <p className="text-2xl font-bold text-foreground mt-2">Rs {dist.walletBalance.toLocaleString()}</p>
+                            <p className="text-2xl font-bold text-foreground mt-2">Rs {walletBal.toLocaleString("en-IN")}</p>
                         </CardContent>
                     </Card>
                     <Card className="border-border shadow-sm">
                         <CardContent className="p-5 relative">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Available Payout</p>
-                            <p className="text-2xl font-bold text-green-600 mt-2">Rs {availablePayout.toLocaleString()}</p>
+                            <p className="text-2xl font-bold text-green-600 mt-2">Rs {availablePayout.toLocaleString("en-IN")}</p>
                             <p className="text-[10px] text-muted-foreground mt-1">(Rs 2,000 minimum held)</p>
                             {availablePayout >= 5000 && (
                                 <Button size="sm" onClick={requestPayout} className="mt-2 w-full">Request</Button>
@@ -215,13 +218,13 @@ export default function DistributorDashboard() {
                     <Card className="border-border shadow-sm">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Customers</p>
-                            <p className="text-2xl font-bold text-foreground mt-2">{dist.totalCustomers ?? 0}</p>
+                            <p className="text-2xl font-bold text-foreground mt-2">{dist?.totalCustomers ?? 0}</p>
                         </CardContent>
                     </Card>
                     <Card className="border-border shadow-sm">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Commission</p>
-                            <p className="text-2xl font-bold text-foreground mt-2">Rs {(dist.totalCommission ?? 0).toLocaleString()}</p>
+                            <p className="text-2xl font-bold text-foreground mt-2">Rs {(Number(dist?.totalCommission) || 0).toLocaleString("en-IN")}</p>
                         </CardContent>
                     </Card>
                     <Card className="border-border shadow-sm col-span-2 md:col-span-4">
@@ -230,9 +233,9 @@ export default function DistributorDashboard() {
                                 Tier Progress (This Year's Revenue)
                             </p>
                             <div className="flex justify-between text-sm font-bold mb-2">
-                                <span>Rs {dist.revenueThisYear.toLocaleString()}</span>
+                                <span>Rs {revThisYear.toLocaleString("en-IN")}</span>
                                 {nextTier
-                                    ? <span className="text-muted-foreground">Rs {nextTier.threshold.toLocaleString()} to {nextTier.name}</span>
+                                    ? <span className="text-muted-foreground">Rs {nextThreshold.toLocaleString("en-IN")} to {nextTier.name}</span>
                                     : <span className="text-green-600">Max Tier Reached</span>}
                             </div>
                             <Progress value={progressValue} className="h-2.5" />
@@ -313,9 +316,9 @@ export default function DistributorDashboard() {
                                         </div>
                                         <div className="text-right">
                                             <p className="text-sm font-semibold text-green-600">
-                                                +₹{(sale.commission || 0).toLocaleString()}
+                                                +₹{(Number(sale.commission) || 0).toLocaleString("en-IN")}
                                             </p>
-                                            <p className="text-xs text-muted-foreground">Rs {(sale.amount || 0).toLocaleString()}</p>
+                                            <p className="text-xs text-muted-foreground">Rs {(Number(sale.amount) || 0).toLocaleString("en-IN")}</p>
                                         </div>
                                     </li>
                                 ))}
@@ -345,13 +348,13 @@ export default function DistributorDashboard() {
                                     <tbody className="divide-y divide-border/50">
                                         {history.map((sale: any, i: number) => (
                                             <tr key={sale.id ?? i} className="hover:bg-muted/30 transition-colors">
-                                                <td className="p-3 font-medium">{sale.user}</td>
-                                                <td className="p-3 text-muted-foreground">{sale.date}</td>
-                                                <td className="p-3 text-right">Rs {(sale.amount || 0).toLocaleString()}</td>
+                                                <td className="p-3 font-medium">{sale.user || "Customer"}</td>
+                                                <td className="p-3 text-muted-foreground">{sale.date || "—"}</td>
+                                                <td className="p-3 text-right">Rs {(Number(sale.amount) || 0).toLocaleString("en-IN")}</td>
                                                 <td className="p-3 text-right text-green-600 font-semibold">
-                                                    ₹{(sale.commission || 0).toLocaleString()}
+                                                    ₹{(Number(sale.commission) || 0).toLocaleString("en-IN")}
                                                 </td>
-                                                <td className="p-3 text-right text-muted-foreground">{sale.rate}</td>
+                                                <td className="p-3 text-right text-muted-foreground">{sale.rate || "—"}</td>
                                             </tr>
                                         ))}
                                     </tbody>

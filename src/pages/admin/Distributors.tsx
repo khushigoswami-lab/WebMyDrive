@@ -27,8 +27,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
-import { cn, copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard, safeDistanceToNow } from "@/lib/utils";
 
 // ── Inline types (matching backend) ──────────────────────────────────────────
 type DistributorStatus = "active" | "pending" | "suspended";
@@ -915,7 +914,13 @@ function PortalPayouts({ data }: { data: any }) {
     const availableBalance: number = data?.walletBalance ?? 0;
     const payoutConfig = data?.payoutConfig ?? { tdsEnabled: false, tdsRate: 10, minPayoutAmount: 5000 };
     const bankInfo = data?.bankInfo ?? null;
-    const totalPaid = payouts.filter(p => p.status === "completed").reduce((s: number, p: any) => s + parseInt(String(p.amount).replace(/[^0-9]/g, "")), 0);
+    const totalPaid = payouts
+        .filter(p => ["completed", "approved", "paid"].includes(String(p?.status || "").toLowerCase()))
+        .reduce((s: number, p: any) => {
+            const val = typeof p?.amount === "number" ? p.amount : parseFloat(String(p?.amount || 0).replace(/[^0-9.-]/g, ""));
+            return s + (isNaN(val) ? 0 : Math.abs(val));
+        }, 0);
+
 
     return (
         <div className="space-y-6">
@@ -1034,7 +1039,7 @@ function DistributorDrawer({ dist, onClose, onUpdate }: {
                         <span className={cn("inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border", sc.cls)}>
                             {sc.icon} {sc.label}
                         </span>
-                        <span className="text-xs text-muted-foreground">Joined {formatDistanceToNow(new Date(dist.joinedAt), { addSuffix: true })}</span>
+                        <span className="text-xs text-muted-foreground">Joined {safeDistanceToNow(dist.joinedAt)}</span>
                     </div>
                 </div>
 
@@ -1383,7 +1388,7 @@ export default function DistributorsPage() {
                                             </span>
                                         </td>
                                         <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                                            {formatDistanceToNow(new Date(d.lastActiveAt), { addSuffix: true })}
+                                            {safeDistanceToNow(d.lastActiveAt)}
                                         </td>
                                         <td className="px-4 py-3.5">
                                             <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />

@@ -12,8 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { formatDistanceToNow } from "date-fns";
+import { cn, safeDistanceToNow } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 
@@ -540,7 +539,7 @@ export default function ImportUsersPage() {
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
                       {u.lastSignIn
-                        ? formatDistanceToNow(new Date(u.lastSignIn), { addSuffix: true })
+                        ? safeDistanceToNow(u.lastSignIn)
                         : <span className="italic">Never</span>}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -610,7 +609,7 @@ export default function ImportUsersPage() {
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       {u.importedAt
-                        ? formatDistanceToNow(new Date(u.importedAt), { addSuffix: true })
+                        ? safeDistanceToNow(u.importedAt)
                         : "—"}
                     </td>
                   </tr>

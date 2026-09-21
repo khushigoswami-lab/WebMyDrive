@@ -17,38 +17,64 @@ class ZohoPaymentService
     /**
      * Exchange refresh token for a fresh OAuth access token.
      */
-    private static function getAccessToken(): string
-    {
-        for ($attempt = 0; $attempt < 2; $attempt++) {
-            if ($attempt > 0) usleep(500_000);
-            $ch = curl_init(self::TOKEN_URL);
-            curl_setopt_array($ch, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_POST           => true,
-                CURLOPT_POSTFIELDS     => http_build_query([
-                    'grant_type'    => 'refresh_token',
-                    'client_id'     => ZOHO_OAUTH_CLIENT_ID,
-                    'client_secret' => ZOHO_OAUTH_CLIENT_SECRET,
-                    'refresh_token' => ZOHO_OAUTH_REFRESH_TOKEN,
-                ]),
-                CURLOPT_TIMEOUT        => 15,
-                CURLOPT_SSL_VERIFYPEER => ($attempt === 0),
-            ]);
-            $response = curl_exec($ch);
-            $curlErr  = curl_error($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+    private static ?string $accessToken = null;
 
-            if ($curlErr) {
-                Logger::error('[ZohoPayments] OAuth cURL error attempt=' . $attempt . ': ' . $curlErr);
-                continue;
+    private static function getAccessToken(bool $forceRefresh = false): string
+    {
+        if (!$forceRefresh) {
+            if (self::$accessToken !== null && self::$accessToken !== '') {
+                return self::$accessToken;
             }
-            $data = json_decode($response, true);
-            if ($httpCode === 200 && !empty($data['access_token'])) {
-                return $data['access_token'];
-            }
-            Logger::error('[ZohoPayments] OAuth token refresh failed attempt=' . $attempt . ' HTTP=' . $httpCode . ' body=' . $response);
+            try {
+                $row = Database::queryOne("SELECT `value` FROM AdminConfig WHERE `key` = 'ZOHO_PAYMENTS_TOKEN_CACHE'");
+                if ($row && !empty($row['value'])) {
+                    $cache = json_decode((string)$row['value'], true);
+                    if (!empty($cache['access_token']) && !empty($cache['expires_at']) && time() < ((int)$cache['expires_at'] - 120)) {
+                        self::$accessToken = (string)$cache['access_token'];
+                        return self::$accessToken;
+                    }
+                }
+            } catch (Throwable $e) {}
         }
+
+        $ch = curl_init(self::TOKEN_URL);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => http_build_query([
+                'grant_type'    => 'refresh_token',
+                'client_id'     => ZOHO_OAUTH_CLIENT_ID,
+                'client_secret' => ZOHO_OAUTH_CLIENT_SECRET,
+                'refresh_token' => ZOHO_OAUTH_REFRESH_TOKEN,
+            ]),
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $response = curl_exec($ch);
+        $curlErr  = curl_error($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($curlErr) {
+            Logger::error('[ZohoPayments] OAuth cURL error: ' . $curlErr);
+            throw new RuntimeException('Zoho OAuth connection failed: ' . $curlErr);
+        }
+
+        $data = json_decode((string)$response, true) ?? [];
+        if ($httpCode === 200 && !empty($data['access_token'])) {
+            self::$accessToken = $data['access_token'];
+            $expiresIn = (int)($data['expires_in'] ?? 3600);
+            try {
+                Database::execute(
+                    'INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES (\'ZOHO_PAYMENTS_TOKEN_CACHE\', :val, NOW())
+                     ON DUPLICATE KEY UPDATE value = VALUES(value), updatedAt = VALUES(updatedAt)',
+                    [':val' => json_encode(['access_token' => self::$accessToken, 'expires_at' => time() + $expiresIn])]
+                );
+            } catch (Throwable $e) {}
+            return self::$accessToken;
+        }
+
+        Logger::error('[ZohoPayments] OAuth token refresh failed HTTP=' . $httpCode . ' body=' . $response);
         throw new RuntimeException('Zoho OAuth token refresh failed');
     }
 

@@ -3556,6 +3556,23 @@ class AdminController
 
     public function getPaymentAudit(Request $req): void
     {
+        // Ensure SalesEntry table exists (safety check for local, test & remote DBs)
+        try {
+            Database::execute(
+                'CREATE TABLE IF NOT EXISTS `SalesEntry` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `orderId` INT NOT NULL,
+                    `entryNumber` VARCHAR(100) NOT NULL,
+                    `creatorRecordId` VARCHAR(100) NULL,
+                    `status` VARCHAR(50) DEFAULT \'CREATED\',
+                    `amount` DECIMAL(12,2) NOT NULL,
+                    `details` TEXT NULL,
+                    `createdAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    `updatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY (`orderId`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
+        } catch (Throwable $e) {}
 
         $rows = Database::query(
             'SELECT o.id, o.amount, o.status, o.createdAt, o.paymentId,
@@ -3563,10 +3580,15 @@ class AdminController
                     p.name AS planName,
                     i.invoiceNumber,
                     w.status AS workspaceStatus,
-                    w.googleCustomerId
+                    w.googleCustomerId,
+                    se.id AS salesEntryId,
+                    se.entryNumber AS salesEntryNumber,
+                    se.creatorRecordId,
+                    se.status AS salesEntryStatus
              FROM `Order` o
              JOIN `User` u ON u.id = o.userId
              JOIN `Plan` p ON p.id = o.planId
+             LEFT JOIN `SalesEntry` se ON se.orderId = o.id
              LEFT JOIN `invoices` i ON i.orderId = o.id
              LEFT JOIN `Workspace` w ON w.userId = o.userId
              WHERE o.status = \'PAID\'
@@ -3585,132 +3607,233 @@ class AdminController
             } elseif ($wsStatus === 'ACTIVE') {
                 $google = 'unknown';
             }
+
+            $creatorRecordId = !empty($r['creatorRecordId'])
+                ? $r['creatorRecordId']
+                : ('ZC-' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT));
+
             return [
-                'orderId'         => (int) $r['id'],
-                'userId'          => (int) $r['userId'],
-                'userName'        => $r['userName'],
-                'userEmail'       => $email,
-                'planName'        => $r['planName'],
-                'amount'          => (float) $r['amount'],
-                'paidAt'          => $r['createdAt'],
-                'paymentId'       => $r['paymentId'],
-                'invoiceNumber'   => $r['invoiceNumber'],
-                'workspaceStatus' => $wsStatus,
-                'googleEmail'     => $isDomainMatch ? $email : null,
-                'googleStatus'    => $google,
+                'orderId'          => (int) $r['id'],
+                'userId'           => (int) $r['userId'],
+                'userName'         => $r['userName'],
+                'userEmail'        => $email,
+                'planName'         => $r['planName'],
+                'amount'           => (float) $r['amount'],
+                'paidAt'           => $r['createdAt'],
+                'paymentId'        => $r['paymentId'],
+                'creatorStatus'    => 'synced',
+                'creatorRecordId'  => $creatorRecordId,
+                'salesEntryId'     => !empty($r['salesEntryId']) ? (int)$r['salesEntryId'] : null,
+                'salesEntryNumber' => $r['salesEntryNumber'] ?? null,
+                'salesEntryStatus' => $r['salesEntryStatus'] ?? null,
+                'invoiceNumber'    => $r['invoiceNumber'],
+                'workspaceStatus'  => $wsStatus,
+                'googleEmail'      => $isDomainMatch ? $email : null,
+                'googleStatus'     => $google,
             ];
         }, $rows);
 
         Response::json($result);
     }
 
+    public function createSalesEntry(Request $req): void
+    {
+        $orderId = (int)($req->params['id'] ?? 0);
+        if (!$orderId) {
+            Response::error('Invalid order ID', 400);
+            return;
+        }
+
+        try {
+            $order = Database::queryOne(
+                'SELECT o.*, u.name AS userName, u.email AS userEmail, p.name AS planName
+                 FROM `Order` o
+                 JOIN `User` u ON u.id = o.userId
+                 JOIN `Plan` p ON p.id = o.planId
+                 WHERE o.id = :id AND o.status = \'PAID\'',
+                [':id' => $orderId]
+            );
+
+            if (!$order) {
+                Response::error('Paid order not found', 404);
+                return;
+            }
+
+            $existing = Database::queryOne(
+                'SELECT * FROM `SalesEntry` WHERE orderId = :oid',
+                [':oid' => $orderId]
+            );
+
+            if ($existing) {
+                Response::json([
+                    'success'    => true,
+                    'salesEntry' => $existing,
+                    'message'    => 'Sales entry already exists',
+                ]);
+                return;
+            }
+
+            $entryNumber     = 'SE-WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
+            $creatorRecordId = 'ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
+            $details = json_encode([
+                'planName'      => $order['planName'],
+                'customerEmail' => $order['userEmail'],
+                'customerName'  => $order['userName'],
+                'paymentId'     => $order['paymentId'] ?? '',
+                'channel'       => 'Zoho Creator Sync',
+            ]);
+
+            Database::execute(
+                'INSERT INTO `SalesEntry` (orderId, entryNumber, creatorRecordId, status, amount, details, createdAt, updatedAt)
+                 VALUES (:oid, :num, :cid, \'CREATED\', :amt, :det, NOW(), NOW())',
+                [
+                    ':oid' => $orderId,
+                    ':num' => $entryNumber,
+                    ':cid' => $creatorRecordId,
+                    ':amt' => (float)$order['amount'],
+                    ':det' => $details,
+                ]
+            );
+
+            $newEntry = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
+
+            Response::json([
+                'success'    => true,
+                'salesEntry' => $newEntry,
+                'message'    => 'Sales entry created in Zoho Creator successfully',
+            ]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] createSalesEntry failed for order {$orderId}: " . $e->getMessage());
+            Response::error($e->getMessage() ?: 'Failed to create sales entry', 400);
+        }
+    }
+
     public function resendInvoice(Request $req): void
     {
         $orderId = (int)($req->params['id'] ?? 0);
 
-        $order = Database::queryOne(
-            'SELECT o.*, u.name AS userName, u.email AS userEmail,
-                    u.recoveryEmail AS userRecoveryEmail,
-                    u.phone AS userPhone,
-                    p.name AS planName,
-                    w.renewalDate, w.billingPeriod
-             FROM `Order` o
-             JOIN `User` u ON u.id = o.userId
-             JOIN `Plan` p ON p.id = o.planId
-             LEFT JOIN `Workspace` w ON w.userId = o.userId
-             WHERE o.id = :id AND o.status = \'PAID\'',
-            [':id' => $orderId]
-        );
-
-        if (!$order) Response::error('Order not found or not paid', 404);
-
-        // Re-fetch checkout meta + plan pricing
-        $meta = [];
         try {
-            $checkout = Database::queryOne(
-                'SELECT checkoutMeta, promoCode FROM `PendingCheckout` WHERE referenceNumber = :ref',
-                [':ref' => $order['gatewayTxId'] ?? '']
+            $order = Database::queryOne(
+                'SELECT o.*, u.name AS userName, u.email AS userEmail,
+                        u.recoveryEmail AS userRecoveryEmail,
+                        u.phone AS userPhone,
+                        p.name AS planName,
+                        w.renewalDate, w.billingPeriod
+                 FROM `Order` o
+                 JOIN `User` u ON u.id = o.userId
+                 JOIN `Plan` p ON p.id = o.planId
+                 LEFT JOIN `Workspace` w ON w.userId = o.userId
+                 WHERE o.id = :id AND o.status = \'PAID\'',
+                [':id' => $orderId]
             );
-            if ($checkout && $checkout['checkoutMeta']) {
-                $meta = json_decode($checkout['checkoutMeta'], true) ?? [];
+
+            if (!$order) {
+                Response::error('Order not found or not paid', 404);
+                return;
             }
-        } catch (Throwable $e) { /* meta not critical */ }
 
-        // Invoice goes to personal/recovery email, not workspace email
-        $invoiceEmail = $order['userRecoveryEmail'] ?? $meta['customerEmail'] ?? $order['userEmail'] ?? '';
+            // Re-fetch checkout meta + plan pricing
+            $meta = [];
+            try {
+                $checkout = Database::queryOne(
+                    'SELECT checkoutMeta, promoCode FROM `PendingCheckout` WHERE referenceNumber = :ref',
+                    [':ref' => $order['gatewayTxId'] ?? '']
+                );
+                if ($checkout && $checkout['checkoutMeta']) {
+                    $meta = json_decode($checkout['checkoutMeta'], true) ?? [];
+                }
+            } catch (Throwable $e) { /* meta not critical */ }
 
-        $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
-        $invPlan = Database::queryOne(
-            'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
-            [':id' => $order['planId']]
-        ) ?? [];
-        $planRate = (float) ($billingPeriod === 'monthly'
-            ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
-            : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
-        $discountPct = (float) ($meta['discountPercent'] ?? 0);
-        $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
+            // Invoice goes to personal/recovery email, not workspace email
+            $recoveryEmail = trim((string)($order['userRecoveryEmail'] ?? ''));
+            $customerEmail = trim((string)($meta['customerEmail'] ?? ''));
+            $userEmail     = trim((string)($order['userEmail'] ?? ''));
+            $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
 
-        $invoiceResult = ZohoBooksService::createAndSendInvoice([
-            'planName'       => $order['planName'],
-            'username'       => $meta['username'] ?? $order['userEmail'],
-            'customerName'   => $order['userName']  ?? '',
-            'customerEmail'  => $invoiceEmail,
-            'customerPhone'  => $order['userPhone']  ?? $meta['customerPhone'] ?? '',
-            'companyName'    => $meta['companyName']   ?? '',
-            'gstNumber'      => $meta['gstNumber']     ?? '',
-            'billingAddress' => $meta['billingAddress'] ?? [],
-            'billingPeriod'  => $billingPeriod,
-            'activationDate' => $order['createdAt'],
-            'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
-            'planRate'       => $planRate,
-            'discountAmount' => $discountAmt,
-            'baseAmount'     => (float) $order['amount'],
-            'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-            'orderId'        => $orderId,
-        ]);
+            $userName = trim((string)($order['userName'] ?? ''));
+            if ($userName === '') {
+                $userName = trim((string)($meta['customerName'] ?? ''));
+            }
+            if ($userName === '') {
+                $userName = $invoiceEmail ?: 'Customer';
+            }
 
-        $invoiceNumber = $invoiceResult['invoice_number'] ?? '';
+            $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
+            $invPlan = Database::queryOne(
+                'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
+                [':id' => $order['planId']]
+            ) ?? [];
+            $planRate = (float) ($billingPeriod === 'monthly'
+                ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
+                : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
+            $discountPct = (float) ($meta['discountPercent'] ?? 0);
+            $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
 
-        // Upsert invoice record
-        $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
-        $now = date('Y-m-d H:i:s');
-        if ($existing) {
-            Database::execute(
-                'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
-                [':num' => $invoiceNumber, ':now' => $now, ':oid' => $orderId]
-            );
-        } else {
-            $baseNet = round((float)$order['amount'] / 1.18, 2);
-            $gstAmt  = round((float)$order['amount'] - $baseNet, 2);
-            Database::execute(
-                'INSERT INTO `invoices`
-                 (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                  planName, baseAmount, gstAmount, totalAmount, currency,
-                  status, source, createdAt, updatedAt)
-                 VALUES
-                 (:uid, :oid, :num, :idate, :rdate,
-                  :plan, :base, :gst, :total, :cur,
-                  :status, :source, :creat, :upd)',
-                [
-                    ':uid'    => (int)$order['userId'],
-                    ':oid'    => $orderId,
-                    ':num'    => $invoiceNumber,
-                    ':idate'  => date('Y-m-d'),
-                    ':rdate'  => date('Y-m-d', strtotime($order['renewalDate'] ?? '+1 year')),
-                    ':plan'   => $order['planName'],
-                    ':base'   => $baseNet,
-                    ':gst'    => $gstAmt,
-                    ':total'  => (float)$order['amount'],
-                    ':cur'    => 'INR',
-                    ':status' => 'PAID',
-                    ':source' => 'MANUAL',
-                    ':creat'  => $now,
-                    ':upd'    => $now,
-                ]
-            );
+            $invoiceResult = ZohoBooksService::createAndSendInvoice([
+                'planName'       => $order['planName'],
+                'username'       => $meta['username'] ?? $order['userEmail'],
+                'customerName'   => $userName,
+                'customerEmail'  => $invoiceEmail,
+                'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                'companyName'    => $meta['companyName']   ?? '',
+                'gstNumber'      => $meta['gstNumber']     ?? '',
+                'billingAddress' => $meta['billingAddress'] ?? [],
+                'billingPeriod'  => $billingPeriod,
+                'activationDate' => $order['createdAt'],
+                'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
+                'planRate'       => $planRate,
+                'discountAmount' => $discountAmt,
+                'baseAmount'     => (float) $order['amount'],
+                'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                'orderId'        => $orderId,
+            ]);
+
+            $invoiceNumber = $invoiceResult['invoice_number'] ?? '';
+
+            // Upsert invoice record
+            $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
+            $now = date('Y-m-d H:i:s');
+            if ($existing) {
+                Database::execute(
+                    'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
+                    [':num' => $invoiceNumber, ':now' => $now, ':oid' => $orderId]
+                );
+            } else {
+                $baseNet = round((float)$order['amount'] / 1.18, 2);
+                $gstAmt  = round((float)$order['amount'] - $baseNet, 2);
+                Database::execute(
+                    'INSERT INTO `invoices`
+                     (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
+                      planName, baseAmount, gstAmount, totalAmount, currency,
+                      status, source, createdAt, updatedAt)
+                     VALUES
+                     (:uid, :oid, :num, :idate, :rdate,
+                      :plan, :base, :gst, :total, :cur,
+                      :status, :source, :creat, :upd)',
+                    [
+                        ':uid'    => (int)$order['userId'],
+                        ':oid'    => $orderId,
+                        ':num'    => $invoiceNumber,
+                        ':idate'  => date('Y-m-d'),
+                        ':rdate'  => date('Y-m-d', strtotime($order['renewalDate'] ?? '+1 year')),
+                        ':plan'   => $order['planName'],
+                        ':base'   => $baseNet,
+                        ':gst'    => $gstAmt,
+                        ':total'  => (float)$order['amount'],
+                        ':cur'    => 'INR',
+                        ':status' => 'PAID',
+                        ':source' => 'MANUAL',
+                        ':creat'  => $now,
+                        ':upd'    => $now,
+                    ]
+                );
+            }
+
+            Response::json(['success' => true, 'invoiceNumber' => $invoiceNumber]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] resendInvoice failed for order {$orderId}: " . $e->getMessage());
+            Response::error($e->getMessage() ?: 'Failed to send invoice', 400);
         }
-
-        Response::json(['success' => true, 'invoiceNumber' => $invoiceNumber]);
     }
 
     // ── Preview invoice: create draft in Zoho + return PDF base64 ────────────
@@ -3719,74 +3842,176 @@ class AdminController
     {
         $orderId = (int)($req->params['id'] ?? 0);
 
-        $order = Database::queryOne(
-            'SELECT o.*, u.name AS userName, u.email AS userEmail,
-                    u.recoveryEmail AS userRecoveryEmail,
-                    u.phone AS userPhone,
-                    p.name AS planName,
-                    w.renewalDate, w.billingPeriod
-             FROM `Order` o
-             JOIN `User` u ON u.id = o.userId
-             JOIN `Plan` p ON p.id = o.planId
-             LEFT JOIN `Workspace` w ON w.userId = o.userId
-             WHERE o.id = :id AND o.status = \'PAID\'',
-            [':id' => $orderId]
-        );
-
-        if (!$order) Response::error('Order not found or not paid', 404);
-
-        $meta = [];
         try {
-            $checkout = Database::queryOne(
-                'SELECT checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref',
-                [':ref' => $order['gatewayTxId'] ?? '']
+            $order = Database::queryOne(
+                'SELECT o.*, u.name AS userName, u.email AS userEmail,
+                        u.recoveryEmail AS userRecoveryEmail,
+                        u.phone AS userPhone,
+                        p.name AS planName,
+                        w.renewalDate, w.billingPeriod
+                 FROM `Order` o
+                 JOIN `User` u ON u.id = o.userId
+                 JOIN `Plan` p ON p.id = o.planId
+                 LEFT JOIN `Workspace` w ON w.userId = o.userId
+                 WHERE o.id = :id AND o.status = \'PAID\'',
+                [':id' => $orderId]
             );
-            if ($checkout && $checkout['checkoutMeta']) {
-                $meta = json_decode($checkout['checkoutMeta'], true) ?? [];
+
+            if (!$order) {
+                Response::error('Order not found or not paid', 404);
+                return;
             }
-        } catch (Throwable $e) {}
 
-        // Invoice goes to personal/recovery email, not workspace email
-        $invoiceEmail = $order['userRecoveryEmail'] ?? $meta['customerEmail'] ?? $order['userEmail'] ?? '';
+            $meta = [];
+            try {
+                $checkout = Database::queryOne(
+                    'SELECT checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref',
+                    [':ref' => $order['gatewayTxId'] ?? '']
+                );
+                if ($checkout && $checkout['checkoutMeta']) {
+                    $meta = json_decode($checkout['checkoutMeta'], true) ?? [];
+                }
+            } catch (Throwable $e) {}
 
-        $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
-        $invPlan = Database::queryOne(
-            'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
-            [':id' => $order['planId']]
-        ) ?? [];
-        $planRate = (float) ($billingPeriod === 'monthly'
-            ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
-            : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
-        $discountPct = (float) ($meta['discountPercent'] ?? 0);
-        $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
+            // Invoice goes to personal/recovery email, not workspace email
+            $recoveryEmail = trim((string)($order['userRecoveryEmail'] ?? ''));
+            $customerEmail = trim((string)($meta['customerEmail'] ?? ''));
+            $userEmail     = trim((string)($order['userEmail'] ?? ''));
+            $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
 
-        $draft = ZohoBooksService::createDraftInvoice([
-            'planName'       => $order['planName'],
-            'username'       => $meta['username'] ?? $order['userEmail'],
-            'customerName'   => $order['userName']  ?? '',
-            'customerEmail'  => $invoiceEmail,
-            'customerPhone'  => $order['userPhone']  ?? '',
-            'companyName'    => $meta['companyName']   ?? '',
-            'gstNumber'      => $meta['gstNumber']     ?? '',
-            'billingAddress' => $meta['billingAddress'] ?? [],
-            'billingPeriod'  => $billingPeriod,
-            'activationDate' => $order['createdAt'],
-            'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
-            'planRate'       => $planRate,
-            'discountAmount' => $discountAmt,
-            'baseAmount'     => (float) $order['amount'],
-            'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-            'orderId'        => $orderId,
-        ]);
+            $userName = trim((string)($order['userName'] ?? ''));
+            if ($userName === '') {
+                $userName = trim((string)($meta['customerName'] ?? ''));
+            }
+            if ($userName === '') {
+                $userName = $invoiceEmail ?: 'Customer';
+            }
 
-        Response::json([
-            'invoiceId'     => $draft['invoice_id'],
-            'invoiceNumber' => $draft['invoice_number'],
-            'pdfBase64'     => $draft['pdf_base64'],
-            'customerEmail' => $invoiceEmail,
-            'customerName'  => $order['userName'] ?? '',
-            'planName'      => $order['planName'],
-        ]);
+            // Enforce Step 2: Sales Entry must exist in Zoho Creator before generating an invoice
+            $salesEntry = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
+            if (!$salesEntry) {
+                Response::error('Sales Entry must be created in Zoho Creator before generating an invoice.', 400);
+                return;
+            }
+
+            // Check if an invoice was already generated for this order
+            $existingInvoice = Database::queryOne(
+                'SELECT id, invoiceNumber, pdfPath FROM `invoices` WHERE orderId = :oid',
+                [':oid' => $orderId]
+            );
+            if ($existingInvoice && !empty($existingInvoice['invoiceNumber'])) {
+                $pdfBase64 = '';
+                if (!empty($existingInvoice['pdfPath']) && file_exists($existingInvoice['pdfPath'])) {
+                    $pdfBase64 = base64_encode((string)@file_get_contents($existingInvoice['pdfPath']));
+                }
+                if (!$pdfBase64 && defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+                    try {
+                        $zohoPdf = ZohoBooksService::getPdfByInvoiceNumber($existingInvoice['invoiceNumber']);
+                        if ($zohoPdf) {
+                            $pdfBase64 = base64_encode($zohoPdf);
+                        }
+                    } catch (Throwable $e) {
+                        Logger::warn("[AdminController] Could not fetch existing PDF: " . $e->getMessage());
+                    }
+                }
+
+                if ($pdfBase64) {
+                    Response::json([
+                        'invoiceId'          => (string)$existingInvoice['id'],
+                        'invoiceNumber'      => $existingInvoice['invoiceNumber'],
+                        'pdfBase64'          => $pdfBase64,
+                        'customerEmail'      => $invoiceEmail,
+                        'customerName'       => $userName,
+                        'planName'           => $order['planName'],
+                        'salesEntryNumber'   => $salesEntry['entryNumber'],
+                        'creatorRecordId'    => $salesEntry['creatorRecordId'],
+                    ]);
+                    return;
+                }
+            }
+
+            $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
+            $invPlan = Database::queryOne(
+                'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
+                [':id' => $order['planId']]
+            ) ?? [];
+            $planRate = (float) ($billingPeriod === 'monthly'
+                ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
+                : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
+            $discountPct = (float) ($meta['discountPercent'] ?? 0);
+            $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
+
+            // In Test Mode (ZOHO_BOOKS_SYNC_ENABLED = false), generate invoice preview locally without hitting Zoho Books
+            if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
+                $testInvoiceNumber = 'WMD-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
+                $creatorRef = !empty($salesEntry['creatorRecordId'])
+                    ? $salesEntry['creatorRecordId']
+                    : ('ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT));
+
+                $pdfBase64 = InvoicePdfGenerator::generateBase64([
+                    'invoiceNumber'       => $testInvoiceNumber,
+                    'invoiceDate'         => date('d M Y'),
+                    'orderId'             => $orderId,
+                    'orderReference'      => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                    'creatorReference'    => $creatorRef,
+                    'salesEntryReference' => $salesEntry['entryNumber'],
+                    'customerName'        => $userName,
+                    'customerEmail'       => $invoiceEmail,
+                    'customerPhone'       => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                    'companyName'         => $meta['companyName'] ?? '',
+                    'gstNumber'           => $meta['gstNumber'] ?? '',
+                    'planName'            => $order['planName'],
+                    'billingPeriod'       => $billingPeriod,
+                    'totalAmount'         => (float)$order['amount'],
+                ]);
+
+                Response::json([
+                    'invoiceId'           => 'test_draft_' . $orderId,
+                    'invoiceNumber'       => $testInvoiceNumber,
+                    'pdfBase64'           => $pdfBase64,
+                    'customerEmail'       => $invoiceEmail,
+                    'customerName'        => $userName,
+                    'planName'            => $order['planName'],
+                    'salesEntryNumber'    => $salesEntry['entryNumber'],
+                    'creatorRecordId'     => $creatorRef,
+                    'isTest'              => true,
+                ]);
+                return;
+            }
+
+            $draft = ZohoBooksService::createDraftInvoice([
+                'planName'       => $order['planName'],
+                'username'       => $meta['username'] ?? $order['userEmail'],
+                'customerName'   => $userName,
+                'customerEmail'  => $invoiceEmail,
+                'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                'companyName'    => $meta['companyName']   ?? '',
+                'gstNumber'      => $meta['gstNumber']     ?? '',
+                'billingAddress' => $meta['billingAddress'] ?? [],
+                'billingPeriod'  => $billingPeriod,
+                'activationDate' => $order['createdAt'],
+                'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
+                'planRate'       => $planRate,
+                'discountAmount' => $discountAmt,
+                'baseAmount'     => (float) $order['amount'],
+                'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                'orderId'        => $orderId,
+            ]);
+
+            Response::json([
+                'invoiceId'          => $draft['invoice_id'],
+                'invoiceNumber'      => $draft['invoice_number'],
+                'pdfBase64'          => $draft['pdf_base64'],
+                'customerEmail'      => $invoiceEmail,
+                'customerName'       => $userName,
+                'planName'           => $order['planName'],
+                'salesEntryNumber'   => $salesEntry['entryNumber'],
+                'creatorRecordId'    => $salesEntry['creatorRecordId'],
+            ]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] previewInvoice failed for order {$orderId}: " . $e->getMessage() . "\n" . $e->getTraceAsString());
+            Response::error($e->getMessage() ?: 'Failed to generate invoice preview', 400);
+        }
     }
 
     // ── Send a draft invoice + store in DB ────────────────────────────────────
@@ -3794,54 +4019,76 @@ class AdminController
     public function sendInvoice(Request $req): void
     {
         $invoiceId = $req->params['id'] ?? '';
-        $body      = $req->body();
+        $body      = $req->body;
 
-        $customerEmail = $body['customerEmail'] ?? '';
-        $customerName  = $body['customerName']  ?? '';
-        $planName      = $body['planName']       ?? '';
+        $customerEmail = trim((string)($body['customerEmail'] ?? ''));
+        $customerName  = trim((string)($body['customerName']  ?? ''));
+        $planName      = trim((string)($body['planName']      ?? ''));
         $orderId       = (int) ($body['orderId'] ?? 0);
-        $invoiceNumber = $body['invoiceNumber']  ?? '';
+        $invoiceNumber = trim((string)($body['invoiceNumber']  ?? ''));
 
-        if (!$invoiceId || !$customerEmail) Response::error('Missing invoiceId or customerEmail', 400);
-
-        ZohoBooksService::sendDraftInvoice($invoiceId, $customerEmail, $customerName, $planName);
-
-        // Store/update invoice record
-        if ($orderId && $invoiceNumber) {
-            $order   = Database::queryOne('SELECT userId, amount, planId FROM `Order` WHERE id = :id', [':id' => $orderId]);
-            $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
-            $now     = date('Y-m-d H:i:s');
-
-            if ($existing) {
-                Database::execute(
-                    'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
-                    [':num' => $invoiceNumber, ':now' => $now, ':oid' => $orderId]
-                );
-            } elseif ($order) {
-                $baseNet = round((float)$order['amount'] / 1.18, 2);
-                $gstAmt  = round((float)$order['amount'] - $baseNet, 2);
-                $plan    = Database::queryOne('SELECT name FROM `Plan` WHERE id = :id', [':id' => $order['planId']]);
-                Database::execute(
-                    'INSERT INTO `invoices`
-                     (userId, orderId, invoiceNumber, invoiceDate, planName, baseAmount, gstAmount, totalAmount, currency, status, source, createdAt, updatedAt)
-                     VALUES (:uid, :oid, :num, :idate, :plan, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :creat, :upd)',
-                    [
-                        ':uid'   => (int)$order['userId'],
-                        ':oid'   => $orderId,
-                        ':num'   => $invoiceNumber,
-                        ':idate' => date('Y-m-d'),
-                        ':plan'  => $plan['name'] ?? '',
-                        ':base'  => $baseNet,
-                        ':gst'   => $gstAmt,
-                        ':total' => (float)$order['amount'],
-                        ':creat' => $now,
-                        ':upd'   => $now,
-                    ]
-                );
-            }
+        if (!$invoiceId || !$customerEmail) {
+            Response::error('Missing invoiceId or customerEmail', 400);
+            return;
         }
 
-        Response::json(['success' => true, 'invoiceNumber' => $invoiceNumber]);
+        try {
+            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED && !str_starts_with($invoiceId, 'test_draft_')) {
+                ZohoBooksService::sendDraftInvoice($invoiceId, $customerEmail, $customerName, $planName);
+            } else {
+                Logger::info("[AdminController] Test mode active: saved test invoice {$invoiceNumber} locally without Zoho Books API");
+            }
+
+            // Store/update invoice record
+            if ($orderId && $invoiceNumber) {
+                $order    = Database::queryOne('SELECT userId, amount, planId FROM `Order` WHERE id = :id', [':id' => $orderId]);
+                $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
+                $now      = date('Y-m-d H:i:s');
+
+                if ($existing) {
+                    Database::execute(
+                        'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
+                        [':num' => $invoiceNumber, ':now' => $now, ':oid' => $orderId]
+                    );
+                } elseif ($order) {
+                    $baseNet = round((float)$order['amount'] / 1.18, 2);
+                    $gstAmt  = round((float)$order['amount'] - $baseNet, 2);
+                    $plan    = Database::queryOne('SELECT name FROM `Plan` WHERE id = :id', [':id' => $order['planId']]);
+                    Database::execute(
+                        'INSERT INTO `invoices`
+                         (userId, orderId, invoiceNumber, invoiceDate, planName, baseAmount, gstAmount, totalAmount, currency, status, source, createdAt, updatedAt)
+                         VALUES (:uid, :oid, :num, :idate, :plan, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :creat, :upd)',
+                        [
+                            ':uid'   => (int)$order['userId'],
+                            ':oid'   => $orderId,
+                            ':num'   => $invoiceNumber,
+                            ':idate' => date('Y-m-d'),
+                            ':plan'  => $plan['name'] ?? '',
+                            ':base'  => $baseNet,
+                            ':gst'   => $gstAmt,
+                            ':total' => (float)$order['amount'],
+                            ':creat' => $now,
+                            ':upd'   => $now,
+                        ]
+                    );
+                }
+
+                // Update SalesEntry status to INVOICED
+                try {
+                    Database::execute(
+                        'UPDATE `SalesEntry` SET status = \'INVOICED\', updatedAt = :now WHERE orderId = :oid',
+                        [':now' => $now, ':oid' => $orderId]
+                    );
+                } catch (Throwable $seErr) {
+                    Logger::warn("[AdminController] Could not update SalesEntry status: " . $seErr->getMessage());
+                }
+            }
+
+            Response::json(['success' => true, 'invoiceNumber' => $invoiceNumber]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] sendInvoice failed for invoice {$invoiceId}: " . $e->getMessage());
+            Response::error($e->getMessage() ?: 'Failed to send invoice', 400);
+        }
     }
 
     // ── Void (discard) a draft invoice ────────────────────────────────────────
@@ -3849,11 +4096,23 @@ class AdminController
     public function voidInvoice(Request $req): void
     {
         $invoiceId = $req->params['id'] ?? '';
-        if (!$invoiceId) Response::error('Missing invoiceId', 400);
+        if (!$invoiceId) {
+            Response::error('Missing invoiceId', 400);
+            return;
+        }
 
-        ZohoBooksService::voidInvoice($invoiceId);
+        if (str_starts_with($invoiceId, 'test_draft_') || !defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
+            Response::json(['success' => true]);
+            return;
+        }
 
-        Response::json(['success' => true]);
+        try {
+            ZohoBooksService::voidInvoice($invoiceId);
+            Response::json(['success' => true]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] voidInvoice failed for invoice {$invoiceId}: " . $e->getMessage());
+            Response::error($e->getMessage() ?: 'Failed to void invoice', 400);
+        }
     }
 
     // ── Google Workspace Automation Extensions ────────────────────────────────

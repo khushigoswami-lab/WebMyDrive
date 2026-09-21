@@ -197,11 +197,11 @@ export default function DistributorReferrals() {
                                     {filtered.map(r => (
                                         <TableRow key={r.id} className="hover:bg-surface-2">
                                             <TableCell>
-                                                <p className="font-medium text-foreground">{r.user}</p>
+                                                <p className="font-medium text-foreground">{r.user || "Customer"}</p>
                                             </TableCell>
-                                            <TableCell className="text-muted-foreground text-sm">₹{r.amount?.toLocaleString()}</TableCell>
-                                            <TableCell className="text-muted-foreground text-sm">{r.date}</TableCell>
-                                            <TableCell className="font-semibold text-success">₹{r.commission?.toLocaleString()}</TableCell>
+                                            <TableCell className="text-muted-foreground text-sm">₹{(Number(r.amount) || 0).toLocaleString("en-IN")}</TableCell>
+                                            <TableCell className="text-muted-foreground text-sm">{r.date || "—"}</TableCell>
+                                            <TableCell className="font-semibold text-success">₹{(Number(r.commission) || 0).toLocaleString("en-IN")}</TableCell>
                                             <TableCell>
                                                 <Badge variant="outline" className={statusClass(r.status || "paid")}>
                                                     {r.status || "Paid"}

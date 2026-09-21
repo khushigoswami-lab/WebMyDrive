@@ -199,9 +199,14 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
     if (next !== isDark) toggleTheme();
   };
 
-  const initials = user.name
-    ? user.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
-    : "AD";
+  const initials = (user?.name || user?.email || "AD")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(n => n[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "AD";
 
   return (
     <div className="flex flex-col border-t border-border shrink-0 select-none">

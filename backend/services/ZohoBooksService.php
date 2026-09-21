@@ -3,7 +3,8 @@
  * ZohoBooksService
  *
  * Creates and sends invoices via Zoho Books API (India — zohoapis.in).
- * OAuth access tokens are refreshed automatically using the stored refresh token.
+ * OAuth access tokens are cached persistently (in DB and temp file) to respect
+ * Zoho's 10-per-10-minutes token refresh rate limit.
  *
  * GST logic:
  *   - Billing state = Gujarat → CGST 9% + SGST 9%
@@ -17,13 +18,97 @@ class ZohoBooksService
     private const API_BASE  = 'https://www.zohoapis.in/books/v3';
     private const TOKEN_URL = 'https://accounts.zoho.in/oauth/v2/token';
 
-    // ── Access Token (refreshed per request cycle) ────────────────────────────
+    // ── Access Token Caching (in-memory + database + file fallback) ───────────
 
     private static ?string $accessToken = null;
 
-    private static function getAccessToken(): string
+    private static function getCachedToken(): ?string
     {
-        if (self::$accessToken) return self::$accessToken;
+        if (self::$accessToken !== null && self::$accessToken !== '') {
+            return self::$accessToken;
+        }
+
+        // 1. Try DB cache (AdminConfig table)
+        try {
+            $row = Database::queryOne(
+                "SELECT `value` FROM AdminConfig WHERE `key` = 'ZOHO_BOOKS_TOKEN_CACHE'"
+            );
+            if ($row && !empty($row['value'])) {
+                $cache = json_decode((string)$row['value'], true);
+                if (!empty($cache['access_token']) && !empty($cache['expires_at'])) {
+                    // Use cached token if at least 120 seconds remain before expiry
+                    if (time() < ((int)$cache['expires_at'] - 120)) {
+                        self::$accessToken = (string)$cache['access_token'];
+                        return self::$accessToken;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // AdminConfig table might not be initialized or accessible yet
+        }
+
+        // 2. Try file cache fallback
+        $file = sys_get_temp_dir() . '/zoho_books_token_cache.json';
+        if (file_exists($file)) {
+            $content = @file_get_contents($file);
+            if ($content) {
+                $cache = json_decode($content, true);
+                if (!empty($cache['access_token']) && !empty($cache['expires_at'])) {
+                    if (time() < ((int)$cache['expires_at'] - 120)) {
+                        self::$accessToken = (string)$cache['access_token'];
+                        return self::$accessToken;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function saveCachedToken(string $token, int $expiresIn = 3600): void
+    {
+        self::$accessToken = $token;
+        $expiresAt = time() + max(300, $expiresIn);
+        $payload   = json_encode(['access_token' => $token, 'expires_at' => $expiresAt]);
+
+        // Save in DB
+        try {
+            Database::execute(
+                'INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES (\'ZOHO_BOOKS_TOKEN_CACHE\', :val, NOW())
+                 ON DUPLICATE KEY UPDATE value = VALUES(value), updatedAt = VALUES(updatedAt)',
+                [':val' => $payload]
+            );
+        } catch (Throwable $e) {
+            Logger::warn('[ZohoBooks] Failed to save token cache in DB: ' . $e->getMessage());
+        }
+
+        // Save in temp file
+        @file_put_contents(sys_get_temp_dir() . '/zoho_books_token_cache.json', $payload);
+    }
+
+    private static function invalidateToken(): void
+    {
+        self::$accessToken = null;
+        try {
+            Database::execute(
+                "DELETE FROM AdminConfig WHERE `key` = 'ZOHO_BOOKS_TOKEN_CACHE'"
+            );
+        } catch (Throwable $e) {}
+
+        $file = sys_get_temp_dir() . '/zoho_books_token_cache.json';
+        if (file_exists($file)) {
+            @unlink($file);
+        }
+    }
+
+    private static function getAccessToken(bool $forceRefresh = false): string
+    {
+        if (!$forceRefresh) {
+            $cached = self::getCachedToken();
+            if ($cached !== null && $cached !== '') {
+                return $cached;
+            }
+        }
 
         $postFields = http_build_query([
             'grant_type'    => 'refresh_token',
@@ -32,44 +117,47 @@ class ZohoBooksService
             'refresh_token' => ZOHO_BOOKS_REFRESH_TOKEN,
         ]);
 
-        $maxAttempts = 4;
-        $lastResp    = '';
-        for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
-            if ($attempt > 0) {
-                usleep(500000 * (2 ** ($attempt - 1))); // 0.5s, 1s, 2s
-            }
-            $ch = curl_init(self::TOKEN_URL);
-            curl_setopt_array($ch, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_POST           => true,
-                CURLOPT_POSTFIELDS     => $postFields,
-                CURLOPT_TIMEOUT        => 10,
-                CURLOPT_SSL_VERIFYPEER => true,
-            ]);
-            $lastResp = (string) curl_exec($ch);
-            curl_close($ch);
+        $ch = curl_init(self::TOKEN_URL);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $postFields,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $resp    = (string) curl_exec($ch);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
 
-            $data = json_decode($lastResp, true);
-            if (!empty($data['access_token'])) {
-                self::$accessToken = $data['access_token'];
-                return self::$accessToken;
-            }
-
-            Logger::warn("[ZohoBooks] OAuth attempt {$attempt} failed: {$lastResp}");
+        if ($curlErr) {
+            throw new RuntimeException("Zoho Books OAuth connection failed: $curlErr");
         }
 
-        throw new RuntimeException('Zoho Books: failed to obtain access token after ' . $maxAttempts . ' attempts — ' . $lastResp);
+        $data = json_decode($resp, true) ?? [];
+        if (!empty($data['access_token'])) {
+            $expiresIn = (int)($data['expires_in'] ?? 3600);
+            self::saveCachedToken($data['access_token'], $expiresIn);
+            return $data['access_token'];
+        }
+
+        $errDesc = $data['error_description'] ?? ($data['error'] ?? $resp);
+        if (stripos($errDesc, 'too many requests') !== false || stripos($errDesc, 'Access Denied') !== false) {
+            Logger::error("[ZohoBooks] OAuth rate limited: $resp");
+            throw new RuntimeException('Zoho Books: OAuth rate limit reached. Please wait a few minutes before trying again.');
+        }
+
+        Logger::error("[ZohoBooks] OAuth refresh failed: $resp");
+        throw new RuntimeException('Zoho Books: failed to obtain access token: ' . $errDesc);
     }
 
     // ── Internal cURL helper (JSON) ───────────────────────────────────────────
 
     private static function call(string $method, string $path, array $body = []): array
     {
-        $token  = self::getAccessToken();
-        $orgId  = ZOHO_BOOKS_ORG_ID;
-        $url    = self::API_BASE . $path . (str_contains($path, '?') ? '&' : '?') . "organization_id={$orgId}";
+        $token = self::getAccessToken();
+        $orgId = ZOHO_BOOKS_ORG_ID;
+        $url   = self::API_BASE . $path . (str_contains($path, '?') ? '&' : '?') . "organization_id={$orgId}";
 
-        $ch = curl_init($url);
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER     => [
@@ -90,6 +178,7 @@ class ZohoBooksService
             $opts[CURLOPT_CUSTOMREQUEST] = 'DELETE';
         }
 
+        $ch = curl_init($url);
         curl_setopt_array($ch, $opts);
         $resp    = curl_exec($ch);
         $code    = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -98,7 +187,25 @@ class ZohoBooksService
 
         if ($curlErr) throw new RuntimeException("Zoho Books cURL error: $curlErr");
 
-        $data = json_decode($resp, true) ?? [];
+        // Token expired / revoked — refresh once and retry
+        if ($code === 401) {
+            Logger::warn('[ZohoBooks] Token unauthorized (HTTP 401). Refreshing token and retrying...');
+            self::invalidateToken();
+            $newToken = self::getAccessToken(true);
+            $opts[CURLOPT_HTTPHEADER] = [
+                'Authorization: Zoho-oauthtoken ' . $newToken,
+                'Content-Type: application/json',
+            ];
+            $ch = curl_init($url);
+            curl_setopt_array($ch, $opts);
+            $resp    = curl_exec($ch);
+            $code    = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+            if ($curlErr) throw new RuntimeException("Zoho Books cURL error: $curlErr");
+        }
+
+        $data = json_decode((string)$resp, true) ?? [];
         if ($code < 200 || $code >= 300) {
             Logger::error('[ZohoBooks] API error HTTP=' . $code . ' path=' . $path . ' resp=' . $resp);
             throw new RuntimeException('Zoho Books API error (HTTP ' . $code . '): ' . ($data['message'] ?? $resp));
@@ -114,8 +221,7 @@ class ZohoBooksService
         $orgId = ZOHO_BOOKS_ORG_ID;
         $url   = self::API_BASE . "/invoices/{$invoiceId}?accept=pdf&organization_id={$orgId}";
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER     => [
                 'Authorization: Zoho-oauthtoken ' . $token,
@@ -123,13 +229,34 @@ class ZohoBooksService
             ],
             CURLOPT_TIMEOUT        => 20,
             CURLOPT_SSL_VERIFYPEER => true,
-        ]);
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, $opts);
         $pdf     = curl_exec($ch);
         $code    = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
         curl_close($ch);
 
         if ($curlErr) throw new RuntimeException("Zoho Books PDF cURL error: $curlErr");
+
+        if ($code === 401) {
+            Logger::warn('[ZohoBooks] Token unauthorized (HTTP 401) on PDF fetch. Refreshing token...');
+            self::invalidateToken();
+            $newToken = self::getAccessToken(true);
+            $opts[CURLOPT_HTTPHEADER] = [
+                'Authorization: Zoho-oauthtoken ' . $newToken,
+                'Accept: application/pdf',
+            ];
+            $ch = curl_init($url);
+            curl_setopt_array($ch, $opts);
+            $pdf     = curl_exec($ch);
+            $code    = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+            if ($curlErr) throw new RuntimeException("Zoho Books PDF cURL error: $curlErr");
+        }
+
         if ($code < 200 || $code >= 300) {
             throw new RuntimeException("Zoho Books PDF fetch failed (HTTP $code)");
         }
@@ -147,7 +274,7 @@ class ZohoBooksService
 
         $description = sprintf(
             "Username: %s\nActivation Date: %s\nRenewal Type: %s\nNext Renewal Date: %s",
-            $data['username'],
+            $data['username'] ?? '',
             $activationDateFmt,
             ucfirst($data['billingPeriod'] ?? 'yearly'),
             $renewalDateFmt
@@ -176,17 +303,17 @@ class ZohoBooksService
         }
 
         $contactId = self::findOrCreateContact(
-            $data['customerName'],
-            $data['customerEmail'],
-            $data['customerPhone'] ?? '',
-            $data['companyName']   ?? '',
-            $data['gstNumber']     ?? '',
-            $data['billingAddress']
+            (string)($data['customerName'] ?? ''),
+            (string)($data['customerEmail'] ?? ''),
+            (string)($data['customerPhone'] ?? ''),
+            (string)($data['companyName'] ?? ''),
+            (string)($data['gstNumber'] ?? ''),
+            is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
         );
 
         $wmdRef = 'WMD-' . str_pad((string)(int)($data['orderId'] ?? 0), 4, '0', STR_PAD_LEFT);
 
-        return [
+        $payload = [
             'customer_id'      => $contactId,
             'invoice_date'     => $activationDate,
             'due_date'         => date('Y-m-d', strtotime($activationDate . ' +7 days')),
@@ -195,6 +322,17 @@ class ZohoBooksService
             'notes'            => "Thank you for subscribing to WebMyDrive.",
             'line_items'       => $lineItems,
         ];
+
+        // Assign WebMyDrive auto-numbering series if configured
+        $groupId = defined('ZOHO_BOOKS_AUTONUMBER_GROUP_ID')
+            ? ZOHO_BOOKS_AUTONUMBER_GROUP_ID
+            : '2098623000003831013';
+
+        if (!empty($groupId)) {
+            $payload['autonumbergenerationgroup_id'] = $groupId;
+        }
+
+        return $payload;
     }
 
     // ── Find or create a contact ──────────────────────────────────────────────
@@ -207,44 +345,61 @@ class ZohoBooksService
         string $gstNumber,
         array  $billingAddress
     ): string {
-        // Search by email
-        $search = self::call('GET', '/contacts?email=' . urlencode($email));
-        foreach ($search['contacts'] ?? [] as $c) {
-            if (strtolower($c['email']) === strtolower($email)) {
-                $contactId = (string) $c['contact_id'];
-                if (($c['status'] ?? '') === 'inactive') {
-                    self::call('POST', '/contacts/' . $contactId . '/active');
-                }
-                $existingName = trim($c['contact_name'] ?? '');
-                $newName = trim($name ?: $email);
-                if ($newName && $existingName !== $newName) {
-                    try {
-                        self::call('PUT', '/contacts/' . $contactId, ['contact_name' => $newName, 'email' => $email]);
-                    } catch (Throwable $e) {
-                        Logger::warn('[ZohoBooks] Could not update contact name: ' . $e->getMessage());
-                    }
-                }
-                return $contactId;
-            }
-        }
+        $email = trim($email);
+        $name  = trim($name);
 
-        // Also search by name
-        if ($name) {
-            $nameSearch = self::call('GET', '/contacts?contact_name=' . urlencode($name));
-            foreach ($nameSearch['contacts'] ?? [] as $c) {
-                if (strtolower(trim($c['contact_name'] ?? '')) === strtolower(trim($name))) {
+        // 1. Search by email (strictly only if email is non-empty)
+        if ($email !== '') {
+            $search = self::call('GET', '/contacts?email=' . urlencode($email));
+            foreach ($search['contacts'] ?? [] as $c) {
+                // Must match email AND must be a customer (never a vendor)
+                if (
+                    !empty($c['email']) &&
+                    strtolower(trim((string)$c['email'])) === strtolower($email) &&
+                    ($c['contact_type'] ?? 'customer') === 'customer'
+                ) {
                     $contactId = (string) $c['contact_id'];
                     if (($c['status'] ?? '') === 'inactive') {
-                        self::call('POST', '/contacts/' . $contactId . '/active');
+                        try {
+                            self::call('POST', '/contacts/' . $contactId . '/active');
+                        } catch (Throwable $e) {}
+                    }
+                    $existingName = trim($c['contact_name'] ?? '');
+                    $newName = trim($name ?: $email);
+                    if ($newName && $existingName !== $newName) {
+                        try {
+                            self::call('PUT', '/contacts/' . $contactId, ['contact_name' => $newName, 'email' => $email]);
+                        } catch (Throwable $e) {
+                            Logger::warn('[ZohoBooks] Could not update contact name: ' . $e->getMessage());
+                        }
                     }
                     return $contactId;
                 }
             }
         }
 
-        // Create new contact
+        // 2. Search by name (only if name is non-empty)
+        if ($name !== '') {
+            $nameSearch = self::call('GET', '/contacts?contact_name=' . urlencode($name));
+            foreach ($nameSearch['contacts'] ?? [] as $c) {
+                if (
+                    strtolower(trim((string)($c['contact_name'] ?? ''))) === strtolower($name) &&
+                    ($c['contact_type'] ?? 'customer') === 'customer'
+                ) {
+                    $contactId = (string) $c['contact_id'];
+                    if (($c['status'] ?? '') === 'inactive') {
+                        try {
+                            self::call('POST', '/contacts/' . $contactId . '/active');
+                        } catch (Throwable $e) {}
+                    }
+                    return $contactId;
+                }
+            }
+        }
+
+        // 3. Create new customer contact
         $contact = [
-            'contact_name'    => $name ?: $email,
+            'contact_name'    => $name ?: ($email ?: 'WebMyDrive Customer'),
             'company_name'    => $companyName ?: '',
             'email'           => $email,
             'phone'           => $phone,
@@ -270,7 +425,9 @@ class ZohoBooksService
             if (str_contains($e->getMessage(), 'already exists')) {
                 $fallback = self::call('GET', '/contacts?contact_name=' . urlencode($name ?: $email));
                 foreach ($fallback['contacts'] ?? [] as $c) {
-                    return (string) $c['contact_id'];
+                    if (($c['contact_type'] ?? 'customer') === 'customer') {
+                        return (string) $c['contact_id'];
+                    }
                 }
             }
             throw $e;
@@ -285,7 +442,19 @@ class ZohoBooksService
 
         Logger::info('[ZohoBooks] Creating draft invoice payload=' . json_encode($payload));
 
-        $created   = self::call('POST', '/invoices', $payload);
+        try {
+            $created = self::call('POST', '/invoices', $payload);
+        } catch (RuntimeException $e) {
+            // If the specified autonumber group caused a conflict, retry without it as fallback
+            if (str_contains($e->getMessage(), 'already exists') && isset($payload['autonumbergenerationgroup_id'])) {
+                Logger::warn('[ZohoBooks] Invoice series collision: ' . $e->getMessage() . '. Retrying without autonumber group...');
+                unset($payload['autonumbergenerationgroup_id']);
+                $created = self::call('POST', '/invoices', $payload);
+            } else {
+                throw $e;
+            }
+        }
+
         $invoiceId = $created['invoice']['invoice_id'] ?? '';
 
         if (!$invoiceId) {

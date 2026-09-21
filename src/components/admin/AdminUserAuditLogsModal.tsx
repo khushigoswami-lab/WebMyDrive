@@ -12,8 +12,7 @@ import {
   FolderOpen, KeyRound, CreditCard, User, AlertCircle
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { format } from "date-fns";
-import { cn } from "@/lib/utils";
+import { cn, safeFormatDateTime } from "@/lib/utils";
 
 interface AdminUserAuditLogsModalProps {
   open: boolean;
@@ -235,7 +234,7 @@ export default function AdminUserAuditLogsModal({
                 <Calendar className="w-3 h-3 text-blue-500" /> Last Activity
               </span>
               <p className="text-sm font-semibold text-foreground mt-0.5 truncate">
-                {logs[0]?.createdAt ? format(new Date(logs[0].createdAt), "MMM dd, HH:mm") : "—"}
+                {safeFormatDateTime(logs[0]?.createdAt)}
               </p>
             </div>
           </div>
@@ -325,7 +324,7 @@ export default function AdminUserAuditLogsModal({
                         <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-2 flex-wrap font-mono">
                           <span>IP: {log.ipAddress || log.ip || "—"}</span>
                           <span>•</span>
-                          <span>{log.createdAt ? format(new Date(log.createdAt), "MMM dd, yyyy HH:mm:ss") : "—"}</span>
+                          <span>{safeFormatDateTime(log.createdAt)}</span>
                         </p>
                       </div>
                     </div>

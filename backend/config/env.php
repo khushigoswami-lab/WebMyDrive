@@ -72,7 +72,10 @@ define('ZOHO_BOOKS_ORG_ID',        env('ZOHO_BOOKS_ORG_ID',        '60034597554'
 define('ZOHO_BOOKS_CLIENT_ID',     env('ZOHO_BOOKS_CLIENT_ID',     '1000.0XGGBEHRRV8OEQL6XOCX6GGQZFL1PW'));
 define('ZOHO_BOOKS_CLIENT_SECRET', env('ZOHO_BOOKS_CLIENT_SECRET', '5272e02f141e6f13d180e266ac4081216a47cdacc6'));
 define('ZOHO_BOOKS_REFRESH_TOKEN', env('ZOHO_BOOKS_REFRESH_TOKEN', '1000.07dcb62e7a09168bcd79203fbf8c6db2.042530dbb4d5b80d326353895299d990'));
-define('ZOHO_BOOKS_INVOICE_PREFIX',env('ZOHO_BOOKS_INVOICE_PREFIX','WMD'));  // configurable prefix
+define('ZOHO_BOOKS_INVOICE_PREFIX',        env('ZOHO_BOOKS_INVOICE_PREFIX', 'WMD'));  // configurable prefix
+define('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', env('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', '2098623000003831013'));
+define('ZOHO_BOOKS_SYNC_ENABLED', filter_var(env('ZOHO_BOOKS_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
+
 
 // ── Site URLs ─────────────────────────────────────────────────────────────────
 $configuredSiteUrl = env('SITE_URL', '');
