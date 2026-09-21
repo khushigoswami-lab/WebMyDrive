@@ -1,10 +1,14 @@
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { Hero } from "@/components/sections/Hero";
+import { TrustedBy } from "@/components/sections/TrustedBy";
 import { Stats } from "@/components/sections/Stats";
+import { StorageCalculator } from "@/components/sections/StorageCalculator";
 import { Features } from "@/components/sections/Features";
+import { ComparisonTable } from "@/components/sections/ComparisonTable";
 import { HowItWorks } from "@/components/sections/HowItWorks";
 import { Pricing } from "@/components/sections/Pricing";
+import { Testimonials } from "@/components/sections/Testimonials";
 import { FAQ } from "@/components/sections/FAQ";
 import { Contact } from "@/components/sections/Contact";
 import { useNavigate } from "react-router-dom";
@@ -24,13 +28,34 @@ export default function Landing() {
     <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-white">
       <Navbar />
       <main className="flex-1">
+        {/* 1. Hero with Interactive Live Cloud Showcase */}
         <Hero />
+
+        {/* 2. Trusted By & Ecosystem Badges Strip */}
+        <TrustedBy />
+
+        {/* 3. High-Impact Metrics & Trust SLA Grid */}
         <Stats />
+
+        {/* 4. Interactive ROI & Cloud Storage Savings Calculator */}
+        <StorageCalculator />
+
+        {/* 5. Bento-Grid Core Cloud Capabilities */}
         <Features />
+
+        {/* 6. Honest Competitor Comparison Matrix (Linear / Stripe style) */}
+        <ComparisonTable />
+
+        {/* 7. Connected 4-Step Onboarding Pipeline */}
         <HowItWorks />
+
+        {/* 8. Scalable Pricing Plans with Annual Discount Switcher */}
         <Pricing />
 
-        {/* ── High-Converting Ambient CTA Banner ── */}
+        {/* 9. Verified Customer Testimonials & Reviews */}
+        <Testimonials />
+
+        {/* 10. High-Converting Ambient CTA Banner */}
         <section className="py-20 bg-gradient-to-b from-white via-slate-50 to-white relative overflow-hidden">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 border border-slate-800 p-8 sm:p-12 md:p-16 text-center text-white shadow-2xl overflow-hidden">
@@ -45,7 +70,7 @@ export default function Landing() {
                   <span>Instant Cloud Deployment</span>
                 </div>
 
-                <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-6 leading-tight">
+                <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-6 leading-tight font-display">
                   Ready to Supercharge Your Storage with{" "}
                   <span className="bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-300 bg-clip-text text-transparent">
                     Google Workspace?
@@ -95,7 +120,10 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* 11. FAQ Accordion */}
         <FAQ />
+
+        {/* 12. Support & Contact Desk */}
         <Contact />
       </main>
       <Footer />
