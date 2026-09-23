@@ -4551,5 +4551,450 @@ class AdminController
             'message' => 'Shared drive created successfully on behalf of user',
         ]);
     }
+
+    // ── Superadmin: Email Forwarding & Default CC/BCC ─────────────────────────
+
+    private function loadWorkspaceRecord(int $userId): ?array
+    {
+        return Database::queryOne(
+            'SELECT id, metadata FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+    }
+
+    private function ensureWorkspaceRecord(int $userId, string $wsEmail): array
+    {
+        $ws = $this->loadWorkspaceRecord($userId);
+        if ($ws) {
+            return $ws;
+        }
+
+        Database::execute(
+            'INSERT INTO `Workspace` (userId, planId, status, metadata, createdAt) VALUES (:uid, 1, \'ACTIVE\', :m, NOW())',
+            [
+                ':uid' => $userId,
+                ':m'   => json_encode(['email' => $wsEmail, 'forwardingAddresses' => [], 'defaultCc' => [], 'defaultBcc' => []]),
+            ]
+        );
+
+        return $this->loadWorkspaceRecord($userId) ?? ['id' => 0, 'metadata' => '{}'];
+    }
+
+    /** @return string[] */
+    private function normalizeEmailList(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        $seen = [];
+        $result = [];
+        foreach ($raw as $item) {
+            $email = strtolower(trim((string)$item));
+            if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL) || isset($seen[$email])) {
+                continue;
+            }
+            $seen[$email] = true;
+            $result[] = $email;
+        }
+
+        return $result;
+    }
+
+    /** @param array<int, array<string, mixed>> $addresses */
+    private function annotateForwardingAddresses(array $addresses, array $defaultCc, array $defaultBcc): array
+    {
+        $ccSet  = array_flip(array_map('strtolower', $defaultCc));
+        $bccSet = array_flip(array_map('strtolower', $defaultBcc));
+
+        foreach ($addresses as &$addr) {
+            $email = strtolower((string)($addr['forwardingEmail'] ?? ''));
+            $addr['inDefaultCc']  = isset($ccSet[$email]);
+            $addr['inDefaultBcc'] = isset($bccSet[$email]);
+        }
+        unset($addr);
+
+        return $addresses;
+    }
+
+    private function buildAdminForwardingPayload(int $userId, string $wsEmail): array
+    {
+        $res = GoogleWorkspaceService::getEmailForwarding($wsEmail);
+
+        $ws = $this->loadWorkspaceRecord($userId);
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $savedAddresses = $meta['forwardingAddresses'] ?? [];
+        $savedAutoFw    = $meta['autoForwarding'] ?? null;
+        $defaultCc      = $this->normalizeEmailList($meta['defaultCc'] ?? []);
+        $defaultBcc     = $this->normalizeEmailList($meta['defaultBcc'] ?? []);
+
+        $addresses = $res['addresses'] ?? [];
+        if (empty($addresses) && !empty($savedAddresses)) {
+            $addresses = $savedAddresses;
+        }
+
+        $autoForwarding = $res['autoForwarding'] ?? $savedAutoFw;
+        if (!empty($autoForwarding['email'])) {
+            foreach ($addresses as &$addr) {
+                if (strtolower((string)($addr['forwardingEmail'] ?? '')) === strtolower((string)$autoForwarding['email'])) {
+                    $addr['verificationStatus'] = 'accepted';
+                }
+            }
+            unset($addr);
+        }
+
+        $addresses = $this->annotateForwardingAddresses($addresses, $defaultCc, $defaultBcc);
+
+        return [
+            'provisioned'    => true,
+            'success'        => true,
+            'email'          => $wsEmail,
+            'addresses'      => $addresses,
+            'autoForwarding' => $autoForwarding,
+            'defaultCc'      => $defaultCc,
+            'defaultBcc'     => $defaultBcc,
+            'error'          => $res['error'] ?? null,
+        ];
+    }
+
+    public function getUserEmailForwarding(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::json([
+                'provisioned'    => false,
+                'success'        => true,
+                'addresses'      => [],
+                'autoForwarding' => null,
+                'defaultCc'      => [],
+                'defaultBcc'     => [],
+                'email'          => null,
+            ]);
+            return;
+        }
+
+        Response::json($this->buildAdminForwardingPayload($userId, $wsEmail));
+    }
+
+    public function addUserEmailForwarding(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? '')));
+        if (!$forwardingEmail || !filter_var($forwardingEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid forwarding email is required', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::addForwardingAddress($wsEmail, $forwardingEmail);
+        $liveSuccess = ($res['success'] ?? false);
+
+        $ws = $this->ensureWorkspaceRecord($userId, $wsEmail);
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $currentAddresses = $meta['forwardingAddresses'] ?? [];
+        $currentAddresses = array_values(array_filter(
+            $currentAddresses,
+            fn($a) => strtolower((string)($a['forwardingEmail'] ?? '')) !== $forwardingEmail
+        ));
+        $currentAddresses[] = [
+            'forwardingEmail'    => $forwardingEmail,
+            'verificationStatus' => $res['verificationStatus'] ?? 'pending',
+            'createdAt'          => date('Y-m-d H:i:s'),
+        ];
+        $meta['forwardingAddresses'] = $currentAddresses;
+        Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+            ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':id' => $ws['id'],
+        ]);
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_ADDED_USER_EMAIL_FORWARDING', $adminId, $req->ip, [
+            'targetUserId'    => $userId,
+            'workspaceEmail'  => $wsEmail,
+            'forwardingEmail' => $forwardingEmail,
+            'liveSynced'      => $liveSuccess,
+        ]);
+
+        Response::json([
+            'success'            => true,
+            'forwardingEmail'    => $forwardingEmail,
+            'verificationStatus' => $res['verificationStatus'] ?? 'pending',
+            'liveSynced'         => $liveSuccess,
+            'warning'            => $liveSuccess ? null : ($res['error'] ?? 'Saved locally. Gmail live sync pending.'),
+        ]);
+    }
+
+    public function updateUserAutoForwarding(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $enabled         = (bool)($req->body['enabled'] ?? false);
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? '')));
+        $disposition     = trim((string)($req->body['disposition'] ?? 'leaveInInbox'));
+        if (!in_array($disposition, ['leaveInInbox', 'archive', 'markRead', 'trash'], true)) {
+            $disposition = 'leaveInInbox';
+        }
+
+        if ($enabled && (!$forwardingEmail || !filter_var($forwardingEmail, FILTER_VALIDATE_EMAIL))) {
+            Response::error('Valid forwarding email is required to enable auto-forwarding', 400);
+            return;
+        }
+
+        $res = GoogleWorkspaceService::updateAutoForwarding($wsEmail, $enabled, $forwardingEmail ?: null, $disposition);
+        $liveSuccess = ($res['success'] ?? false);
+
+        $ws = $this->ensureWorkspaceRecord($userId, $wsEmail);
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $meta['autoForwarding'] = [
+            'enabled'     => $enabled,
+            'email'       => $forwardingEmail,
+            'disposition' => $disposition,
+            'updatedAt'   => date('Y-m-d H:i:s'),
+            'liveSynced'  => $liveSuccess,
+        ];
+        if ($liveSuccess && $forwardingEmail && !empty($meta['forwardingAddresses'])) {
+            foreach ($meta['forwardingAddresses'] as &$addr) {
+                if (strtolower((string)($addr['forwardingEmail'] ?? '')) === $forwardingEmail) {
+                    $addr['verificationStatus'] = 'accepted';
+                }
+            }
+            unset($addr);
+        }
+        Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+            ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':id' => $ws['id'],
+        ]);
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_UPDATED_USER_AUTO_FORWARDING', $adminId, $req->ip, [
+            'targetUserId'    => $userId,
+            'workspaceEmail'  => $wsEmail,
+            'enabled'         => $enabled,
+            'forwardingEmail' => $forwardingEmail,
+            'disposition'     => $disposition,
+            'liveSynced'      => $liveSuccess,
+        ]);
+
+        Response::json([
+            'success'        => true,
+            'autoForwarding' => $meta['autoForwarding'],
+            'warning'        => $liveSuccess ? null : ($res['error'] ?? 'Saved locally. Gmail live sync pending.'),
+        ]);
+    }
+
+    public function deleteUserEmailForwarding(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $forwardingEmail = strtolower(trim((string)($req->body['forwardingEmail'] ?? $req->query['email'] ?? '')));
+        if (!$forwardingEmail) {
+            Response::error('forwardingEmail required', 400);
+            return;
+        }
+
+        GoogleWorkspaceService::deleteForwardingAddress($wsEmail, $forwardingEmail);
+
+        $ws = $this->loadWorkspaceRecord($userId);
+        if ($ws) {
+            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $currentAddresses = $meta['forwardingAddresses'] ?? [];
+            $currentAddresses = array_values(array_filter(
+                $currentAddresses,
+                fn($a) => strtolower((string)($a['forwardingEmail'] ?? '')) !== $forwardingEmail
+            ));
+            $meta['forwardingAddresses'] = $currentAddresses;
+
+            if (isset($meta['autoForwarding']) && strtolower((string)($meta['autoForwarding']['email'] ?? '')) === $forwardingEmail) {
+                $meta['autoForwarding']['enabled'] = false;
+                GoogleWorkspaceService::updateAutoForwarding($wsEmail, false, null, 'leaveInInbox');
+            }
+
+            Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+                ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':id' => $ws['id'],
+            ]);
+        }
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_DELETED_USER_EMAIL_FORWARDING', $adminId, $req->ip, [
+            'targetUserId'    => $userId,
+            'workspaceEmail'  => $wsEmail,
+            'forwardingEmail' => $forwardingEmail,
+        ]);
+
+        Response::json(['success' => true]);
+    }
+
+    public function updateUserDefaultRecipients(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $ws = $this->ensureWorkspaceRecord($userId, $wsEmail);
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+
+        if (array_key_exists('cc', $req->body)) {
+            $meta['defaultCc'] = $this->normalizeEmailList($req->body['cc']);
+        }
+        if (array_key_exists('bcc', $req->body)) {
+            $meta['defaultBcc'] = $this->normalizeEmailList($req->body['bcc']);
+        }
+
+        Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+            ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':id' => $ws['id'],
+        ]);
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_UPDATED_USER_DEFAULT_RECIPIENTS', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'defaultCc'      => $meta['defaultCc'] ?? [],
+            'defaultBcc'     => $meta['defaultBcc'] ?? [],
+        ]);
+
+        Response::json([
+            'success'    => true,
+            'defaultCc'  => $meta['defaultCc'] ?? [],
+            'defaultBcc' => $meta['defaultBcc'] ?? [],
+        ]);
+    }
+
+    public function addUserDefaultRecipient(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $type  = strtolower(trim((string)($req->body['type'] ?? '')));
+        $email = strtolower(trim((string)($req->body['email'] ?? '')));
+        if (!in_array($type, ['cc', 'bcc'], true)) {
+            Response::error('type must be cc or bcc', 400);
+            return;
+        }
+        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid email is required', 400);
+            return;
+        }
+
+        $ws = $this->ensureWorkspaceRecord($userId, $wsEmail);
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $key = $type === 'cc' ? 'defaultCc' : 'defaultBcc';
+        $list = $this->normalizeEmailList($meta[$key] ?? []);
+        if (!in_array($email, $list, true)) {
+            $list[] = $email;
+        }
+        $meta[$key] = $list;
+
+        Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+            ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':id' => $ws['id'],
+        ]);
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_ADDED_USER_DEFAULT_RECIPIENT', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'type'           => $type,
+            'email'          => $email,
+        ]);
+
+        Response::json([
+            'success'    => true,
+            'defaultCc'  => $meta['defaultCc'] ?? [],
+            'defaultBcc' => $meta['defaultBcc'] ?? [],
+        ]);
+    }
+
+    public function deleteUserDefaultRecipient(Request $req): void
+    {
+        $userId = (int)($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+            return;
+        }
+
+        $type  = strtolower(trim((string)($req->body['type'] ?? $req->query['type'] ?? '')));
+        $email = strtolower(trim((string)($req->body['email'] ?? $req->query['email'] ?? '')));
+        if (!in_array($type, ['cc', 'bcc'], true)) {
+            Response::error('type must be cc or bcc', 400);
+            return;
+        }
+        if (!$email) {
+            Response::error('email required', 400);
+            return;
+        }
+
+        $ws = $this->loadWorkspaceRecord($userId);
+        if (!$ws) {
+            Response::json(['success' => true, 'defaultCc' => [], 'defaultBcc' => []]);
+            return;
+        }
+
+        $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
+        $key = $type === 'cc' ? 'defaultCc' : 'defaultBcc';
+        $list = array_values(array_filter(
+            $this->normalizeEmailList($meta[$key] ?? []),
+            fn($item) => $item !== $email
+        ));
+        $meta[$key] = $list;
+
+        Database::execute('UPDATE `Workspace` SET metadata = :m WHERE id = :id', [
+            ':m'  => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ':id' => $ws['id'],
+        ]);
+
+        $adminId = $req->user['userId'] ?? 0;
+        AuditService::log('ADMIN_DELETED_USER_DEFAULT_RECIPIENT', $adminId, $req->ip, [
+            'targetUserId'   => $userId,
+            'workspaceEmail' => $wsEmail,
+            'type'           => $type,
+            'email'          => $email,
+        ]);
+
+        Response::json([
+            'success'    => true,
+            'defaultCc'  => $meta['defaultCc'] ?? [],
+            'defaultBcc' => $meta['defaultBcc'] ?? [],
+        ]);
+    }
 }
 

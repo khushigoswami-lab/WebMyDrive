@@ -216,6 +216,13 @@ $superAdminOnly = [
 ];
 $router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $superAdminOnly);
 $router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $superAdminOnly);
+$router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $superAdminOnly);
+$router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $superAdminOnly);
+$router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $superAdminOnly);
+$router->delete('/api/admin/users/:id/email/forwarding',           [AdminController::class, 'deleteUserEmailForwarding'],      $superAdminOnly);
+$router->put('/api/admin/users/:id/email/default-recipients',      [AdminController::class, 'updateUserDefaultRecipients'],      $superAdminOnly);
+$router->post('/api/admin/users/:id/email/default-recipients',    [AdminController::class, 'addUserDefaultRecipient'],        $superAdminOnly);
+$router->delete('/api/admin/users/:id/email/default-recipients',   [AdminController::class, 'deleteUserDefaultRecipient'],       $superAdminOnly);
 
 // ── User ──────────────────────────────────────────────────────────────────────
 $router->get('/api/user/workspace', [UserController::class, 'getWorkspace'], $auth);

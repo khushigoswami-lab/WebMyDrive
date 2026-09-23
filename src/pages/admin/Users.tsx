@@ -7,7 +7,7 @@ import {
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
   Users as UsersIcon, KeyRound,
-  FolderOpen, History,
+  FolderOpen, History, Forward,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
 import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
 import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
 import AdminUserAuditLogsModal from "@/components/admin/AdminUserAuditLogsModal";
+import AdminEmailForwardingModal from "@/components/admin/AdminEmailForwardingModal";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -280,6 +281,7 @@ export default function UsersPage() {
   const [backupCodesModal, setBackupCodesModal] = useState<User | null>(null);
   const [driveTrashModal, setDriveTrashModal] = useState<User | null>(null);
   const [sendAsModal, setSendAsModal] = useState<User | null>(null);
+  const [emailForwardingModal, setEmailForwardingModal] = useState<User | null>(null);
   const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
   const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
   const [showProductPresentation, setShowProductPresentation] = useState(false);
@@ -732,6 +734,12 @@ export default function UsersPage() {
                             </DropdownMenuItem>
                           )}
 
+                          {isSuperAdmin && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setEmailForwardingModal(user)}>
+                              <Forward className="w-3.5 h-3.5" /> Email Forwarding & CC/BCC
+                            </DropdownMenuItem>
+                          )}
+
                           {userRights?.canManageSharedDrives !== false && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setUserSharedDrivesModal(user)}>
                               <FolderOpen className="w-3.5 h-3.5" /> Shared Drives & Storage
@@ -885,6 +893,12 @@ export default function UsersPage() {
         open={!!sendAsModal}
         user={sendAsModal}
         onClose={() => setSendAsModal(null)}
+      />
+
+      <AdminEmailForwardingModal
+        open={!!emailForwardingModal}
+        user={emailForwardingModal}
+        onClose={() => setEmailForwardingModal(null)}
       />
 
       <AdminUserSharedDrivesModal
