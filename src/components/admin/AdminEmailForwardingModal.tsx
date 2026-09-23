@@ -238,6 +238,17 @@ export default function AdminEmailForwardingModal({
     }
   };
 
+  const forwardingEmailSet = new Set(
+    forwardingAddresses.map((a) => a.forwardingEmail.toLowerCase())
+  );
+
+  const overlappingForwarding = forwardingAddresses.filter(
+    (a) => a.inDefaultCc || a.inDefaultBcc
+  );
+
+  const defaultsOnlyCc = defaultCc.filter((e) => !forwardingEmailSet.has(e.toLowerCase()));
+  const defaultsOnlyBcc = defaultBcc.filter((e) => !forwardingEmailSet.has(e.toLowerCase()));
+
   const renderRecipientList = (type: "cc" | "bcc", list: string[]) => (
     <div className="space-y-2">
       {list.length === 0 ? (
@@ -315,6 +326,101 @@ export default function AdminEmailForwardingModal({
             </div>
           ) : (
             <>
+              {/* Current defaults — shown first */}
+              <div className="p-4 rounded-xl border border-violet-500/25 bg-violet-500/5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-violet-600" />
+                    Current Default Recipients
+                  </div>
+                  <span className="text-[10px] text-muted-foreground">
+                    {defaultCc.length} CC · {defaultBcc.length} BCC
+                  </span>
+                </div>
+
+                {(defaultCc.length === 0 && defaultBcc.length === 0) ? (
+                  <p className="text-[11px] text-muted-foreground py-2 text-center border border-dashed rounded-lg bg-background/60">
+                    No default CC or BCC configured for this user yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                        Default CC ({defaultCc.length})
+                      </Label>
+                      {defaultCc.length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground italic">None</p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {defaultCc.map((email) => (
+                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-sky-500/20 rounded-md px-2 py-1.5">
+                              <span className="truncate flex-1">{email}</span>
+                              {forwardingEmailSet.has(email.toLowerCase()) && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 border border-blue-500/20 shrink-0">
+                                  Forwarding
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:text-violet-400">
+                        Default BCC ({defaultBcc.length})
+                      </Label>
+                      {defaultBcc.length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground italic">None</p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {defaultBcc.map((email) => (
+                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-violet-500/20 rounded-md px-2 py-1.5">
+                              <span className="truncate flex-1">{email}</span>
+                              {forwardingEmailSet.has(email.toLowerCase()) && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 border border-blue-500/20 shrink-0">
+                                  Forwarding
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {overlappingForwarding.length > 0 && (
+                  <div className="pt-2 border-t border-violet-500/15 space-y-1.5">
+                    <Label className="text-[10px] font-bold uppercase tracking-wide text-foreground">
+                      Forwarding addresses already in Default
+                    </Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {overlappingForwarding.map((item) => (
+                        <span
+                          key={item.forwardingEmail}
+                          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-md bg-background border border-border"
+                        >
+                          {item.forwardingEmail}
+                          {item.inDefaultCc && (
+                            <span className="font-bold text-sky-600">CC</span>
+                          )}
+                          {item.inDefaultBcc && (
+                            <span className="font-bold text-violet-600">BCC</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(defaultsOnlyCc.length > 0 || defaultsOnlyBcc.length > 0) && (
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    {defaultsOnlyCc.length + defaultsOnlyBcc.length} default address
+                    {defaultsOnlyCc.length + defaultsOnlyBcc.length === 1 ? "" : "es"} not used as a forwarding destination.
+                  </p>
+                )}
+              </div>
+
               {/* Auto-Forwarding */}
               <div className="p-4 rounded-xl border border-border bg-surface-2/30 space-y-3">
                 <div className="flex items-center justify-between">
@@ -345,7 +451,9 @@ export default function AdminEmailForwardingModal({
                       ) : (
                         forwardingAddresses.map((item, idx) => (
                           <option key={idx} value={item.forwardingEmail}>
-                            {item.forwardingEmail}{" "}
+                            {item.forwardingEmail}
+                            {item.inDefaultCc ? " [Default CC]" : ""}
+                            {item.inDefaultBcc ? " [Default BCC]" : ""}{" "}
                             {item.verificationStatus === "accepted" ? "(Verified)" : "(Pending)"}
                           </option>
                         ))
@@ -510,14 +618,11 @@ export default function AdminEmailForwardingModal({
                 </form>
               </div>
 
-              {/* Default CC / BCC */}
+              {/* Manage Default CC / BCC */}
               <div className="pt-2 border-t border-border/60 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <Eye className="w-3.5 h-3.5 text-violet-600" />
-                  Default Auto CC & BCC
-                  <span className="text-[10px] font-normal text-muted-foreground">
-                    (shown on forwarding addresses above when matched)
-                  </span>
+                  <Users className="w-3.5 h-3.5 text-violet-600" />
+                  Manage Default CC & BCC
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
