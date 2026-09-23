@@ -32,6 +32,7 @@ const EVENT_MAP: Record<string, string> = {
   "REFERRAL_COMMISSION_CREDITED": "Referral commission credited",
   "REFERRAL_RENEWAL_COMMISSION_CREDITED": "Renewal referral commission credited",
   "DISTRIBUTOR_COMMISSION_CREDITED": "Distributor commission credited",
+  "DISTRIBUTOR_PAYOUT_REQUESTED": "Distributor payout / withdrawal requested",
   "WEBMYDRIVE_ACCOUNT_CREATED": "WebMyDrive account created",
   "REGISTER": "User registration",
   "LOGIN": "User login success",

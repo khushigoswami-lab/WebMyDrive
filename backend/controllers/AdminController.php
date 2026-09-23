@@ -92,6 +92,9 @@ class AdminController
         $userCount = Database::count('`User`', 'role != \'SUPERADMIN\'');
         $distCount = Database::count('"Distributor"', 'status = \'ACTIVE\'');
         $pendingOrders = Database::count('`Order`', 'status = \'PENDING\'');
+        $pendingDistributorPayouts = (int) Database::scalar(
+            'SELECT COUNT(*) FROM `DistributorWalletTx` WHERE type = \'PAYOUT\' AND status = \'PENDING\''
+        );
 
         $paidAgg = Database::queryOne(
             'SELECT SUM(amount) AS total, COUNT(*) AS cnt FROM `Order` WHERE status = \'PAID\''
@@ -110,6 +113,7 @@ class AdminController
             'totalRevenue' => (float) ($paidAgg['total'] ?? 0),
             'totalOrders' => (int) ($paidAgg['cnt'] ?? 0),
             'pendingOrders' => $pendingOrders,
+            'pendingDistributorPayouts' => $pendingDistributorPayouts,
             'monthRevenue' => (float) ($monthAgg['total'] ?? 0),
             'totalWalletBalance' => (float) ($walletAgg['total'] ?? 0),
         ]);

@@ -351,4 +351,156 @@ HTML;
             self::send($recoveryEmail, $subject, $wrappedHtml, $plainContent);
         }
     }
+
+    /** @return string[] */
+    public static function getPayoutAdminNotificationEmails(): array
+    {
+        $emails = [];
+
+        $extra = env('ADMIN_PAYOUT_NOTIFY_EMAILS', env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN));
+        foreach (preg_split('/[,;]+/', (string) $extra) ?: [] as $raw) {
+            $email = strtolower(trim($raw));
+            if ($email && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $emails[] = $email;
+            }
+        }
+
+        try {
+            $rows = Database::query(
+                'SELECT email FROM `User` WHERE role IN (\'SUPERADMIN\', \'ADMIN\') AND (isDisabled = 0 OR isDisabled IS NULL)'
+            );
+            foreach ($rows as $row) {
+                $email = strtolower(trim((string) ($row['email'] ?? '')));
+                if ($email && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $emails[] = $email;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[EmailService] Could not load admin payout notify emails: ' . $e->getMessage());
+        }
+
+        return array_values(array_unique($emails));
+    }
+
+    public static function sendDistributorPayoutRequestAdminAlert(
+        string $distributorName,
+        string $distributorEmail,
+        float $amount,
+        int $txId,
+        bool $hasInvoice = false
+    ): void {
+        $safeName = htmlspecialchars($distributorName ?: $distributorEmail);
+        $safeEmail = htmlspecialchars($distributorEmail);
+        $amountFormatted = number_format($amount, 2);
+        $reviewUrl = rtrim(SITE_URL, '/') . '/admin/distributor-payouts';
+        $invoiceNote = $hasInvoice ? 'Yes — invoice uploaded' : 'No invoice attached';
+        $subject = "Distributor payout request — Rs {$amountFormatted} from {$distributorName}";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">New Distributor Payout Request</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  A distributor has submitted a withdrawal / payout request that requires admin review.
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="140" style="color: #64748b; font-weight: 500;">Distributor:</td>
+      <td style="font-weight: 600; color: #0f172a;">{$safeName}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Email:</td>
+      <td style="font-family: monospace; color: #0f172a;">{$safeEmail}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Amount:</td>
+      <td style="font-weight: 700; color: #2563eb; font-size: 16px;">Rs {$amountFormatted}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Request ID:</td>
+      <td style="font-family: monospace; color: #0f172a;">#{$txId}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Invoice:</td>
+      <td style="color: #0f172a;">{$invoiceNote}</td>
+    </tr>
+  </table>
+</div>
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$reviewUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none;">
+    Review Payout Requests &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "New distributor payout request\n\n"
+            . "Distributor: {$distributorName}\n"
+            . "Email: {$distributorEmail}\n"
+            . "Amount: Rs {$amountFormatted}\n"
+            . "Request ID: #{$txId}\n"
+            . "Invoice: {$invoiceNote}\n\n"
+            . "Review: {$reviewUrl}\n";
+
+        $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
+
+        foreach (self::getPayoutAdminNotificationEmails() as $adminEmail) {
+            self::send($adminEmail, $subject, $wrappedHtml, $plainContent);
+        }
+    }
+
+    public static function sendDistributorPayoutRequestConfirmation(
+        string $toEmail,
+        string $distributorName,
+        float $amount,
+        int $txId
+    ): void {
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        $safeName = htmlspecialchars($distributorName ?: explode('@', $toEmail)[0]);
+        $amountFormatted = number_format($amount, 2);
+        $payoutsUrl = rtrim(SITE_URL, '/') . '/distributor/payouts';
+        $subject = "Payout request received — Rs {$amountFormatted}";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Withdrawal Request Submitted</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  Hi {$safeName},<br><br>
+  We received your payout / withdrawal request. Our team will review it and process payment after verification.
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="140" style="color: #64748b; font-weight: 500;">Requested Amount:</td>
+      <td style="font-weight: 700; color: #2563eb; font-size: 16px;">Rs {$amountFormatted}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Reference ID:</td>
+      <td style="font-family: monospace; color: #0f172a;">#{$txId}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Status:</td>
+      <td style="font-weight: 600; color: #d97706;">Pending Review</td>
+    </tr>
+  </table>
+</div>
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$payoutsUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none;">
+    View Payout History &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "Hi {$distributorName},\n\n"
+            . "Your payout request of Rs {$amountFormatted} has been received (Ref #{$txId}).\n"
+            . "Status: Pending Review\n\n"
+            . "Track status: {$payoutsUrl}\n\n"
+            . "— WebMyDrive Team";
+
+        self::send($toEmail, $subject, self::wrapTemplate($subject, $htmlContent), $plainContent);
+    }
 }

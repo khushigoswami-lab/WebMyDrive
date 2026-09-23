@@ -64,6 +64,7 @@ const EVENT_MAP: Record<string, string> = {
   "ADMIN_UPDATED_USER_DEFAULT_RECIPIENTS": "Admin updated default CC/BCC",
   "ADMIN_ADDED_USER_DEFAULT_RECIPIENT": "Admin added default CC/BCC address",
   "ADMIN_DELETED_USER_DEFAULT_RECIPIENT": "Admin removed default CC/BCC address",
+  "DISTRIBUTOR_PAYOUT_REQUESTED": "Distributor payout / withdrawal requested",
   "USER_CREATED_SEND_AS": "Send-As address created",
   "USER_DELETED_SEND_AS": "Send-As address deleted",
   "USER_SET_DEFAULT_SEND_AS": "Default Send-As updated",

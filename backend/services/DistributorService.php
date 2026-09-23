@@ -418,7 +418,34 @@ class DistributorService
             throw $e;
         }
 
-        return ['success' => true, 'amountPaid' => $reqAmount, 'txId' => $txId ?? null];
+        $txId = (int) ($txId ?? 0);
+        $distName = (string) ($dist['name'] ?? $dist['email'] ?? 'Distributor');
+        $distEmail = (string) ($dist['displayEmail'] ?? $dist['email'] ?? '');
+
+        AuditService::log('DISTRIBUTOR_PAYOUT_REQUESTED', null, null, [
+            'distributorId'    => $distributorId,
+            'distributorEmail' => $dist['email'] ?? null,
+            'amount'           => $reqAmount,
+            'txId'             => $txId,
+            'hasInvoice'       => (bool) $invoicePath,
+        ]);
+
+        try {
+            EmailService::sendDistributorPayoutRequestAdminAlert(
+                $distName,
+                (string) ($dist['email'] ?? $distEmail),
+                $reqAmount,
+                $txId,
+                (bool) $invoicePath
+            );
+            if ($distEmail) {
+                EmailService::sendDistributorPayoutRequestConfirmation($distEmail, $distName, $reqAmount, $txId);
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[DistributorService] Payout notification email failed: ' . $e->getMessage());
+        }
+
+        return ['success' => true, 'amountPaid' => $reqAmount, 'txId' => $txId ?: null];
     }
 
     /**

@@ -7,7 +7,7 @@ import {
 import {
   TrendingUp, TrendingDown,
   Users, ArrowRight, IndianRupee, BarChart3,
-  ShoppingCart, Inbox, CreditCard, Loader2,
+  ShoppingCart, Inbox, CreditCard, Loader2, Briefcase,
 } from "lucide-react";
 import {
   Tooltip as UITooltip, TooltipContent, TooltipTrigger,
@@ -256,6 +256,15 @@ export default function Dashboard() {
       icon: <CreditCard className="w-4 h-4 text-indigo-400" />,
       tooltip: "Number of active distributor accounts.",
       onClick: () => navigate("/admin/distributors"),
+    },
+    {
+      label: "Pending Payouts",
+      value: kpis?.pendingDistributorPayouts || 0,
+      deltaLabel: (kpis?.pendingDistributorPayouts || 0) > 0 ? "Needs review" : "All clear",
+      deltaUp: undefined,
+      icon: <Briefcase className="w-4 h-4 text-amber-500" />,
+      tooltip: "Distributor withdrawal requests awaiting admin approval.",
+      onClick: () => navigate("/admin/distributor-payouts"),
     },
   ];
 

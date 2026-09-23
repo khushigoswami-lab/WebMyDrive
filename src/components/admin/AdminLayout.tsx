@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useUser } from "@/contexts/UserContext";
 import { usePermissions, ModuleKey } from "@/contexts/PermissionsContext";
+import { api } from "@/lib/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Navigation structure
@@ -76,10 +77,12 @@ function NavItem({
   item,
   collapsed,
   onClick,
+  badgeCount,
 }: {
   item: (typeof allNavItems)[0];
   collapsed: boolean;
   onClick?: () => void;
+  badgeCount?: number;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -118,6 +121,16 @@ function NavItem({
         <span className="flex-1 truncate leading-none">{item.label}</span>
       )}
 
+      {badgeCount != null && badgeCount > 0 && (
+        collapsed ? (
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
+        ) : (
+          <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+            {badgeCount > 99 ? "99+" : badgeCount}
+          </span>
+        )
+      )}
+
     </button>
   );
 
@@ -127,6 +140,7 @@ function NavItem({
         <TooltipTrigger asChild>{button}</TooltipTrigger>
         <TooltipContent side="right" className="text-xs font-medium">
           {item.label}
+          {badgeCount != null && badgeCount > 0 ? ` (${badgeCount})` : ""}
         </TooltipContent>
       </Tooltip>
     );
@@ -141,9 +155,11 @@ function NavItem({
 function SidebarNav({
   collapsed,
   onClick,
+  pendingPayoutCount,
 }: {
   collapsed: boolean;
   onClick?: () => void;
+  pendingPayoutCount?: number;
 }) {
   const { user } = useUser();
   const { can } = usePermissions();
@@ -178,6 +194,7 @@ function SidebarNav({
                   item={item}
                   collapsed={collapsed}
                   onClick={onClick}
+                  badgeCount={item.href === "/admin/distributor-payouts" ? pendingPayoutCount : undefined}
                 />
               ))}
             </div>
@@ -270,8 +287,26 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingPayoutCount, setPendingPayoutCount] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    let active = true;
+    const loadPendingPayouts = () => {
+      api.get("/admin/kpis")
+        .then((d) => {
+          if (active) setPendingPayoutCount(Number(d?.pendingDistributorPayouts ?? 0));
+        })
+        .catch(() => {});
+    };
+    loadPendingPayouts();
+    const interval = window.setInterval(loadPendingPayouts, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [location.pathname]);
 
   const currentPage = allNavItems.find(
     (i) =>
@@ -358,7 +393,7 @@ export default function AdminLayout() {
         </div>
 
         {/* ── Nav ──────────────────────────────────────────────────────────── */}
-        <SidebarNav collapsed={collapsed} />
+        <SidebarNav collapsed={collapsed} pendingPayoutCount={pendingPayoutCount} />
 
         {/* ── Footer: User & Logout ────────────────────────────────────────── */}
         <UserFooter collapsed={collapsed} onLogout={handleLogout} onSettings={handleSettings} />
@@ -402,7 +437,7 @@ export default function AdminLayout() {
                 </button>
               </div>
 
-              <SidebarNav collapsed={false} onClick={() => setMobileOpen(false)} />
+              <SidebarNav collapsed={false} onClick={() => setMobileOpen(false)} pendingPayoutCount={pendingPayoutCount} />
 
               <UserFooter collapsed={false} onLogout={handleLogout} onSettings={handleSettings} />
 
