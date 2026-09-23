@@ -357,8 +357,13 @@ HTML;
     {
         $emails = [];
 
-        $extra = env('ADMIN_PAYOUT_NOTIFY_EMAILS', env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN));
-        foreach (preg_split('/[,;]+/', (string) $extra) ?: [] as $raw) {
+        $defaults = implode(',', array_filter([
+            env('ADMIN_PAYOUT_NOTIFY_EMAILS', ''),
+            env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN),
+            'support@technodoc.in',
+        ]));
+
+        foreach (preg_split('/[,;]+/', $defaults) ?: [] as $raw) {
             $email = strtolower(trim($raw));
             if ($email && filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $emails[] = $email;
