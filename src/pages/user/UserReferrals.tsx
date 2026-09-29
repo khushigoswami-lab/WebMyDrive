@@ -455,7 +455,7 @@ export default function UserReferrals() {
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle>Referral History</CardTitle>
-                        <CardDescription>Recent purchases made using your referral link.</CardDescription>
+                        <CardDescription>Direct (L1) and upline (L2) commissions from your referral network.</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {recentReferrals.length > 0 ? (
@@ -463,6 +463,7 @@ export default function UserReferrals() {
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Referred User</TableHead>
+                                        <TableHead>Level</TableHead>
                                         <TableHead>Amount</TableHead>
                                         <TableHead>Date</TableHead>
                                         <TableHead>Commission</TableHead>
@@ -473,6 +474,17 @@ export default function UserReferrals() {
                                     {recentReferrals.map((ref, i) => (
                                         <TableRow key={i}>
                                             <TableCell className="font-medium text-foreground">{ref.user}</TableCell>
+                                            <TableCell>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={ref.level === 2
+                                                        ? "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/30 dark:text-violet-300"
+                                                        : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-300"
+                                                    }
+                                                >
+                                                    {ref.levelLabel || (ref.level === 2 ? "Upline (L2)" : "Direct (L1)")}
+                                                </Badge>
+                                            </TableCell>
                                             <TableCell>{ref.plan}</TableCell>
                                             <TableCell className="text-muted-foreground">{ref.date}</TableCell>
                                             <TableCell className="font-semibold text-green-600">{ref.commission}</TableCell>

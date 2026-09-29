@@ -19,7 +19,10 @@ class PaymentController
 
         $planId        = (int)   ($b['planId']        ?? 0);
         $amount        = (float) ($b['amount']        ?? 0);   // post-GST total (pre-discount, frontend sends full price)
-        $billingPeriod = (string)($b['billingPeriod'] ?? 'yearly');
+        $billingPeriod = strtolower((string)($b['billingPeriod'] ?? 'yearly'));
+        if (!in_array($billingPeriod, ['monthly', 'quarterly', 'yearly'], true)) {
+            $billingPeriod = 'yearly';
+        }
         $planName      = (string)($b['planName']      ?? '');
         $username      = (string)($b['username']      ?? '');  // full email e.g. john@webmydrive.com
         $password      = (string)($b['password']      ?? '');
@@ -119,6 +122,14 @@ class PaymentController
         $planBasePrice = (float) ($plan['priceINR'] ?? $plan['yearlyPrice'] ?? $plan['price'] ?? $amount);
         if ($billingPeriod === 'monthly') {
             $planBasePrice = (float) ($plan['priceMonthlyINR'] ?? $plan['monthlyPrice'] ?? $planBasePrice / 12);
+        } elseif ($billingPeriod === 'quarterly') {
+            $rawQ = (float) ($plan['priceQuarterlyINR'] ?? 0);
+            if ($rawQ > 0) {
+                $planBasePrice = $rawQ;
+            } else {
+                $monthly = (float) ($plan['priceMonthlyINR'] ?? $plan['monthlyPrice'] ?? $planBasePrice / 12);
+                $planBasePrice = round($monthly * 3 * 0.9, 2);
+            }
         }
         $discountedBase = round($planBasePrice * (1 - $discountPercent), 2);
         $gstAmount      = round($discountedBase * 0.18, 2);
@@ -445,9 +456,13 @@ class PaymentController
 
             // 4. Create Workspace / Subscription
             $billingPeriod = strtoupper($checkout['billingPeriod'] ?? 'YEARLY');
-            $renewalDate   = $billingPeriod === 'MONTHLY'
-                ? date('Y-m-d H:i:s', strtotime('+1 month'))
-                : date('Y-m-d H:i:s', strtotime('+1 year'));
+            if ($billingPeriod === 'MONTHLY') {
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 month'));
+            } elseif ($billingPeriod === 'QUARTERLY') {
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+3 months'));
+            } else {
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 year'));
+            }
             $autoRenew     = !empty($meta['autoRenew']) ? 1 : 0;
             $billingPeriodLower = strtolower($billingPeriod);
 
@@ -458,6 +473,7 @@ class PaymentController
 
             // Check if workspace exists
             $wsExists = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
+            $isRenewalOrder = (bool) $wsExists;
             if (!$wsExists) {
                 Database::insert(
                     'INSERT INTO `Workspace`
@@ -550,7 +566,13 @@ class PaymentController
                         $distributorId = (int) str_replace('DIST_', '', $parts[0]);
                         if ($distributorId > 0) {
                             $orderForDist = Database::queryOne('SELECT amount FROM `Order` WHERE id = :id', [':id' => $orderId]);
-                            DistributorService::processSale($distributorId, $userId, $orderId, (float)($orderForDist['amount'] ?? 0));
+                            DistributorService::processSale(
+                                $distributorId,
+                                $userId,
+                                $orderId,
+                                (float)($orderForDist['amount'] ?? 0),
+                                $isRenewalOrder
+                            );
                         }
                     } else {
                         ReferralService::processNewOrder($orderId, $userId, $promoCode);
@@ -609,43 +631,25 @@ class PaymentController
 
             // Step 1 & 2: Zoho Creator & Sales Entry pipeline
             try {
-                Database::execute(
-                    'CREATE TABLE IF NOT EXISTS `SalesEntry` (
-                        `id` INT AUTO_INCREMENT PRIMARY KEY,
-                        `orderId` INT NOT NULL,
-                        `entryNumber` VARCHAR(100) NOT NULL,
-                        `creatorRecordId` VARCHAR(100) NULL,
-                        `status` VARCHAR(50) DEFAULT \'CREATED\',
-                        `amount` DECIMAL(12,2) NOT NULL,
-                        `details` TEXT NULL,
-                        `createdAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
-                        `updatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                        UNIQUE KEY (`orderId`)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
-                );
-
-                $entryNumber     = 'SE-WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
-                $creatorRecordId = 'ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
-                $details = json_encode([
+                $invPlan = $checkout['planId']
+                    ? Database::queryOne('SELECT name FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
+                    : [];
+                $salesEntry = SalesEntryService::syncForOrder($orderId, [
                     'planName'      => $checkout['planName'] ?? ($invPlan['name'] ?? ''),
                     'customerEmail' => $checkout['customerEmail'] ?? '',
                     'customerName'  => $checkout['customerName'] ?? '',
                     'paymentId'     => $referenceNumber,
-                    'channel'       => 'Zoho Creator Sync',
+                    'amount'        => (float) $checkout['amount'],
                 ]);
-
-                Database::execute(
-                    'INSERT IGNORE INTO `SalesEntry` (orderId, entryNumber, creatorRecordId, status, amount, details, createdAt, updatedAt)
-                     VALUES (:oid, :num, :cid, \'CREATED\', :amt, :det, NOW(), NOW())',
-                    [
-                        ':oid' => $orderId,
-                        ':num' => $entryNumber,
-                        ':cid' => $creatorRecordId,
-                        ':amt' => (float)$checkout['amount'],
-                        ':det' => $details,
-                    ]
+                Logger::info(
+                    '[ZohoWebhook] SalesEntry '
+                    . ($salesEntry['entryNumber'] ?? '')
+                    . ' synced for orderId='
+                    . $orderId
+                    . ' (creatorRecordId='
+                    . ($salesEntry['creatorRecordId'] ?? '')
+                    . ')'
                 );
-                Logger::info("[ZohoWebhook] SalesEntry {$entryNumber} recorded for orderId={$orderId} in Zoho Creator pipeline");
             } catch (Throwable $seErr) {
                 Logger::error("[ZohoWebhook] Failed to create SalesEntry for orderId={$orderId}: " . $seErr->getMessage());
             }
@@ -656,12 +660,22 @@ class PaymentController
                     $billingAddr = $meta['billingAddress'] ?? [];
                     if (!is_array($billingAddr)) $billingAddr = [];
 
-                    $invPlan     = $checkout['planId'] ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']]) : [];
+                    $invPlan     = $checkout['planId'] ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']]) : [];
                     $invPlanName = $invPlan['name'] ?? '';
-                    $billingPeriod = $checkout['billingPeriod'] ?? 'yearly';
-                    $invPlanRate = (float) ($billingPeriod === 'monthly'
-                        ? ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0)
-                        : ($invPlan['priceYearlyINR']  ?? $invPlan['priceINR'] ?? 0));
+                    $billingPeriod = strtolower((string) ($checkout['billingPeriod'] ?? 'yearly'));
+                    if ($billingPeriod === 'monthly') {
+                        $invPlanRate = (float) ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
+                    } elseif ($billingPeriod === 'quarterly') {
+                        $rawQ = (float) ($invPlan['priceQuarterlyINR'] ?? 0);
+                        if ($rawQ > 0) {
+                            $invPlanRate = $rawQ;
+                        } else {
+                            $monthly = (float) ($invPlan['priceMonthlyINR'] ?? 0);
+                            $invPlanRate = $monthly > 0 ? round($monthly * 3 * 0.9, 2) : 0;
+                        }
+                    } else {
+                        $invPlanRate = (float) ($invPlan['priceYearlyINR'] ?? $invPlan['priceINR'] ?? 0);
+                    }
                     $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
                     $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
                     $invBase     = (float) $checkout['amount'];

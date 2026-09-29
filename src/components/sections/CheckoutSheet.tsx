@@ -17,15 +17,15 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { Plan } from "@/hooks/use-plans";
+import { Plan, BillingPeriod, planAmountForPeriod } from "@/hooks/use-plans";
 import { api } from "@/lib/api";
 
 interface CheckoutSheetProps {
   open: boolean;
   onClose: () => void;
   plan: Plan | null;
-  billingPeriod: "monthly" | "yearly";
-  onBillingPeriodChange: (p: "monthly" | "yearly") => void;
+  billingPeriod: BillingPeriod;
+  onBillingPeriodChange: (p: BillingPeriod) => void;
 }
 
 function formatMoney(amount: number): string {
@@ -120,7 +120,7 @@ export function CheckoutSheet({
 
   const baseAmount = useMemo(() => {
     if (!plan) return 0;
-    return billingPeriod === "yearly" ? plan.yearlyTotal : plan.monthlyPrice;
+    return planAmountForPeriod(plan, billingPeriod);
   }, [plan, billingPeriod]);
 
   const discountAmount = (baseAmount * discountPercent) / 100;
@@ -238,33 +238,31 @@ export function CheckoutSheet({
             {/* 1. Billing Frequency Segmented Control */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-2xl bg-white border border-slate-200 shadow-xs">
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => onBillingPeriodChange("monthly")}
-                  className={`flex-1 sm:flex-initial px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 ${
-                    billingPeriod === "monthly"
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Monthly Billing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onBillingPeriodChange("yearly")}
-                  className={`flex-1 sm:flex-initial px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 ${
-                    billingPeriod === "yearly"
-                      ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <span>Annual Billing</span>
-                  {plan.discount && (
-                    <span className="text-[10px] bg-emerald-400 text-emerald-950 font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                      {plan.discount}
-                    </span>
-                  )}
-                </button>
+                {([
+                  { id: "monthly" as const, label: "Monthly" },
+                  { id: "quarterly" as const, label: "Quarterly", badge: plan.quarterlyDiscount },
+                  { id: "yearly" as const, label: "Annual", badge: plan.discount },
+                ]).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => onBillingPeriodChange(tab.id)}
+                    className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1 ${
+                      billingPeriod === tab.id
+                        ? tab.id === "monthly"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.badge && billingPeriod === tab.id && (
+                      <span className="text-[10px] bg-emerald-400 text-emerald-950 font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
 
               <span className="text-xs font-semibold text-slate-500 px-3 hidden sm:inline">
@@ -294,7 +292,11 @@ export function CheckoutSheet({
                   <span className="font-medium">
                     {plan.name}{" "}
                     <span className="text-xs text-slate-400">
-                      ({billingPeriod === "yearly" ? "12 Months Annual" : "Monthly Subscription"})
+                      ({billingPeriod === "yearly"
+                        ? "12 Months Annual"
+                        : billingPeriod === "quarterly"
+                          ? "3 Months Quarterly"
+                          : "Monthly Subscription"})
                     </span>
                   </span>
                   <span className="font-bold text-slate-900">{formatMoney(baseAmount)}</span>
@@ -718,7 +720,11 @@ export function CheckoutSheet({
                 {formatMoney(total)}
               </p>
               <p className="text-[11px] text-slate-500 font-medium">
-                {billingPeriod === "yearly" ? "Billed annually" : "Billed monthly"} • GST included
+                {billingPeriod === "yearly"
+                  ? "Billed annually"
+                  : billingPeriod === "quarterly"
+                    ? "Billed quarterly"
+                    : "Billed monthly"} • GST included
               </p>
             </div>
 

@@ -83,7 +83,7 @@ export default function Login() {
     const getLoginEmail = () => {
         const u = username.trim().toLowerCase();
         if (u.includes("@")) return u;
-        return u + "@webmydrive.com";
+        return u + "@" + APP_DOMAIN;
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {

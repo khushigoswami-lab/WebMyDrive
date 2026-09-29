@@ -1,5 +1,5 @@
 import React from "react";
-import { UserPlus, CreditCard, CloudUpload, Users, Sparkles, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { UserPlus, CreditCard, CloudUpload, Users, Sparkles, ArrowRight, CheckCircle2 } from "lucide-react";
 
 const steps = [
   {
@@ -45,14 +45,6 @@ const steps = [
 ];
 
 export function HowItWorks() {
-  const scrollToPricing = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const el = document.getElementById("pricing");
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
   return (
     <section id="how-it-works" className="py-24 bg-gradient-to-b from-white via-slate-50/50 to-white relative overflow-hidden">
       {/* Background ambient lighting */}
@@ -121,34 +113,6 @@ export function HowItWorks() {
               </div>
             </div>
           ))}
-        </div>
-
-        {/* Bottom Migration Assurance Banner */}
-        <div className="mt-16 max-w-4xl mx-auto rounded-3xl bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-950 p-7 sm:p-9 text-white shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
-
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-600/30 border border-blue-400/30 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-6 h-6 text-cyan-300" />
-            </div>
-            <div>
-              <h4 className="text-lg font-bold text-white tracking-wide mb-1">
-                Migrating from Dropbox, AWS, or local NAS?
-              </h4>
-              <p className="text-sm text-slate-300">
-                Our cloud infrastructure team provides free assisted transfer with zero downtime.
-              </p>
-            </div>
-          </div>
-
-          <a
-            href="#pricing"
-            onClick={scrollToPricing}
-            className="shrink-0 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-400 hover:to-indigo-400 text-white font-semibold text-sm shadow-lg shadow-blue-500/30 hover:scale-105 transition-all flex items-center gap-2"
-          >
-            <span>Explore Plans</span>
-            <ArrowRight className="w-4 h-4" />
-          </a>
         </div>
       </div>
     </section>

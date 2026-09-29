@@ -111,10 +111,11 @@ const App = () => (
             <UserProvider>
               <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/pricing" element={<Navigate to="/" replace />} />
-                <Route path="/features" element={<Navigate to="/" replace />} />
-                <Route path="/faq" element={<Navigate to="/" replace />} />
-                <Route path="/contact" element={<Navigate to="/" replace />} />
+                <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
+                <Route path="/features" element={<Navigate to="/#features" replace />} />
+                <Route path="/how-it-works" element={<Navigate to="/#how-it-works" replace />} />
+                <Route path="/faq" element={<Navigate to="/#faq" replace />} />
+                <Route path="/contact" element={<Navigate to="/#contact" replace />} />
                 <Route path="/subscribe/:planSlug" element={<Subscribe />} />
                 <Route path="/subscribe/:planSlug/username" element={<SubscribeUsername />} />
                 <Route path="/payment/success" element={<PaymentSuccess />} />

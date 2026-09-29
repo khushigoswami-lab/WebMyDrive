@@ -18,12 +18,19 @@ declare(strict_types=1);
 class GoogleWorkspaceService
 {
     private static function getApiBase(): string {
-        if (file_exists('/home1/wmdadmin/google_api/vendor/autoload.php')) {
-            return '/home1/wmdadmin/google_api';
+        $candidates = [
+            '/home1/wmdadmin/google_api',
+            defined('BASE_PATH') ? BASE_PATH . '/google_api' : '',
+            '/var/www/html/google_api',
+        ];
+
+        foreach ($candidates as $path) {
+            if ($path && file_exists($path . '/vendor/autoload.php')) {
+                return $path;
+            }
         }
-        return APP_ENV === 'production' 
-            ? '/home1/wmdadmin/google_api' 
-            : '/var/www/html/google_api';
+
+        return '/home1/wmdadmin/google_api';
     }
 
     private static function getCredentialsFile(): string {
@@ -40,6 +47,7 @@ class GoogleWorkspaceService
     private const DRIVE_FULL_SCOPE = 'https://www.googleapis.com/auth/drive';
     private const GMAIL_SETTINGS_BASIC   = 'https://www.googleapis.com/auth/gmail.settings.basic';
     private const GMAIL_SETTINGS_SHARING = 'https://www.googleapis.com/auth/gmail.settings.sharing';
+    private const GMAIL_SEND             = 'https://www.googleapis.com/auth/gmail.send';
 
     // ── Bootstrapping ─────────────────────────────────────────────────────────
 
@@ -101,6 +109,98 @@ class GoogleWorkspaceService
         ]);
         $client->setSubject($userEmail);
         return new Google_Service_Gmail($client);
+    }
+
+    private static function getGmailSendService(?string $senderEmail = null): object
+    {
+        self::boot();
+        $client = new Google_Client();
+        $client->setApplicationName('WebMyDrive');
+        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setScopes([self::GMAIL_SEND]);
+        $client->setSubject($senderEmail ?: self::getAdminEmail());
+        return new Google_Service_Gmail($client);
+    }
+
+    public static function canSendEmail(): bool
+    {
+        return file_exists(self::getCredentialsFile())
+            && file_exists(self::getApiBase() . '/vendor/autoload.php');
+    }
+
+    private static function buildRawMimeMessage(
+        string $fromEmail,
+        string $fromName,
+        string $toEmail,
+        string $subject,
+        string $htmlContent,
+        string $plainContent
+    ): string {
+        $boundary = 'bnd_' . bin2hex(random_bytes(8));
+        $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+
+        $headers = [
+            "From: {$fromName} <{$fromEmail}>",
+            "To: {$toEmail}",
+            "Subject: {$encodedSubject}",
+            'MIME-Version: 1.0',
+            "Content-Type: multipart/alternative; boundary=\"{$boundary}\"",
+        ];
+
+        $body  = "--{$boundary}\r\n";
+        $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+        $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+        $body .= $plainContent . "\r\n\r\n";
+        $body .= "--{$boundary}\r\n";
+        $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+        $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+        $body .= $htmlContent . "\r\n\r\n";
+        $body .= "--{$boundary}--";
+
+        return implode("\r\n", $headers) . "\r\n\r\n" . $body;
+    }
+
+    /**
+     * Send email via Google Workspace Gmail API (domain-authenticated delivery).
+     */
+    public static function sendEmail(
+        string $toEmail,
+        string $subject,
+        string $htmlContent,
+        string $plainContent,
+        ?string $fromEmail = null
+    ): bool {
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL) || !self::canSendEmail()) {
+            return false;
+        }
+
+        $sender = $fromEmail ?: env('EMAIL_SENDER', self::getAdminEmail());
+        if (!filter_var($sender, FILTER_VALIDATE_EMAIL)) {
+            $sender = 'support@' . APP_DOMAIN;
+        }
+
+        $fromName = env('SMTP_FROM_NAME', 'WebMyDrive Support');
+
+        try {
+            $service = self::getGmailSendService($sender);
+            $raw = self::buildRawMimeMessage($sender, $fromName, $toEmail, $subject, $htmlContent, $plainContent);
+            $encoded = rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
+
+            $message = new Google_Service_Gmail_Message();
+            $message->setRaw($encoded);
+            $service->users_messages->send('me', $message);
+
+            Logger::info("[GWS] Sent via Gmail API '{$subject}' from {$sender} to {$toEmail}");
+            return true;
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            if (str_contains($msg, 'unauthorized_client')) {
+                Logger::warn('[GWS] Gmail API send blocked — add https://www.googleapis.com/auth/gmail.send to domain-wide delegation for the service account, or set WORKSPACE_SMTP_PASS in .env');
+            } else {
+                Logger::warn('[GWS] Gmail API send failed: ' . $msg);
+            }
+            return false;
+        }
     }
 
     // ── Guard ─────────────────────────────────────────────────────────────────

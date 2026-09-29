@@ -54,9 +54,12 @@ require BASE_PATH . '/services/ReferralService.php';
 require BASE_PATH . '/services/DistributorService.php';
 require BASE_PATH . '/services/ZohoPaymentService.php';
 require BASE_PATH . '/services/ZohoBooksService.php';
+require BASE_PATH . '/services/ZohoCreatorService.php';
+require BASE_PATH . '/services/SalesEntryService.php';
 require BASE_PATH . '/services/ZohoMandateService.php';
 require BASE_PATH . '/services/SubscriptionService.php';
 require BASE_PATH . '/services/GoogleWorkspaceService.php';
+require BASE_PATH . '/services/PayoutActionService.php';
 require BASE_PATH . '/services/EmailService.php';
 
 // Middleware
@@ -316,6 +319,10 @@ $router->get('/api/distributor/earnings', [DistributorController::class, 'getEar
 $router->get('/api/distributor/promo-codes', [DistributorController::class, 'getPromoCodeHistory'], $auth);
 $router->get('/api/distributor/settings', [DistributorController::class, 'getSettings'], $auth);
 $router->patch('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
+
+// ── Payout email actions (signed links — no login) ──────────────────────────
+$router->get('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
+$router->post('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
 
 // ── Admin: Distributor payouts ────────────────────────────────────────────────
 $router->get('/api/admin/distributor-payouts', [DistributorController::class, 'adminListPayouts'], $adminOnly);

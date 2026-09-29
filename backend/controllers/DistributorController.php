@@ -78,6 +78,8 @@ class DistributorController
             $userToken = JwtHelper::generateToken((int) $dist['linkedUserId'], 'USER');
         }
 
+        $tierProgress = DistributorService::buildTierProgress($dist, $config);
+
         Response::json([
             'distributor' => [
                 'id' => (int) $dist['id'],
@@ -87,6 +89,10 @@ class DistributorController
                 'status' => $dist['status'],
                 'walletBalance' => (float) $dist['walletBalance'],
                 'revenueThisYear' => (float) ($dist['revenueThisYear'] ?? 0),
+                'newOrdersRevenueThisYear' => (float) ($dist['newOrdersRevenueThisYear'] ?? 0),
+                'renewalRevenueThisYear' => (float) ($dist['renewalRevenueThisYear'] ?? 0),
+                'commissionRate' => $tierProgress['current']['rate'] ?? 0,
+                'commissionRatePct' => $tierProgress['current']['ratePct'] ?? 0,
                 'totalCustomers' => $custCount,
                 'totalSales' => $salesCount,
                 'totalCommission' => $commission,
@@ -101,6 +107,8 @@ class DistributorController
                 'bankAccountType'   => $dist['bankAccountType']   ?? null,
                 'upiId'             => $dist['upiId']             ?? null,
             ],
+            'tierProgress' => $tierProgress,
+            'nextTier' => $tierProgress['nextTier'],
             'promoCode' => $promoRow['code'] ?? null,
             'promoDiscounts' => $config['promoDiscounts'] ?? [],
             'payoutConfig' => $config['payoutConfig'] ?? ['tdsEnabled' => false, 'tdsRate' => 10, 'minPayoutAmount' => 5000],
@@ -307,10 +315,15 @@ class DistributorController
             [':id' => $distributorId]
         );
 
+        $dist = Database::queryOne('SELECT * FROM "Distributor" WHERE id = :id', [':id' => $distributorId]);
+        $tierProgress = $dist ? DistributorService::buildTierProgress($dist) : null;
+
         Response::json([
             'totalCommission' => $totalCommission,
             'pendingPayout' => $pending,
             'salesByYear' => $salesByYear,
+            'tier' => $dist['tier'] ?? null,
+            'tierProgress' => $tierProgress,
         ]);
     }
 
@@ -341,33 +354,87 @@ class DistributorController
     public function adminUpdatePayout(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $tx = Database::queryOne('SELECT * FROM "DistributorWalletTx" WHERE id = :id', [':id' => $id]);
-        if (!$tx) Response::error('Not found', 404);
+        $newStatus = strtoupper((string) ($req->body['status'] ?? ''));
+        $utrNumber = trim((string) ($req->body['utrNumber'] ?? '')) ?: null;
+        $adminNote = $req->body['adminNote'] ?? null;
 
-        $newStatus  = strtoupper((string) ($req->body['status'] ?? $tx['status']));
-        $utrNumber  = trim((string) ($req->body['utrNumber'] ?? ($tx['utrNumber'] ?? ''))) ?: null;
-        $adminNote  = $req->body['adminNote'] ?? $tx['adminNote'];
+        try {
+            $result = DistributorService::updatePayoutStatus($id, $newStatus, $utrNumber, $adminNote, 'admin');
+            Logger::info("[AdminPayout] id=$id status -> $newStatus by admin=" . ($req->user['userId'] ?? '?'));
+            Response::json($result);
+        } catch (RuntimeException $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
 
-        if (!in_array($newStatus, ['PENDING', 'COMPLETED', 'FAILED'], true)) {
-            Response::error('Invalid status', 400);
+    /**
+     * Email link handler — GET shows confirm page, POST executes approve/reject.
+     */
+    public function emailPayoutAction(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        $action = strtolower((string) ($req->params['action'] ?? ''));
+        $token = (string) ($req->query['token'] ?? $req->body['token'] ?? '');
+
+        if (!in_array($action, ['approve', 'reject'], true)) {
+            PayoutActionService::renderResultPage('Invalid Link', 'This payout action link is not valid.', false);
         }
 
-        Database::execute(
-            'UPDATE "DistributorWalletTx" SET status = :s, utrNumber = :u, adminNote = :n WHERE id = :id',
-            [':s' => $newStatus, ':u' => $utrNumber, ':n' => $adminNote, ':id' => $id]
-        );
+        if (!PayoutActionService::verifyToken($id, $action, $token)) {
+            PayoutActionService::renderResultPage('Link Expired', 'This approve/reject link is invalid or has expired.', false);
+        }
 
-        if ($newStatus === 'FAILED' && $tx['status'] !== 'FAILED') {
-            // Reverse the wallet deduction
-            $amt = abs((float) $tx['amount']);
-            Database::execute(
-                'UPDATE "Distributor" SET walletBalance = walletBalance + :amt WHERE id = :id',
-                [':amt' => $amt, ':id' => $tx['distributorId']]
+        $tx = DistributorService::getPayoutForAction($id);
+        if (!$tx) {
+            PayoutActionService::renderResultPage('Not Found', 'This payout request could not be found.', false);
+        }
+
+        if ($req->method === 'GET') {
+            if (($tx['status'] ?? '') !== 'PENDING') {
+                $status = (string) ($tx['status'] ?? 'processed');
+                PayoutActionService::renderResultPage(
+                    'Already Processed',
+                    "This payout request was already marked as {$status}.",
+                    ($tx['status'] ?? '') === 'COMPLETED'
+                );
+            }
+            PayoutActionService::renderConfirmPage($tx, $action, $token);
+        }
+
+        if (($tx['status'] ?? '') !== 'PENDING') {
+            $status = (string) ($tx['status'] ?? 'processed');
+            PayoutActionService::renderResultPage(
+                'Already Processed',
+                "This payout request was already marked as {$status}.",
+                ($tx['status'] ?? '') === 'COMPLETED'
             );
         }
 
-        Logger::info("[AdminPayout] id=$id status -> $newStatus by admin=" . ($req->user['userId'] ?? '?'));
-        Response::json(['success' => true]);
+        $newStatus = $action === 'approve' ? 'COMPLETED' : 'FAILED';
+        $adminNote = $action === 'approve'
+            ? 'Approved via email link'
+            : 'Rejected via email link';
+
+        try {
+            DistributorService::updatePayoutStatus($id, $newStatus, null, $adminNote, 'email');
+        } catch (RuntimeException $e) {
+            PayoutActionService::renderResultPage('Action Failed', $e->getMessage(), false);
+        }
+
+        $amount = number_format(abs((float) ($tx['amount'] ?? 0)), 2);
+        if ($action === 'approve') {
+            PayoutActionService::renderResultPage(
+                'Payout Approved',
+                "Payout request #{$id} for Rs {$amount} has been approved successfully.",
+                true
+            );
+        }
+
+        PayoutActionService::renderResultPage(
+            'Payout Rejected',
+            "Payout request #{$id} for Rs {$amount} has been rejected. The amount was returned to the distributor wallet.",
+            true
+        );
     }
 
     public function adminDownloadInvoice(Request $req): void

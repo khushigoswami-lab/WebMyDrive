@@ -24,7 +24,14 @@ class EmailService
             return false;
         }
 
-        // Try PHPMailer SMTP first if configured
+        // Prefer Google Workspace Gmail API for reliable @edgecom.co.in delivery
+        if (GoogleWorkspaceService::canSendEmail()) {
+            if (GoogleWorkspaceService::sendEmail($toEmail, $subject, $htmlContent, $plainContent)) {
+                return true;
+            }
+        }
+
+        // Try PHPMailer SMTP if configured
         if (defined('SMTP_HOST') && SMTP_HOST) {
             $phpmailerPath = BASE_PATH . '/lib/PHPMailer';
             if (file_exists($phpmailerPath . '/PHPMailer.php')) {
@@ -360,7 +367,6 @@ HTML;
         $defaults = implode(',', array_filter([
             env('ADMIN_PAYOUT_NOTIFY_EMAILS', ''),
             env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN),
-            'support@technodoc.in',
         ]));
 
         foreach (preg_split('/[,;]+/', $defaults) ?: [] as $raw) {
@@ -398,6 +404,8 @@ HTML;
         $safeEmail = htmlspecialchars($distributorEmail);
         $amountFormatted = number_format($amount, 2);
         $reviewUrl = rtrim(SITE_URL, '/') . '/admin/distributor-payouts';
+        $approveUrl = PayoutActionService::buildActionUrl($txId, 'approve');
+        $rejectUrl = PayoutActionService::buildActionUrl($txId, 'reject');
         $invoiceNote = $hasInvoice ? 'Yes — invoice uploaded' : 'No invoice attached';
         $subject = "Distributor payout request — Rs {$amountFormatted} from {$distributorName}";
 
@@ -432,9 +440,22 @@ HTML;
   </table>
 </div>
 
+<div style="text-align: center; margin-bottom: 16px;">
+  <a href="{$approveUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 12px 24px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; margin: 0 6px 8px;">
+    Approve Payout
+  </a>
+  <a href="{$rejectUrl}" style="display: inline-block; background-color: #dc2626; color: #ffffff; padding: 12px 24px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; margin: 0 6px 8px;">
+    Reject Payout
+  </a>
+</div>
+
+<p style="margin: 0 0 16px; font-size: 12px; color: #94a3b8; text-align: center; line-height: 1.5;">
+  No login required — secure links valid for 7 days. You will be asked to confirm before the action is applied.
+</p>
+
 <div style="text-align: center; margin-bottom: 12px;">
-  <a href="{$reviewUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none;">
-    Review Payout Requests &rarr;
+  <a href="{$reviewUrl}" style="display: inline-block; color: #2563eb; font-size: 13px; font-weight: 600; text-decoration: none;">
+    Or review all payouts in admin portal &rarr;
   </a>
 </div>
 HTML;
@@ -445,7 +466,9 @@ HTML;
             . "Amount: Rs {$amountFormatted}\n"
             . "Request ID: #{$txId}\n"
             . "Invoice: {$invoiceNote}\n\n"
-            . "Review: {$reviewUrl}\n";
+            . "Approve: {$approveUrl}\n"
+            . "Reject: {$rejectUrl}\n\n"
+            . "Review in admin: {$reviewUrl}\n";
 
         $wrappedHtml = self::wrapTemplate($subject, $htmlContent);
 
@@ -503,6 +526,127 @@ HTML;
         $plainContent = "Hi {$distributorName},\n\n"
             . "Your payout request of Rs {$amountFormatted} has been received (Ref #{$txId}).\n"
             . "Status: Pending Review\n\n"
+            . "Track status: {$payoutsUrl}\n\n"
+            . "— WebMyDrive Team";
+
+        self::send($toEmail, $subject, self::wrapTemplate($subject, $htmlContent), $plainContent);
+    }
+
+    public static function sendDistributorPayoutApprovedEmail(
+        string $toEmail,
+        string $distributorName,
+        float $amount,
+        int $txId,
+        ?string $utrNumber = null
+    ): void {
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        $safeName = htmlspecialchars($distributorName ?: explode('@', $toEmail)[0]);
+        $amountFormatted = number_format($amount, 2);
+        $payoutsUrl = rtrim(SITE_URL, '/') . '/distributor/payouts';
+        $utrRow = $utrNumber
+            ? '<tr><td style="color: #64748b; font-weight: 500;">UTR / Ref:</td><td style="font-family: monospace; color: #0f172a;">' . htmlspecialchars($utrNumber) . '</td></tr>'
+            : '';
+        $utrPlain = $utrNumber ? "\nUTR / Ref: {$utrNumber}" : '';
+        $subject = "Payout approved — Rs {$amountFormatted}";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Payout Approved</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  Hi {$safeName},<br><br>
+  Good news — your payout / withdrawal request has been <strong style="color: #16a34a;">approved</strong>. Payment will be processed shortly.
+</p>
+
+<div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="140" style="color: #64748b; font-weight: 500;">Approved Amount:</td>
+      <td style="font-weight: 700; color: #16a34a; font-size: 16px;">Rs {$amountFormatted}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Reference ID:</td>
+      <td style="font-family: monospace; color: #0f172a;">#{$txId}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Status:</td>
+      <td style="font-weight: 600; color: #16a34a;">Approved</td>
+    </tr>
+    {$utrRow}
+  </table>
+</div>
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$payoutsUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none;">
+    View Payout History &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "Hi {$distributorName},\n\n"
+            . "Your payout request of Rs {$amountFormatted} (Ref #{$txId}) has been APPROVED.{$utrPlain}\n\n"
+            . "Track status: {$payoutsUrl}\n\n"
+            . "— WebMyDrive Team";
+
+        self::send($toEmail, $subject, self::wrapTemplate($subject, $htmlContent), $plainContent);
+    }
+
+    public static function sendDistributorPayoutRejectedEmail(
+        string $toEmail,
+        string $distributorName,
+        float $amount,
+        int $txId,
+        ?string $adminNote = null
+    ): void {
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        $safeName = htmlspecialchars($distributorName ?: explode('@', $toEmail)[0]);
+        $amountFormatted = number_format($amount, 2);
+        $payoutsUrl = rtrim(SITE_URL, '/') . '/distributor/payouts';
+        $noteBlock = $adminNote
+            ? '<p style="margin: 0 0 16px; font-size: 13px; color: #64748b; line-height: 1.5;"><strong>Note:</strong> ' . htmlspecialchars($adminNote) . '</p>'
+            : '';
+        $notePlain = $adminNote ? "\nNote: {$adminNote}\n" : '';
+        $subject = "Payout request declined — Rs {$amountFormatted}";
+
+        $htmlContent = <<<HTML
+<h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Payout Request Declined</h2>
+<p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
+  Hi {$safeName},<br><br>
+  Your payout / withdrawal request could not be approved at this time. The requested amount has been <strong>returned to your wallet balance</strong>.
+</p>
+
+<div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="6" cellspacing="0" style="font-size: 14px;">
+    <tr>
+      <td width="140" style="color: #64748b; font-weight: 500;">Requested Amount:</td>
+      <td style="font-weight: 700; color: #0f172a; font-size: 16px;">Rs {$amountFormatted}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Reference ID:</td>
+      <td style="font-family: monospace; color: #0f172a;">#{$txId}</td>
+    </tr>
+    <tr>
+      <td style="color: #64748b; font-weight: 500;">Status:</td>
+      <td style="font-weight: 600; color: #dc2626;">Declined</td>
+    </tr>
+  </table>
+</div>
+
+{$noteBlock}
+
+<div style="text-align: center; margin-bottom: 12px;">
+  <a href="{$payoutsUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 28px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none;">
+    View Payout History &rarr;
+  </a>
+</div>
+HTML;
+
+        $plainContent = "Hi {$distributorName},\n\n"
+            . "Your payout request of Rs {$amountFormatted} (Ref #{$txId}) was declined. The amount has been returned to your wallet.{$notePlain}\n"
             . "Track status: {$payoutsUrl}\n\n"
             . "— WebMyDrive Team";
 

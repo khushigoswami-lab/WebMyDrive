@@ -43,6 +43,89 @@ class DistributorService
     }
 
     /**
+     * Build tier progress payload for the distributor portal (dashboard / earnings).
+     * Dual-threshold model: next tier requires BOTH new-order and renewal revenue.
+     */
+    public static function buildTierProgress(array $dist, ?array $config = null): array
+    {
+        $config = $config ?? ConfigService::getDistributorConfig();
+        $tiers = $config['tiers'] ?? [];
+        $currentName = (string) ($dist['tier'] ?? ($tiers[0]['name'] ?? 'Starter'));
+        $newOrders = (float) ($dist['newOrdersRevenueThisYear'] ?? 0);
+        $renewals  = (float) ($dist['renewalRevenueThisYear'] ?? 0);
+        $totalRev  = (float) ($dist['revenueThisYear'] ?? 0);
+
+        // Ascending by new-order threshold for "next tier" lookup
+        $sorted = $tiers;
+        usort($sorted, fn($a, $b) => ($a['newOrdersThreshold'] ?? 0) <=> ($b['newOrdersThreshold'] ?? 0));
+
+        $currentTier = $sorted[0] ?? ['name' => 'Starter', 'newOrdersThreshold' => 0, 'renewalThreshold' => 0, 'rate' => 0];
+        $currentIdx = 0;
+        foreach ($sorted as $i => $tier) {
+            if (($tier['name'] ?? '') === $currentName) {
+                $currentTier = $tier;
+                $currentIdx = $i;
+                break;
+            }
+        }
+
+        $nextTier = $sorted[$currentIdx + 1] ?? null;
+        $rate = (float) ($currentTier['rate'] ?? 0);
+
+        $nextNewOrders = $nextTier ? (float) ($nextTier['newOrdersThreshold'] ?? 0) : 0;
+        $nextRenewals  = $nextTier ? (float) ($nextTier['renewalThreshold'] ?? 0) : 0;
+
+        $newOrdersPct = $nextTier && $nextNewOrders > 0
+            ? min(100, round(($newOrders / $nextNewOrders) * 100, 1))
+            : ($nextTier ? 100.0 : 100.0);
+        $renewalsPct = $nextTier && $nextRenewals > 0
+            ? min(100, round(($renewals / $nextRenewals) * 100, 1))
+            : ($nextTier ? 100.0 : 100.0);
+        // Overall progress = average of both bars (both must hit 100% to upgrade)
+        $overallPct = $nextTier
+            ? round(($newOrdersPct + $renewalsPct) / 2, 1)
+            : 100.0;
+
+        return [
+            'current' => [
+                'name' => $currentTier['name'] ?? $currentName,
+                'rate' => $rate,
+                'ratePct' => round($rate * 100, 2),
+                'newOrdersThreshold' => (float) ($currentTier['newOrdersThreshold'] ?? 0),
+                'renewalThreshold' => (float) ($currentTier['renewalThreshold'] ?? 0),
+            ],
+            'nextTier' => $nextTier ? [
+                'name' => $nextTier['name'],
+                'rate' => (float) ($nextTier['rate'] ?? 0),
+                'ratePct' => round(((float) ($nextTier['rate'] ?? 0)) * 100, 2),
+                'newOrdersThreshold' => $nextNewOrders,
+                'renewalThreshold' => $nextRenewals,
+                // Legacy single-field for older UI that expected `.threshold`
+                'threshold' => max($nextNewOrders, $nextRenewals),
+            ] : null,
+            'revenue' => [
+                'newOrders' => $newOrders,
+                'renewals' => $renewals,
+                'total' => $totalRev,
+            ],
+            'progress' => [
+                'newOrdersPct' => $newOrdersPct,
+                'renewalsPct' => $renewalsPct,
+                'overallPct' => $overallPct,
+            ],
+            'tiers' => array_map(static function ($t) {
+                return [
+                    'name' => $t['name'] ?? '',
+                    'rate' => (float) ($t['rate'] ?? 0),
+                    'ratePct' => round(((float) ($t['rate'] ?? 0)) * 100, 2),
+                    'newOrdersThreshold' => (float) ($t['newOrdersThreshold'] ?? 0),
+                    'renewalThreshold' => (float) ($t['renewalThreshold'] ?? 0),
+                ];
+            }, $sorted),
+        ];
+    }
+
+    /**
      * Onboard a user as a distributor (self-service).
      */
     public static function onboard(int $userId, string $email): array
@@ -129,7 +212,7 @@ class DistributorService
             }
         }
 
-        // Resolve current tier rate
+        // Resolve current tier rate (Starter may be 0% — honor it; do not force a default)
         $currentTierConfig = null;
         if (!empty($dist['tier'])) {
             foreach ($config['tiers'] as $tier) {
@@ -139,16 +222,16 @@ class DistributorService
                 }
             }
         }
+        if (!$currentTierConfig && !empty($config['tiers'][0])) {
+            $currentTierConfig = $config['tiers'][0];
+        }
 
-        $rate = 0.0;
-        if ($currentTierConfig) {
+        if ($currentTierConfig !== null) {
             $rate = (float) ($currentTierConfig['rate'] ?? 0);
-        }
-        if ($rate <= 0 && !empty($dist['commissionPct'])) {
+        } elseif (!empty($dist['commissionPct'])) {
             $rate = (float) $dist['commissionPct'] / 100.0;
-        }
-        if ($rate <= 0) {
-            $rate = 0.10; // Default 10% commission
+        } else {
+            $rate = 0.10;
         }
 
         $commission = round($amount * $rate, 2);
@@ -218,17 +301,24 @@ class DistributorService
                 throw new RuntimeException('Concurrent modification of distributor revenue detected. Please retry.');
             }
 
-            Database::insert(
-                'INSERT INTO "DistributorWalletTx"
-                 (distributorId, amount, type, status, description, createdAt)
-                 VALUES (:did, :amt, \'COMMISSION\', \'COMPLETED\', :desc, :now)',
-                [
-                    ':did'  => $distributorId,
-                    ':amt'  => $commission,
-                    ':desc' => ($isRenewal ? "Renewal" : "New order") . " commission | Order #$orderId | User #$purchasingUserId",
-                    ':now'  => $now,
-                ]
-            );
+            // Still record the sale for revenue/tier tracking even at 0% (Starter);
+            // only credit the wallet when commission is earned.
+            if ($commission > 0) {
+                $tierLabel = $currentTierConfig['name'] ?? ($dist['tier'] ?? 'Unknown');
+                Database::insert(
+                    'INSERT INTO "DistributorWalletTx"
+                     (distributorId, amount, type, status, description, createdAt)
+                     VALUES (:did, :amt, \'COMMISSION\', \'COMPLETED\', :desc, :now)',
+                    [
+                        ':did'  => $distributorId,
+                        ':amt'  => $commission,
+                        ':desc' => ($isRenewal ? "Renewal" : "New order")
+                            . " commission | Order #$orderId | User #$purchasingUserId"
+                            . " | {$tierLabel} tier (" . round($rate * 100, 2) . "%)",
+                        ':now'  => $now,
+                    ]
+                );
+            }
 
             Database::commit();
         } catch (Throwable $e) {
@@ -446,6 +536,89 @@ class DistributorService
         }
 
         return ['success' => true, 'amountPaid' => $reqAmount, 'txId' => $txId ?: null];
+    }
+
+    public static function getPayoutForAction(int $id): ?array
+    {
+        return Database::queryOne(
+            'SELECT t.*, d.name AS distributorName, d.email AS distributorEmail
+             FROM "DistributorWalletTx" t
+             JOIN "Distributor" d ON d.id = t.distributorId
+             WHERE t.id = :id AND t.type = \'PAYOUT\'',
+            [':id' => $id]
+        ) ?: null;
+    }
+
+    public static function updatePayoutStatus(
+        int $id,
+        string $newStatus,
+        ?string $utrNumber = null,
+        ?string $adminNote = null,
+        string $source = 'admin'
+    ): array {
+        $tx = Database::queryOne('SELECT * FROM "DistributorWalletTx" WHERE id = :id', [':id' => $id]);
+        if (!$tx) {
+            throw new RuntimeException('Payout request not found.');
+        }
+
+        $newStatus = strtoupper($newStatus);
+        if (!in_array($newStatus, ['PENDING', 'COMPLETED', 'FAILED'], true)) {
+            throw new RuntimeException('Invalid payout status.');
+        }
+
+        if ($tx['status'] !== 'PENDING' && $tx['status'] !== $newStatus) {
+            throw new RuntimeException('This payout has already been processed.');
+        }
+
+        $wasPending = ($tx['status'] ?? '') === 'PENDING';
+
+        Database::execute(
+            'UPDATE "DistributorWalletTx" SET status = :s, utrNumber = :u, adminNote = :n WHERE id = :id',
+            [':s' => $newStatus, ':u' => $utrNumber, ':n' => $adminNote, ':id' => $id]
+        );
+
+        if ($newStatus === 'FAILED' && $tx['status'] !== 'FAILED') {
+            $amt = abs((float) $tx['amount']);
+            Database::execute(
+                'UPDATE "Distributor" SET walletBalance = walletBalance + :amt WHERE id = :id',
+                [':amt' => $amt, ':id' => $tx['distributorId']]
+            );
+        }
+
+        $event = $newStatus === 'COMPLETED' ? 'DISTRIBUTOR_PAYOUT_APPROVED' : 'DISTRIBUTOR_PAYOUT_REJECTED';
+        if ($newStatus === 'COMPLETED' || $newStatus === 'FAILED') {
+            AuditService::log($event, null, null, [
+                'txId'           => $id,
+                'distributorId'  => $tx['distributorId'],
+                'amount'         => abs((float) $tx['amount']),
+                'status'         => $newStatus,
+                'source'         => $source,
+            ]);
+        }
+
+        Logger::info("[DistributorService] Payout id=$id status -> $newStatus via $source");
+
+        if ($wasPending && ($newStatus === 'COMPLETED' || $newStatus === 'FAILED')) {
+            try {
+                $dist = Database::queryOne(
+                    'SELECT name, email, displayEmail FROM "Distributor" WHERE id = :id',
+                    [':id' => $tx['distributorId']]
+                );
+                $distEmail = (string) ($dist['displayEmail'] ?? $dist['email'] ?? '');
+                $distName = (string) ($dist['name'] ?? $distEmail);
+                $amount = abs((float) $tx['amount']);
+
+                if ($newStatus === 'COMPLETED') {
+                    EmailService::sendDistributorPayoutApprovedEmail($distEmail, $distName, $amount, $id, $utrNumber);
+                } else {
+                    EmailService::sendDistributorPayoutRejectedEmail($distEmail, $distName, $amount, $id, $adminNote);
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[DistributorService] Payout status email failed: ' . $e->getMessage());
+            }
+        }
+
+        return ['success' => true, 'status' => $newStatus];
     }
 
     /**

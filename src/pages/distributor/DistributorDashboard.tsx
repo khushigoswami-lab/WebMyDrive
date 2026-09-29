@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import {
     DollarSign, Copy, Zap, MessageSquare, Tag,
-    Users, TrendingUp, ArrowRight, CheckCircle
+    Users, TrendingUp, ArrowRight, Award
 } from "lucide-react";
 import {
     AreaChart, Area, XAxis, YAxis, CartesianGrid,
@@ -92,17 +92,25 @@ export default function DistributorDashboard() {
     );
 
     const dist = data.distributor;
-    const nextTier = data.nextTier;
+    const tierProgress = data.tierProgress ?? null;
+    const nextTier = data.nextTier ?? tierProgress?.nextTier ?? null;
+    const currentTier = tierProgress?.current ?? { name: dist.tier || "Starter", ratePct: 0 };
     const promoCode: string | null = data.promoCode ?? null;
     const promoDiscounts: Record<string, number> = data.promoDiscounts ?? {};
     const walletBal = Number(dist?.walletBalance) || 0;
     const availablePayout = Math.max(0, walletBal - 2000);
-    const revThisYear = Number(dist?.revenueThisYear) || 0;
-    const nextThreshold = Number(nextTier?.threshold) || 0;
+    const newOrdersRev = Number(tierProgress?.revenue?.newOrders ?? dist?.newOrdersRevenueThisYear) || 0;
+    const renewalRev = Number(tierProgress?.revenue?.renewals ?? dist?.renewalRevenueThisYear) || 0;
     const refCode: string = data.referralCode || (dist as any).referralCode || `DIST${dist.id}`;
     const refLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${refCode}`;
-    const progressValue = nextTier && nextThreshold > 0 ? Math.min(100, (revThisYear / nextThreshold) * 100) : 100;
     const recentActivity = history.slice(0, 5);
+    const tierBadgeClass = (name: string) => {
+        const n = (name || "").toLowerCase();
+        if (n.includes("platinum")) return "bg-violet-500/20 text-violet-200 border-violet-400/40";
+        if (n.includes("gold")) return "bg-amber-500/20 text-amber-200 border-amber-400/40";
+        if (n.includes("silver")) return "bg-slate-300/20 text-slate-100 border-slate-300/40";
+        return "bg-blue-500/20 text-blue-100 border-blue-400/40";
+    };
 
     return (
         <DistributorLayout>
@@ -120,7 +128,15 @@ export default function DistributorDashboard() {
                                 <span className="text-xs font-semibold uppercase tracking-widest text-blue-100">Distributor Partner</span>
                             </div>
                             <h1 className="text-2xl font-bold">Welcome, {dist.name || dist.email}!</h1>
-                            <p className="text-blue-100 text-sm mt-1">Tier: <strong>{dist.tier}</strong></p>
+                            <div className="flex flex-wrap items-center gap-2 mt-2">
+                                <span className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${tierBadgeClass(currentTier.name)}`}>
+                                    <Award className="w-3.5 h-3.5" />
+                                    {currentTier.name || dist.tier || "Starter"} Tier
+                                </span>
+                                <span className="text-blue-100 text-sm">
+                                    Commission: <strong>{Number(currentTier.ratePct ?? dist.commissionRatePct ?? 0)}%</strong>
+                                </span>
+                            </div>
                         </div>
                         <Button size="sm" variant="secondary" className="gap-2 text-primary shrink-0"
                             onClick={() => copyToClipboard(refLink).then(() => toast.success("Referral link copied!"))}>
@@ -228,17 +244,63 @@ export default function DistributorDashboard() {
                         </CardContent>
                     </Card>
                     <Card className="border-border shadow-sm col-span-2 md:col-span-4">
-                        <CardContent className="p-5">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
-                                Tier Progress (This Year's Revenue)
-                            </p>
-                            <div className="flex justify-between text-sm font-bold mb-2">
-                                <span>Rs {revThisYear.toLocaleString("en-IN")}</span>
-                                {nextTier
-                                    ? <span className="text-muted-foreground">Rs {nextThreshold.toLocaleString("en-IN")} to {nextTier.name}</span>
-                                    : <span className="text-green-600">Max Tier Reached</span>}
+                        <CardContent className="p-5 space-y-5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Tier Progress (This Year)
+                                    </p>
+                                    <p className="text-sm text-muted-foreground mt-1">
+                                        Upgrade when <strong>both</strong> new-order and renewal thresholds are met.
+                                    </p>
+                                </div>
+                                {nextTier ? (
+                                    <Badge variant="secondary" className="w-fit">
+                                        Next: {nextTier.name} ({Number(nextTier.ratePct ?? 0)}%)
+                                    </Badge>
+                                ) : (
+                                    <Badge className="w-fit bg-green-600 hover:bg-green-600">Max Tier Reached</Badge>
+                                )}
                             </div>
-                            <Progress value={progressValue} className="h-2.5" />
+
+                            <div className="space-y-2">
+                                <div className="flex justify-between text-sm font-medium">
+                                    <span>New orders revenue</span>
+                                    <span className="text-muted-foreground">
+                                        Rs {newOrdersRev.toLocaleString("en-IN")}
+                                        {nextTier ? ` / Rs ${Number(nextTier.newOrdersThreshold || 0).toLocaleString("en-IN")}` : ""}
+                                    </span>
+                                </div>
+                                <Progress value={Number(tierProgress?.progress?.newOrdersPct ?? 0)} className="h-2.5" />
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="flex justify-between text-sm font-medium">
+                                    <span>Renewal revenue</span>
+                                    <span className="text-muted-foreground">
+                                        Rs {renewalRev.toLocaleString("en-IN")}
+                                        {nextTier ? ` / Rs ${Number(nextTier.renewalThreshold || 0).toLocaleString("en-IN")}` : ""}
+                                    </span>
+                                </div>
+                                <Progress value={Number(tierProgress?.progress?.renewalsPct ?? 0)} className="h-2.5" />
+                            </div>
+
+                            {Array.isArray(tierProgress?.tiers) && tierProgress.tiers.length > 0 && (
+                                <div className="flex flex-wrap gap-2 pt-1">
+                                    {tierProgress.tiers.map((t: any) => {
+                                        const isCurrent = t.name === (currentTier.name || dist.tier);
+                                        return (
+                                            <Badge
+                                                key={t.name}
+                                                variant={isCurrent ? "default" : "outline"}
+                                                className="text-xs"
+                                            >
+                                                {t.name} · {Number(t.ratePct ?? 0)}%
+                                            </Badge>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </CardContent>
                     </Card>
                 </div>

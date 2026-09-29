@@ -46,13 +46,21 @@ const googleBadge = {
   unknown:     { label: "Not Provisioned", cls: "bg-danger/10 text-danger border-danger/30", icon: XCircle },
 };
 
+const creatorBadge: Record<string, { label: string; cls: string; icon: typeof CheckCircle2 }> = {
+  synced:    { label: "Synced", cls: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20", icon: CheckCircle2 },
+  simulated: { label: "Local Only", cls: "bg-amber-500/10 text-amber-600 border-amber-500/20", icon: Clock },
+  pending:   { label: "Pending", cls: "bg-amber-500/10 text-amber-600 border-amber-500/20", icon: Clock },
+  failed:    { label: "Failed", cls: "bg-danger/10 text-danger border-danger/30", icon: XCircle },
+};
+
 function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
   preview: InvoicePreview;
   onSend: () => void;
   onCancel: () => void;
   sending: boolean;
 }) {
-  const pdfUrl = `data:application/pdf;base64,${preview.pdfBase64}`;
+  const hasPdf = Boolean(preview.pdfBase64 && preview.pdfBase64.length > 32);
+  const pdfUrl = hasPdf ? `data:application/pdf;base64,${preview.pdfBase64}` : "";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -80,20 +88,26 @@ function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
 
         {/* PDF viewer */}
         <div className="flex-1 overflow-hidden bg-surface-2 min-h-0">
-          <iframe
-            src={pdfUrl}
-            className="w-full h-full border-0"
-            style={{ minHeight: "500px" }}
-            title="Invoice Preview"
-          />
+          {hasPdf ? (
+            <iframe
+              src={pdfUrl}
+              className="w-full h-full border-0"
+              style={{ minHeight: "500px" }}
+              title="Invoice Preview"
+            />
+          ) : (
+            <div className="flex items-center justify-center h-full min-h-[500px] text-sm text-muted-foreground p-8 text-center">
+              Invoice PDF could not be loaded. Try again or open the invoice directly in Zoho Books.
+            </div>
+          )}
         </div>
 
         {/* Footer */}
         <div className="flex items-center justify-between px-5 py-4 border-t border-border shrink-0 bg-card">
           <p className="text-xs text-muted-foreground">
             {preview.isTest
-              ? "Test draft generated from Creator Sales Entry pipeline. Confirm to mark as Invoiced."
-              : `Draft saved in Zoho Books. Sending will email it to ${preview.customerEmail}.`}
+              ? "Test draft generated locally (Zoho Books sync disabled). Confirm to mark as Invoiced."
+              : `Zoho Books invoice. Sending will email it to ${preview.customerEmail}.`}
           </p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={onCancel} disabled={sending}>
@@ -172,6 +186,12 @@ export default function PaymentAuditPage() {
       const res: any = await api.post(`/admin/orders/${row.orderId}/create-sales-entry`, {});
       toast.success(res?.message ?? "Sales entry created in Creator");
       if (res?.salesEntry) {
+        const creatorId = res.salesEntry.creatorRecordId ?? r.creatorRecordId;
+        const creatorStatus = /^ZC-\d+$/.test(creatorId ?? "")
+          ? "simulated"
+          : creatorId
+            ? "synced"
+            : "pending";
         setRows(prev => prev.map(r =>
           r.orderId === row.orderId
             ? {
@@ -179,7 +199,8 @@ export default function PaymentAuditPage() {
                 salesEntryId: res.salesEntry.id,
                 salesEntryNumber: res.salesEntry.entryNumber,
                 salesEntryStatus: res.salesEntry.status,
-                creatorRecordId: res.salesEntry.creatorRecordId ?? r.creatorRecordId,
+                creatorRecordId: creatorId,
+                creatorStatus,
               }
             : r
         ));
@@ -200,6 +221,9 @@ export default function PaymentAuditPage() {
     setPreviewing(row.orderId);
     try {
       const res = await api.post(`/admin/orders/${row.orderId}/preview-bill`, {});
+      if (!res?.pdfBase64) {
+        toast.error("Invoice preview PDF was empty. Showing fallback if available.");
+      }
       setPreview({ ...res, orderId: row.orderId });
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to generate invoice preview");
@@ -368,13 +392,21 @@ export default function PaymentAuditPage() {
 
                       {/* Step 1: Zoho Creator */}
                       <td className="px-4 py-3">
-                        <div className="space-y-0.5">
-                          <Badge variant="outline" className="gap-1 text-[11px] bg-emerald-500/10 text-emerald-600 border-emerald-500/20 font-medium">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                            Synced
-                          </Badge>
-                          <p className="text-[10px] font-mono text-muted-foreground">{row.creatorRecordId ?? `ZC-${String(row.orderId).padStart(4, "0")}`}</p>
-                        </div>
+                        {(() => {
+                          const cCfg = creatorBadge[row.creatorStatus] ?? creatorBadge.pending;
+                          const CIcon = cCfg.icon;
+                          return (
+                            <div className="space-y-0.5">
+                              <Badge variant="outline" className={cn("gap-1 text-[11px] font-medium", cCfg.cls)}>
+                                <CIcon className="w-3 h-3" />
+                                {cCfg.label}
+                              </Badge>
+                              {row.creatorRecordId && (
+                                <p className="text-[10px] font-mono text-muted-foreground">{row.creatorRecordId}</p>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Step 2: Sales Entry (Inside Creator) */}

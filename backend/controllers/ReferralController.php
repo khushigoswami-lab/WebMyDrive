@@ -458,7 +458,18 @@ class ReferralController
                 $distributorId = (int) str_replace('DIST_', '', $parts[0]);
                 if ($distributorId > 0) {
                     $order = Database::queryOne('SELECT amount FROM `Order` WHERE id = :id', [':id' => $orderIdNum]);
-                    DistributorService::processSale($distributorId, $userId, $orderIdNum, (float) ($order['amount'] ?? 0));
+                    // Renewal = customer already had a PAID order before this one
+                    $priorPaid = Database::queryOne(
+                        'SELECT id FROM `Order` WHERE userId = :uid AND status = \'PAID\' AND id != :oid LIMIT 1',
+                        [':uid' => $userId, ':oid' => $orderIdNum]
+                    );
+                    DistributorService::processSale(
+                        $distributorId,
+                        $userId,
+                        $orderIdNum,
+                        (float) ($order['amount'] ?? 0),
+                        (bool) $priorPaid
+                    );
                 }
             } else {
                 ReferralService::processNewOrder($orderIdNum, $userId, $lockedPromoCode);

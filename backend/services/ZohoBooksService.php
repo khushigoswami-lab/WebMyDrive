@@ -524,19 +524,91 @@ class ZohoBooksService
         ];
     }
 
-    // ── Public: retrieve PDF binary by Zoho invoice number ─────────────────────
+    // ── Public: find invoice by portal order reference (WMD-0036) ───────────────
+
+    public static function findInvoiceByReference(string $referenceNumber): ?array
+    {
+        $referenceNumber = trim($referenceNumber);
+        if ($referenceNumber === '') {
+            return null;
+        }
+
+        try {
+            $search = self::call('GET', '/invoices?reference_number=' . urlencode($referenceNumber));
+            $inv    = $search['invoices'][0] ?? null;
+            if (!empty($inv['invoice_id'])) {
+                return $inv;
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Invoice lookup by reference {$referenceNumber} failed: " . $e->getMessage());
+        }
+
+        return null;
+    }
+
+    // ── Public: retrieve PDF binary by Zoho invoice id or number ─────────────
+
+    public static function getPdfByInvoiceId(string $invoiceId): ?string
+    {
+        $invoiceId = trim($invoiceId);
+        if ($invoiceId === '') {
+            return null;
+        }
+
+        try {
+            $pdf = self::callPdf($invoiceId);
+            return self::isValidPdf($pdf) ? $pdf : null;
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Failed to fetch PDF for invoice id {$invoiceId}: " . $e->getMessage());
+            return null;
+        }
+    }
 
     public static function getPdfByInvoiceNumber(string $invoiceNumber): ?string
     {
+        $invoiceNumber = trim($invoiceNumber);
+        if ($invoiceNumber === '') {
+            return null;
+        }
+
         try {
             $search = self::call('GET', '/invoices?invoice_number=' . urlencode($invoiceNumber));
-            $inv = $search['invoices'][0] ?? null;
+            $inv    = $search['invoices'][0] ?? null;
             if (!empty($inv['invoice_id'])) {
-                return self::callPdf((string)$inv['invoice_id']);
+                return self::getPdfByInvoiceId((string) $inv['invoice_id']);
             }
         } catch (Throwable $e) {
             Logger::warn("[ZohoBooks] Failed to fetch PDF for invoice {$invoiceNumber}: " . $e->getMessage());
         }
+
         return null;
+    }
+
+    /**
+     * @return array{invoice_id: string, invoice_number: string, pdf_base64: string}|null
+     */
+    public static function getInvoicePdfForOrder(int $orderId): ?array
+    {
+        $reference = 'WMD-' . str_pad((string) $orderId, 4, '0', STR_PAD_LEFT);
+        $invoice   = self::findInvoiceByReference($reference);
+        if (!$invoice || empty($invoice['invoice_id'])) {
+            return null;
+        }
+
+        $pdf = self::getPdfByInvoiceId((string) $invoice['invoice_id']);
+        if ($pdf === null) {
+            return null;
+        }
+
+        return [
+            'invoice_id'     => (string) $invoice['invoice_id'],
+            'invoice_number' => (string) ($invoice['invoice_number'] ?? ''),
+            'pdf_base64'     => base64_encode($pdf),
+        ];
+    }
+
+    private static function isValidPdf(string $bytes): bool
+    {
+        return str_starts_with($bytes, '%PDF');
     }
 }

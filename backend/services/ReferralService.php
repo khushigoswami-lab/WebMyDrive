@@ -1,13 +1,12 @@
 <?php
 /**
- * ReferralService — Per-plan referral commissions.
+ * ReferralService — Per-plan referral commissions + 2-level upline credit.
  *
  * Rules:
- *  - Referrer gets credit only on referred user's FIRST purchase (no renewals).
- *  - Credit rate and referred-user discount are per-plan (planDiscountSlabs config).
- *  - Credits stored in WalletTransaction with 2-year expiry; User.walletBalance stays
- *    as the live sum of non-expired credits for quick reads.
- *  - Self-referral and loop guards preserved.
+ *  - Level-1: Direct referrer gets plan-slab credit on referred user's FIRST purchase.
+ *  - Level-2: Upline of the direct referrer gets level2CreditRate (default 1%) of the same order.
+ *  - No renewals. Self-referral and loop guards preserved.
+ *  - Credits stored in WalletTransaction with expiry; User.walletBalance updated live.
  */
 
 declare(strict_types=1);
@@ -15,7 +14,7 @@ declare(strict_types=1);
 class ReferralService
 {
     /**
-     * Process a new PAID order — credit the referrer if applicable.
+     * Process a new PAID order — credit the direct referrer (L1) and optional upline (L2).
      */
     public static function processNewOrder(int $orderId, int $purchasingUserId, ?string $promoCode): void
     {
@@ -36,9 +35,9 @@ class ReferralService
             return;
         }
 
-        // Idempotency: abort if already processed for this order
+        // Idempotency: abort if Level-1 already processed for this order
         $existingLog = Database::queryOne(
-            'SELECT id FROM `ReferralLog` WHERE orderId = :orderId',
+            "SELECT id FROM `ReferralLog` WHERE orderId = :orderId AND type = 'INITIAL'",
             [':orderId' => $orderId]
         );
         if ($existingLog) {
@@ -69,7 +68,7 @@ class ReferralService
             return;
         }
 
-        // Resolve referrer
+        // Resolve referrer (Level-1 / direct)
         $referrer  = null;
         $validLink = ReferralLinkService::validateCode($promoCode);
 
@@ -118,21 +117,35 @@ class ReferralService
         $slab       = ConfigService::getPlanReferralSlab($planName);
         $creditRate = $slab['referrerCredit'];
 
-        // Commission base = plan price (ex-GST, no discount — referrer gets % of what buyer pays ex-GST)
         $baseAmount = (float) $order['amount'];
-
         $commission = round($baseAmount * $creditRate, 2);
         Logger::info("[ReferralService] Plan '{$planName}' rate={$creditRate} — crediting referrer {$referrer['id']} ₹$commission");
 
-        // Credit expiry = 2 years
-        $creditConfig = ConfigService::getUserReferralConfig();
-        $expiryMonths = (int) ($creditConfig['creditExpiryMonths'] ?? 24);
+        $expiryMonths = (int) ($userReferralConfig['creditExpiryMonths'] ?? 24);
         $expiresAt    = date('Y-m-d H:i:s', strtotime("+{$expiryMonths} months"));
+        $now          = date('Y-m-d H:i:s');
+
+        // Resolve Level-2 upline (who referred the direct referrer) before opening txn
+        $uplineId = null;
+        $level2Enabled = (bool) ($userReferralConfig['level2Enabled'] ?? true);
+        $level2Rate = (float) ($userReferralConfig['level2CreditRate'] ?? 0.01);
+        $level2Commission = 0.0;
+
+        if ($level2Enabled && $level2Rate > 0) {
+            $uplineId = self::resolveUplineReferrerId((int) $referrer['id']);
+            if ($uplineId
+                && $uplineId !== (int) $referrer['id']
+                && $uplineId !== $purchasingUserId
+            ) {
+                $level2Commission = round($baseAmount * $level2Rate, 2);
+            } else {
+                $uplineId = null;
+            }
+        }
 
         Database::beginTransaction();
         try {
-            $now = date('Y-m-d H:i:s');
-
+            // ── Level-1 credit ────────────────────────────────────────────────
             Database::insert(
                 'INSERT INTO `ReferralLog`
                  (referrerId, refereeId, orderId, amount, commissionEarned, referralYear, referrer_credited, status, type, createdAt, updatedAt)
@@ -155,7 +168,7 @@ class ReferralService
                 [
                     ':uid'  => $referrer['id'],
                     ':amt'  => $commission,
-                    ':desc' => "Referral commission — {$planName} purchase by user #{$purchasingUserId}",
+                    ':desc' => "Referral commission (L1) — {$planName} purchase by user #{$purchasingUserId}",
                     ':oid'  => $orderId,
                     ':exp'  => $expiresAt,
                     ':now'  => $now,
@@ -166,6 +179,50 @@ class ReferralService
                 'UPDATE `User` SET walletBalance = walletBalance + :amt WHERE id = :id',
                 [':amt' => $commission, ':id' => $referrer['id']]
             );
+
+            // ── Level-2 upline credit ─────────────────────────────────────────
+            if ($uplineId && $level2Commission > 0) {
+                // Idempotency for L2 on same order
+                $existingL2 = Database::queryOne(
+                    "SELECT id FROM `ReferralLog` WHERE orderId = :oid AND type = 'LEVEL2'",
+                    [':oid' => $orderId]
+                );
+                if (!$existingL2) {
+                    Database::insert(
+                        'INSERT INTO `ReferralLog`
+                         (referrerId, refereeId, orderId, amount, commissionEarned, referralYear, referrer_credited, status, type, createdAt, updatedAt)
+                         VALUES (:rr, :re, :oid, :baseAmt, :commission, 1, 1, \'VESTED\', \'LEVEL2\', :now1, :now2)',
+                        [
+                            ':rr'         => $uplineId,
+                            ':re'         => $purchasingUserId,
+                            ':oid'        => $orderId,
+                            ':baseAmt'    => $baseAmount,
+                            ':commission' => $level2Commission,
+                            ':now1'       => $now,
+                            ':now2'       => $now,
+                        ]
+                    );
+
+                    Database::insert(
+                        'INSERT INTO `WalletTransaction`
+                         (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                         VALUES (:uid, :amt, \'CREDIT\', \'REFERRAL\', :desc, :oid, :exp, :now)',
+                        [
+                            ':uid'  => $uplineId,
+                            ':amt'  => $level2Commission,
+                            ':desc' => "Upline referral commission (L2) — {$planName} purchase by user #{$purchasingUserId} via referrer #{$referrer['id']}",
+                            ':oid'  => $orderId,
+                            ':exp'  => $expiresAt,
+                            ':now'  => $now,
+                        ]
+                    );
+
+                    Database::execute(
+                        'UPDATE `User` SET walletBalance = walletBalance + :amt WHERE id = :id',
+                        [':amt' => $level2Commission, ':id' => $uplineId]
+                    );
+                }
+            }
 
             Database::commit();
         } catch (Throwable $e) {
@@ -180,11 +237,53 @@ class ReferralService
             'commission'       => $commission,
             'planName'         => $planName,
             'creditRate'       => $creditRate,
+            'level'            => 1,
             'promoCode'        => $promoCode,
             'expiresAt'        => $expiresAt,
         ]);
 
-        Logger::info("[ReferralService] ✅ Commission ₹$commission credited to user {$referrer['id']} (expires {$expiresAt})");
+        if ($uplineId && $level2Commission > 0) {
+            AuditService::log('REFERRAL_LEVEL2_COMMISSION_CREDITED', $uplineId, null, [
+                'orderId'          => $orderId,
+                'purchasingUserId' => $purchasingUserId,
+                'directReferrerId' => (int) $referrer['id'],
+                'commission'       => $level2Commission,
+                'creditRate'       => $level2Rate,
+                'level'            => 2,
+                'planName'         => $planName,
+                'expiresAt'        => $expiresAt,
+            ]);
+            Logger::info("[ReferralService] ✅ L2 commission ₹$level2Commission credited to upline user $uplineId");
+        }
+
+        Logger::info("[ReferralService] ✅ L1 commission ₹$commission credited to user {$referrer['id']} (expires {$expiresAt})");
+    }
+
+    /**
+     * Resolve who referred $userId (one hop up the chain).
+     * Prefers earliest ReferralLog edge; falls back to Workspace.referred_by.
+     */
+    private static function resolveUplineReferrerId(int $userId): ?int
+    {
+        $log = Database::queryOne(
+            "SELECT referrerId FROM `ReferralLog`
+             WHERE refereeId = :uid AND type IN ('INITIAL', 'MANUAL_ASSIGN')
+             ORDER BY createdAt ASC LIMIT 1",
+            [':uid' => $userId]
+        );
+        if ($log && !empty($log['referrerId'])) {
+            return (int) $log['referrerId'];
+        }
+
+        $ws = Database::queryOne(
+            'SELECT referred_by FROM `Workspace` WHERE userId = :uid AND referred_by IS NOT NULL ORDER BY createdAt ASC LIMIT 1',
+            [':uid' => $userId]
+        );
+        if ($ws && !empty($ws['referred_by'])) {
+            return (int) $ws['referred_by'];
+        }
+
+        return null;
     }
 
     /**
@@ -233,7 +332,7 @@ class ReferralService
             return null;
 
         $referredRows  = Database::query(
-            'SELECT DISTINCT refereeId FROM `ReferralLog` WHERE referrerId = :id',
+            "SELECT DISTINCT refereeId FROM `ReferralLog` WHERE referrerId = :id AND type IN ('INITIAL', 'MANUAL_ASSIGN')",
             [':id' => $userId]
         );
         $referredIds   = array_column($referredRows, 'refereeId');
@@ -253,8 +352,6 @@ class ReferralService
         $activeLink = ReferralLinkService::getActiveLink($userId, 'USER');
         $changesUsed = (int)($user['referralCodeChanges'] ?? 0);
 
-        // Wallet breakdown: non-expired credits
-        $now = date('Y-m-d H:i:s');
         $walletTx = Database::query(
             "SELECT amount, type, source, description, expires_at, createdAt
              FROM `WalletTransaction`
@@ -264,11 +361,19 @@ class ReferralService
             [':uid' => $userId]
         );
 
+        $level2Earned = (float) (Database::scalar(
+            "SELECT COALESCE(SUM(commissionEarned), 0) FROM `ReferralLog` WHERE referrerId = :id AND type = 'LEVEL2'",
+            [':id' => $userId]
+        ) ?? 0);
+
         return [
             'promoCode'                     => $activeLink['code'],
             'totalReferrals'                => $totalReferrals,
             'activeReferrals'               => $activeRefereesCount,
             'creditBalance'                 => (float) $user['walletBalance'],
+            'level2Earned'                  => $level2Earned,
+            'level2CreditRate'              => (float) ($config['level2CreditRate'] ?? 0.01),
+            'level2Enabled'                 => (bool) ($config['level2Enabled'] ?? true),
             'walletTransactions'            => $walletTx,
             'isEligibleForDistributorNudge' => $totalReferrals >= (int) ($config['nudgeThreshold'] ?? 5),
             'changesUsed'                   => $changesUsed,
@@ -289,6 +394,8 @@ class ReferralService
         );
 
         return array_map(function (array $log): array {
+            $type = (string) ($log['type'] ?? 'INITIAL');
+            $level = $type === 'LEVEL2' ? 2 : 1;
             return [
                 'id'         => $log['id'],
                 'user'       => $log['refereeName'] ?? $log['refereeEmail'] ?? 'Unknown',
@@ -296,6 +403,9 @@ class ReferralService
                 'date'       => date('d/m/Y', strtotime($log['createdAt'])),
                 'commission' => '₹' . number_format((float) $log['commissionEarned'], 0, '.', ','),
                 'status'     => $log['status'],
+                'type'       => $type,
+                'level'      => $level,
+                'levelLabel' => $level === 2 ? 'Upline (L2)' : 'Direct (L1)',
             ];
         }, $logs);
     }

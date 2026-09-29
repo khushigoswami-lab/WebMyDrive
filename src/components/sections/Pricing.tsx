@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Sparkles, Tag, ShieldCheck, Zap, FileText, CreditCard, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { usePlans, Plan } from "@/hooks/use-plans";
+import { usePlans, Plan, BillingPeriod, planDisplayPerMonth } from "@/hooks/use-plans";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CheckoutSheet } from "./CheckoutSheet";
 
@@ -51,11 +51,23 @@ function getStorageNumberAndUnit(storage: string) {
   return { number: clean, unit: "Storage" };
 }
 
+function billingCaption(plan: Plan, period: BillingPeriod): string {
+  if (period === "yearly") return `Billed annually (${formatInr(plan.yearlyTotal)}/year)`;
+  if (period === "quarterly") return `Billed quarterly (${formatInr(plan.quarterlyTotal)}/quarter)`;
+  return "Billed monthly, cancel anytime";
+}
+
 export function Pricing() {
   const { data: plans, isLoading, error } = usePlans();
-  const [billingPeriod, setBillingPeriod] = React.useState<"monthly" | "yearly">("yearly");
+  const [billingPeriod, setBillingPeriod] = React.useState<BillingPeriod>("yearly");
   const [checkoutPlan, setCheckoutPlan] = React.useState<Plan | null>(null);
   const isDesktop = useIsDesktop();
+
+  const periodTabs: { id: BillingPeriod; label: string; badge?: string }[] = [
+    { id: "monthly", label: "Monthly" },
+    { id: "quarterly", label: "Quarterly", badge: "Save 10%" },
+    { id: "yearly", label: "Annual", badge: "Save 40%" },
+  ];
 
   return (
     <section
@@ -71,51 +83,54 @@ export function Pricing() {
         <div className="text-center max-w-3xl mx-auto mb-16">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
             <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
-            <span>Transparent Cloud Capacity</span>
+            <span>Storage Plans</span>
           </div>
 
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-5">
-            Scalable storage plans for{" "}
+            All plans in{" "}
             <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
-              every workflow
+              one place
             </span>
           </h2>
           <p className="text-lg text-slate-600 leading-relaxed mb-10">
             Transparent INR pricing with zero hidden fees. Upgrade, downgrade, or cancel anytime with guaranteed pro-rata flexibility.
           </p>
 
-          {/* Billing Switcher */}
+          {/* Billing Switcher — Monthly / Quarterly / Annual */}
           <div className="inline-flex flex-col sm:flex-row items-center gap-4 p-1.5 rounded-full bg-slate-100/90 border border-slate-200/80 shadow-inner">
             <div className="flex items-center p-1 bg-white rounded-full shadow-sm border border-slate-200/60">
-              <button
-                type="button"
-                onClick={() => setBillingPeriod("monthly")}
-                className={`px-6 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 ${
-                  billingPeriod === "monthly"
-                    ? "bg-slate-900 text-white shadow-md"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Monthly Billing
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingPeriod("yearly")}
-                className={`px-6 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 ${
-                  billingPeriod === "yearly"
-                    ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <span>Annual Billing</span>
-                <span className="text-[10px] bg-emerald-500 text-white font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                  Save 40%
-                </span>
-              </button>
+              {periodTabs.map((tab) => {
+                const active = billingPeriod === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setBillingPeriod(tab.id)}
+                    className={`px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center gap-1.5 ${
+                      active
+                        ? tab.id === "monthly"
+                          ? "bg-slate-900 text-white shadow-md"
+                          : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.badge && active && (
+                      <span className="text-[10px] bg-emerald-500 text-white font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
             <span className="text-xs font-semibold text-slate-600 px-3 py-1 bg-slate-50 border border-slate-200 rounded-full hidden sm:inline-flex items-center gap-1">
               <Zap className="w-3 h-3 text-blue-600" />
-              Save up to 40% with annual billing
+              {billingPeriod === "yearly"
+                ? "Best value with annual billing"
+                : billingPeriod === "quarterly"
+                  ? "Save vs monthly with quarterly billing"
+                  : "Flexible month-to-month billing"}
             </span>
           </div>
         </div>
@@ -135,12 +150,12 @@ export function Pricing() {
           </div>
         ) : (
           <div className="relative">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-5 items-stretch">
+            <div className="flex flex-nowrap gap-4 lg:gap-3 xl:gap-4 items-stretch overflow-x-auto pb-2 xl:overflow-visible xl:justify-between">
               {isLoading
-                ? Array(4)
+                ? Array(5)
                     .fill(0)
                     .map((_, index) => (
-                      <div key={index} className="p-8 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                      <div key={index} className="p-8 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-6 min-w-[240px] w-[min(100%,260px)] xl:min-w-0 xl:w-auto xl:flex-1 shrink-0">
                         <Skeleton className="h-5 w-28" />
                         <Skeleton className="h-12 w-36" />
                         <Skeleton className="h-10 w-full" />
@@ -150,8 +165,13 @@ export function Pricing() {
                       </div>
                     ))
                 : plans?.map((plan, index) => {
-                    const isYearly = billingPeriod === "yearly";
-                    const displayAmount = isYearly ? plan.yearlyPerMonth : plan.monthlyPrice;
+                    const displayAmount = planDisplayPerMonth(plan, billingPeriod);
+                    const badge =
+                      billingPeriod === "yearly"
+                        ? plan.discount
+                        : billingPeriod === "quarterly"
+                          ? plan.quarterlyDiscount
+                          : undefined;
 
                     // Automatically determine if highlighted:
                     // plan flagged isBestSeller, or default middle popular plan (e.g. index 1 or 2)
@@ -173,9 +193,9 @@ export function Pricing() {
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true }}
                         transition={{ duration: 0.4, delay: index * 0.08 }}
-                        className={`relative rounded-3xl p-7 sm:p-8 flex flex-col justify-between transition-all duration-300 ${
+                        className={`relative rounded-3xl p-5 sm:p-6 flex flex-col justify-between transition-all duration-300 min-w-[240px] w-[min(100%,260px)] xl:min-w-0 xl:w-auto xl:flex-1 shrink-0 ${
                           isHighlighted
-                            ? "bg-gradient-to-b from-white via-blue-50/40 to-white border-2 border-blue-600 shadow-2xl shadow-blue-600/15 lg:-translate-y-2.5 z-10"
+                            ? "bg-gradient-to-b from-white via-blue-50/40 to-white border-2 border-blue-600 shadow-2xl shadow-blue-600/15 z-10"
                             : "bg-white border border-slate-200/90 shadow-lg hover:shadow-xl hover:border-blue-300"
                         }`}
                       >
@@ -195,9 +215,9 @@ export function Pricing() {
                             <span className="text-xs font-bold tracking-wider uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
                               {getPlanTitle(plan.name)}
                             </span>
-                            {plan.discount && (
+                            {badge && (
                               <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                                {plan.discount}
+                                {badge}
                               </span>
                             )}
                           </div>
@@ -228,9 +248,7 @@ export function Pricing() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-1">
-                              {isYearly
-                                ? `Billed annually (${formatInr(plan.yearlyTotal)}/year)`
-                                : "Billed monthly, cancel anytime"}
+                              {billingCaption(plan, billingPeriod)}
                             </p>
 
                             {plan.coupon && (

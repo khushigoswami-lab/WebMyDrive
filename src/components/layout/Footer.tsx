@@ -223,11 +223,6 @@ export function Footer() {
             &copy; {new Date().getFullYear()} WebMyDrive • TechnoDoc Services. All rights reserved.
           </p>
 
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-emerald-400 font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>All Cloud Clusters Operational (99.99% SLA)</span>
-          </div>
-
           <div className="flex items-center gap-5">
             <a href="#" className="hover:text-slate-400 transition-colors">Privacy</a>
             <span>•</span>

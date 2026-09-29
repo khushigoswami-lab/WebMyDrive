@@ -19,30 +19,20 @@ export function Navbar() {
   }, []);
 
   const scrollToPricing = () => {
-    const base = import.meta.env.BASE_URL;
     if (location.pathname === "/") {
-      window.history.replaceState(null, "", `${base}pricing`);
+      window.history.replaceState(null, "", "/#pricing");
       document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
     } else {
-      navigate("/");
-      setTimeout(() => {
-        window.history.replaceState(null, "", `${base}pricing`);
-        document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
-      }, 350);
+      navigate("/#pricing");
     }
   };
 
   const scrollToSection = (id: string) => {
-    const base = import.meta.env.BASE_URL;
-    if (location.pathname === "/" || location.pathname === `/${id}`) {
-      window.history.replaceState(null, "", `${base}${id}`);
+    if (location.pathname === "/") {
+      window.history.replaceState(null, "", `/#${id}`);
       document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
     } else {
-      navigate("/");
-      setTimeout(() => {
-        window.history.replaceState(null, "", `${base}${id}`);
-        document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-      }, 350);
+      navigate(`/#${id}`);
     }
   };
 

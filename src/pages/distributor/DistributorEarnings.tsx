@@ -40,9 +40,15 @@ export default function DistributorEarnings() {
 
     const totalLifetime: number = stats?.totalCommission ?? 0;
     const pendingPayout: number = stats?.pendingPayout ?? 0;
-    const tier: string = stats?.tier ?? "Standard";
+    const tier: string = stats?.tier ?? stats?.tierProgress?.current?.name ?? "Starter";
+    const tierRatePct: number = stats?.tierProgress?.current?.ratePct ?? 0;
+    const nextTierName: string | null = stats?.tierProgress?.nextTier?.name ?? null;
     const transactions: any[] = stats?.salesByYear ?? [];
     const thisMonth = 0;
+    const newOrdersRev = Number(stats?.tierProgress?.revenue?.newOrders ?? 0);
+    const renewalRev = Number(stats?.tierProgress?.revenue?.renewals ?? 0);
+    const newOrdersPct = Number(stats?.tierProgress?.progress?.newOrdersPct ?? 0);
+    const renewalsPct = Number(stats?.tierProgress?.progress?.renewalsPct ?? 0);
 
     const breakdown = [
         { type: "Total Lifetime Commission", amount: `₹${totalLifetime.toLocaleString()}`, count: transactions.length, share: "100%" },
@@ -65,7 +71,7 @@ export default function DistributorEarnings() {
                         { label: "Total Lifetime", value: `₹${totalLifetime.toLocaleString()}`, delta: "overall", icon: DollarSign, color: "text-success", bg: "bg-success/10" },
                         { label: "This Month", value: `₹${thisMonth.toLocaleString()}`, delta: "current month", icon: TrendingUp, color: "text-primary", bg: "bg-primary/10" },
                         { label: "Pending Payout", value: `₹${pendingPayout.toLocaleString()}`, delta: "available", icon: DollarSign, color: "text-warning", bg: "bg-warning/10" },
-                        { label: "Highest Tier Achieved", value: tier, delta: "current tier", icon: Award, color: "text-yellow-400", bg: "bg-yellow-500/10" },
+                        { label: "Highest Tier Achieved", value: tier, delta: `${tierRatePct}% commission${nextTierName ? ` · next ${nextTierName}` : " · max tier"}`, icon: Award, color: "text-yellow-400", bg: "bg-yellow-500/10" },
                     ].map((k, i) => (
                         <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
                             <Card className="border-border">
@@ -85,6 +91,38 @@ export default function DistributorEarnings() {
                         </motion.div>
                     ))}
                 </div>
+
+                {/* Tier progress */}
+                <Card className="border-border">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Award className="w-5 h-5 text-yellow-500" /> Tier Progress
+                        </CardTitle>
+                        <CardDescription>
+                            Current: <strong>{tier}</strong> ({tierRatePct}% commission). Both thresholds must be met to upgrade.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="space-y-2">
+                            <div className="flex justify-between text-sm">
+                                <span>New orders</span>
+                                <span className="text-muted-foreground">₹{newOrdersRev.toLocaleString("en-IN")}</span>
+                            </div>
+                            <div className="h-2 bg-surface-3 rounded-full overflow-hidden">
+                                <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${Math.min(100, newOrdersPct)}%` }} />
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <div className="flex justify-between text-sm">
+                                <span>Renewals</span>
+                                <span className="text-muted-foreground">₹{renewalRev.toLocaleString("en-IN")}</span>
+                            </div>
+                            <div className="h-2 bg-surface-3 rounded-full overflow-hidden">
+                                <div className="h-full bg-amber-500 rounded-full transition-all" style={{ width: `${Math.min(100, renewalsPct)}%` }} />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
 
                 {/* Chart */}
                 <Card className="border-border">

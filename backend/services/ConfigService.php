@@ -35,6 +35,9 @@ class ConfigService
                 'Enterprise'      => ['referredDiscount' => 0.40,  'referrerCredit' => 0.075],
                 'Enterprise Plus' => ['referredDiscount' => 0.10,  'referrerCredit' => 0.10],
             ],
+            // Level-2 (upline): when B refers C, A (who referred B) gets this % of C's order
+            'level2CreditRate' => 0.01,
+            'level2Enabled' => true,
             'paidAdsDiscountRate' => 0.20,
             'creditExpiryMonths' => 24,
             'nudgeThreshold' => 5,

@@ -3560,23 +3560,10 @@ class AdminController
 
     public function getPaymentAudit(Request $req): void
     {
-        // Ensure SalesEntry table exists (safety check for local, test & remote DBs)
         try {
-            Database::execute(
-                'CREATE TABLE IF NOT EXISTS `SalesEntry` (
-                    `id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `orderId` INT NOT NULL,
-                    `entryNumber` VARCHAR(100) NOT NULL,
-                    `creatorRecordId` VARCHAR(100) NULL,
-                    `status` VARCHAR(50) DEFAULT \'CREATED\',
-                    `amount` DECIMAL(12,2) NOT NULL,
-                    `details` TEXT NULL,
-                    `createdAt` DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    `updatedAt` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    UNIQUE KEY (`orderId`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
-            );
-        } catch (Throwable $e) {}
+            SalesEntryService::ensureTable();
+        } catch (Throwable $e) {
+        }
 
         $rows = Database::query(
             'SELECT o.id, o.amount, o.status, o.createdAt, o.paymentId,
@@ -3614,7 +3601,7 @@ class AdminController
 
             $creatorRecordId = !empty($r['creatorRecordId'])
                 ? $r['creatorRecordId']
-                : ('ZC-' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT));
+                : null;
 
             return [
                 'orderId'          => (int) $r['id'],
@@ -3625,7 +3612,10 @@ class AdminController
                 'amount'           => (float) $r['amount'],
                 'paidAt'           => $r['createdAt'],
                 'paymentId'        => $r['paymentId'],
-                'creatorStatus'    => 'synced',
+                'creatorStatus'    => SalesEntryService::resolveCreatorStatus(
+                    $creatorRecordId,
+                    $r['salesEntryStatus'] ?? null
+                ),
                 'creatorRecordId'  => $creatorRecordId,
                 'salesEntryId'     => !empty($r['salesEntryId']) ? (int)$r['salesEntryId'] : null,
                 'salesEntryNumber' => $r['salesEntryNumber'] ?? null,
@@ -3668,43 +3658,32 @@ class AdminController
                 [':oid' => $orderId]
             );
 
-            if ($existing) {
+            $forceResync = SalesEntryService::isSimulatedCreatorId($existing['creatorRecordId'] ?? null);
+            if ($existing && !$forceResync) {
                 Response::json([
                     'success'    => true,
                     'salesEntry' => $existing,
-                    'message'    => 'Sales entry already exists',
+                    'message'    => 'Sales entry already exists in Zoho Creator',
                 ]);
                 return;
             }
 
-            $entryNumber     = 'SE-WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
-            $creatorRecordId = 'ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT);
-            $details = json_encode([
+            $salesEntry = SalesEntryService::syncForOrder($orderId, [
                 'planName'      => $order['planName'],
                 'customerEmail' => $order['userEmail'],
                 'customerName'  => $order['userName'],
                 'paymentId'     => $order['paymentId'] ?? '',
-                'channel'       => 'Zoho Creator Sync',
-            ]);
+                'amount'        => (float) $order['amount'],
+            ], $forceResync);
 
-            Database::execute(
-                'INSERT INTO `SalesEntry` (orderId, entryNumber, creatorRecordId, status, amount, details, createdAt, updatedAt)
-                 VALUES (:oid, :num, :cid, \'CREATED\', :amt, :det, NOW(), NOW())',
-                [
-                    ':oid' => $orderId,
-                    ':num' => $entryNumber,
-                    ':cid' => $creatorRecordId,
-                    ':amt' => (float)$order['amount'],
-                    ':det' => $details,
-                ]
-            );
-
-            $newEntry = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
+            $synced = !SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null);
 
             Response::json([
                 'success'    => true,
-                'salesEntry' => $newEntry,
-                'message'    => 'Sales entry created in Zoho Creator successfully',
+                'salesEntry' => $salesEntry,
+                'message'    => $synced
+                    ? 'Sales entry created in Zoho Creator successfully'
+                    : 'Sales entry saved locally (Zoho Creator sync not configured or disabled)',
             ]);
         } catch (Throwable $e) {
             Logger::error("[AdminController] createSalesEntry failed for order {$orderId}: " . $e->getMessage());
@@ -3898,43 +3877,100 @@ class AdminController
                 return;
             }
 
-            // Check if an invoice was already generated for this order
-            $existingInvoice = Database::queryOne(
-                'SELECT id, invoiceNumber, pdfPath FROM `invoices` WHERE orderId = :oid',
-                [':oid' => $orderId]
-            );
-            if ($existingInvoice && !empty($existingInvoice['invoiceNumber'])) {
-                $pdfBase64 = '';
-                if (!empty($existingInvoice['pdfPath']) && file_exists($existingInvoice['pdfPath'])) {
-                    $pdfBase64 = base64_encode((string)@file_get_contents($existingInvoice['pdfPath']));
-                }
-                if (!$pdfBase64 && defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
-                    try {
-                        $zohoPdf = ZohoBooksService::getPdfByInvoiceNumber($existingInvoice['invoiceNumber']);
-                        if ($zohoPdf) {
-                            $pdfBase64 = base64_encode($zohoPdf);
-                        }
-                    } catch (Throwable $e) {
-                        Logger::warn("[AdminController] Could not fetch existing PDF: " . $e->getMessage());
+            $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
+            $creatorRef = !empty($salesEntry['creatorRecordId'])
+                ? $salesEntry['creatorRecordId']
+                : ('ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT));
+
+            $booksEnabled = defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED;
+
+            // When Zoho Books is enabled, always show the real Books PDF (never portal-generated).
+            if ($booksEnabled) {
+                $existingInvoice = Database::queryOne(
+                    'SELECT id, invoiceNumber FROM `invoices` WHERE orderId = :oid',
+                    [':oid' => $orderId]
+                );
+
+                $zohoPreview = ZohoBooksService::getInvoicePdfForOrder($orderId);
+                if (!$zohoPreview && !empty($existingInvoice['invoiceNumber'])) {
+                    $pdf = ZohoBooksService::getPdfByInvoiceNumber((string) $existingInvoice['invoiceNumber']);
+                    if ($pdf) {
+                        $zohoPreview = [
+                            'invoice_id'     => '',
+                            'invoice_number' => (string) $existingInvoice['invoiceNumber'],
+                            'pdf_base64'     => base64_encode($pdf),
+                        ];
                     }
                 }
 
-                if ($pdfBase64) {
-                    Response::json([
-                        'invoiceId'          => (string)$existingInvoice['id'],
-                        'invoiceNumber'      => $existingInvoice['invoiceNumber'],
-                        'pdfBase64'          => $pdfBase64,
-                        'customerEmail'      => $invoiceEmail,
-                        'customerName'       => $userName,
-                        'planName'           => $order['planName'],
-                        'salesEntryNumber'   => $salesEntry['entryNumber'],
-                        'creatorRecordId'    => $salesEntry['creatorRecordId'],
-                    ]);
+                if (!$zohoPreview || empty($zohoPreview['pdf_base64'])) {
+                    $wmdRef = 'WMD-' . str_pad((string) $orderId, 4, '0', STR_PAD_LEFT);
+                    Response::error(
+                        'Could not load the Zoho Books invoice PDF. Verify an invoice with reference '
+                        . $wmdRef
+                        . ' exists in Zoho Books'
+                        . (!empty($existingInvoice['invoiceNumber'])
+                            ? ' (expected number: ' . $existingInvoice['invoiceNumber'] . ')'
+                            : '')
+                        . '.',
+                        502
+                    );
                     return;
                 }
-            }
 
-            $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
+                if (!empty($zohoPreview['invoice_number'])) {
+                    $now = date('Y-m-d H:i:s');
+                    if ($existingInvoice) {
+                        Database::execute(
+                            'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
+                            [':num' => $zohoPreview['invoice_number'], ':now' => $now, ':oid' => $orderId]
+                        );
+                    } else {
+                        $baseNet = round((float) $order['amount'] / 1.18, 2);
+                        $gstAmt  = round((float) $order['amount'] - $baseNet, 2);
+                        Database::execute(
+                            'INSERT INTO `invoices`
+                             (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
+                              planName, baseAmount, gstAmount, totalAmount, currency,
+                              status, source, createdAt, updatedAt)
+                             VALUES
+                             (:uid, :oid, :num, :idate, :rdate,
+                              :plan, :base, :gst, :total, :cur,
+                              :status, :source, :creat, :upd)',
+                            [
+                                ':uid'    => (int) $order['userId'],
+                                ':oid'    => $orderId,
+                                ':num'    => $zohoPreview['invoice_number'],
+                                ':idate'  => date('Y-m-d', strtotime((string) ($order['createdAt'] ?? 'now'))),
+                                ':rdate'  => date('Y-m-d', strtotime($order['renewalDate'] ?? '+1 year')),
+                                ':plan'   => $order['planName'],
+                                ':base'   => $baseNet,
+                                ':gst'    => $gstAmt,
+                                ':total'  => (float) $order['amount'],
+                                ':cur'    => 'INR',
+                                ':status' => 'PAID',
+                                ':source' => 'ZOHO_BOOKS',
+                                ':creat'  => $now,
+                                ':upd'    => $now,
+                            ]
+                        );
+                    }
+                }
+
+                Response::json([
+                    'invoiceId'          => (string)($zohoPreview['invoice_id'] ?: ($existingInvoice['id'] ?? ('zoho_' . $orderId))),
+                    'invoiceNumber'      => $zohoPreview['invoice_number'],
+                    'pdfBase64'          => $zohoPreview['pdf_base64'],
+                    'customerEmail'      => $invoiceEmail,
+                    'customerName'       => $userName,
+                    'planName'           => $order['planName'],
+                    'salesEntryNumber'   => $salesEntry['entryNumber'],
+                    'creatorRecordId'    => $salesEntry['creatorRecordId'],
+                    'isTest'             => false,
+                    'pdfSource'          => 'zoho_books',
+                ]);
+                return;
+            }
             $invPlan = Database::queryOne(
                 'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
                 [':id' => $order['planId']]
@@ -3948,13 +3984,9 @@ class AdminController
             // In Test Mode (ZOHO_BOOKS_SYNC_ENABLED = false), generate invoice preview locally without hitting Zoho Books
             if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
                 $testInvoiceNumber = 'WMD-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
-                $creatorRef = !empty($salesEntry['creatorRecordId'])
-                    ? $salesEntry['creatorRecordId']
-                    : ('ZC-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT));
-
                 $pdfBase64 = InvoicePdfGenerator::generateBase64([
                     'invoiceNumber'       => $testInvoiceNumber,
-                    'invoiceDate'         => date('d M Y'),
+                    'invoiceDate'         => date('d M Y', strtotime((string)($order['createdAt'] ?? 'now'))),
                     'orderId'             => $orderId,
                     'orderReference'      => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
                     'creatorReference'    => $creatorRef,

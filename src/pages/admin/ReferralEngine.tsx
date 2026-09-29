@@ -13,6 +13,8 @@ import { usePermissions } from "@/contexts/PermissionsContext";
 const DEFAULT_USER_CONFIG = {
     allowNewReferrals: true,
     nudgeThreshold: 5,
+    level2Enabled: true,
+    level2CreditRate: 0.01, // 1% upline commission
     disableReferralsFromDate: null as string | null,
     existingReferralsOnDisable: "CONTINUE_DECAY" as "CONTINUE_DECAY" | "STOP_IMMEDIATELY",
 };
@@ -113,6 +115,8 @@ export default function ReferralEnginePage() {
                     setUserConfig({
                         ...DEFAULT_USER_CONFIG,
                         ...u,
+                        level2Enabled: u.level2Enabled ?? true,
+                        level2CreditRate: u.level2CreditRate ?? 0.01,
                         disableReferralsFromDate: u.disableReferralsFromDate ?? null,
                         existingReferralsOnDisable: u.existingReferralsOnDisable ?? "CONTINUE_DECAY",
                     });
@@ -217,6 +221,20 @@ export default function ReferralEnginePage() {
 
                 <ConfigRow label="Distributor Upgrade Nudge" hint="Show upgrade notice to user after reaching this many successful referrals">
                     <NumberField value={userConfig.nudgeThreshold} onChange={(v: number) => setU("nudgeThreshold", v)} width="w-24" />
+                </ConfigRow>
+
+                <ConfigRow label="Level-2 (Upline) Enabled" hint="When B refers C, A (who referred B) also earns a small commission">
+                    <Switch checked={!!userConfig.level2Enabled} onCheckedChange={v => setU("level2Enabled", v)} />
+                </ConfigRow>
+
+                <ConfigRow label="Level-2 Upline Rate" hint="Percent of the buyer's order paid to the upline referrer (default 1%)">
+                    <NumberField
+                        value={+(((userConfig.level2CreditRate ?? 0.01) * 100).toFixed(2))}
+                        onChange={(v: number) => setU("level2CreditRate", (v || 0) / 100)}
+                        suffix="%"
+                        step={0.1}
+                        width="w-28"
+                    />
                 </ConfigRow>
 
             </SectionCard>

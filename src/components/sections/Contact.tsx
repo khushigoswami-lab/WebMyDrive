@@ -1,4 +1,4 @@
-import { Mail, MapPin, Phone, MessageSquare, Clock, ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
+import { Mail, MapPin, Phone, MessageSquare, Clock, ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function Contact() {
@@ -110,8 +110,11 @@ export function Contact() {
                 Data & Operations
               </span>
               <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Corporate Office</h3>
-              <p className="text-slate-500 text-xs mb-4">TechnoDoc Services • Registered Indian Entity.</p>
+              <p className="text-slate-500 text-xs mb-4">Technodoc Solutions • Registered Indian Entity.</p>
               <p className="text-base font-semibold text-slate-800">
+                Technodoc Solutions
+              </p>
+              <p className="text-sm text-slate-500 mt-1">
                 Ahmedabad, Gujarat, India
               </p>
             </div>
@@ -120,7 +123,7 @@ export function Contact() {
               <Button
                 variant="outline"
                 className="w-full rounded-xl text-xs font-semibold text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 hover:border-indigo-200"
-                onClick={() => window.open("https://maps.google.com/?q=Ahmedabad+Gujarat+India", "_blank")}
+                onClick={() => window.open("https://www.google.com/maps/search/?api=1&query=Technodoc+Solutions+Ahmedabad", "_blank")}
               >
                 Open in Maps
               </Button>
@@ -148,10 +151,6 @@ export function Contact() {
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-cyan-400" />
                   Mon–Fri: 9:30 AM – 6:30 PM IST
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-cyan-400" />
-                  99.99% Uptime SLA Guaranteed
                 </span>
               </div>
             </div>

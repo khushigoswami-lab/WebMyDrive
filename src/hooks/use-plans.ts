@@ -1,16 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { getApiUrl } from "@/lib/api";
 
+export type BillingPeriod = "monthly" | "quarterly" | "yearly";
+
 export interface Plan {
   id: string;
   name: string;
   storage: string;
   price: string;
   monthlyPrice: number;
+  quarterlyTotal: number;   // billed every 3 months
+  quarterlyPerMonth: number;
   yearlyPerMonth: number;   // priceINR / 12
   yearlyTotal: number;      // priceINR (annual total)
   yearlyPrice: number;      // kept for Pricing component compat (= yearlyTotal)
   discount?: string;
+  quarterlyDiscount?: string;
   coupon?: string;
   isBestSeller?: boolean;
   planFeatures: string[];   // plan-specific features from DB
@@ -19,6 +24,20 @@ export interface Plan {
 function formatStorageGB(gb: number): string {
   if (gb >= 1024) return `${Math.round(gb / 1024)} TB Combined Storage`;
   return `${gb} GB Combined Storage`;
+}
+
+/** Charge amount for the selected billing period (pre-GST). */
+export function planAmountForPeriod(plan: Plan, period: BillingPeriod): number {
+  if (period === "yearly") return plan.yearlyTotal;
+  if (period === "quarterly") return plan.quarterlyTotal;
+  return plan.monthlyPrice;
+}
+
+/** Equivalent monthly rate shown on cards. */
+export function planDisplayPerMonth(plan: Plan, period: BillingPeriod): number {
+  if (period === "yearly") return plan.yearlyPerMonth;
+  if (period === "quarterly") return plan.quarterlyPerMonth;
+  return plan.monthlyPrice;
 }
 
 export function usePlans() {
@@ -42,6 +61,13 @@ export function usePlans() {
           const yearlyPerMonth = Math.round(annualTotal / 12);
           const storageGB: number = Number(plan.storageGB) || 0;
 
+          // Quarterly: use DB field if present, else ~10% off 3× monthly (between monthly & annual)
+          const rawQuarterly = Number(plan.priceQuarterlyINR) || 0;
+          const quarterlyTotal = rawQuarterly > 0
+            ? rawQuarterly
+            : Math.round(monthly * 3 * 0.9);
+          const quarterlyPerMonth = Math.round(quarterlyTotal / 3);
+
           // Parse plan-specific custom features
           const planFeatures: string[] = [];
           if (plan.features) {
@@ -56,9 +82,12 @@ export function usePlans() {
             } catch { /* ignore */ }
           }
 
-          // Discount % from price difference
+          // Discount % from price difference vs monthly
           const discountPct = monthly > 0 && yearlyPerMonth < monthly
             ? Math.round((1 - yearlyPerMonth / monthly) * 100)
+            : 0;
+          const quarterlyDiscountPct = monthly > 0 && quarterlyPerMonth < monthly
+            ? Math.round((1 - quarterlyPerMonth / monthly) * 100)
             : 0;
 
           // Coupon from features text
@@ -74,10 +103,13 @@ export function usePlans() {
             storage: formatStorageGB(storageGB),
             price: `₹${yearlyPerMonth}`,
             monthlyPrice: monthly,
+            quarterlyTotal,
+            quarterlyPerMonth,
             yearlyPerMonth,
             yearlyTotal: annualTotal,
-            yearlyPrice: annualTotal,   // Pricing component divides by 12 → shows per-month
+            yearlyPrice: annualTotal,
             discount: discountPct > 0 ? `${discountPct}% OFF` : undefined,
+            quarterlyDiscount: quarterlyDiscountPct > 0 ? `${quarterlyDiscountPct}% OFF` : undefined,
             coupon: coupon || undefined,
             isBestSeller,
             planFeatures,

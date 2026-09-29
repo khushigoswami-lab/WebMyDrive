@@ -76,6 +76,20 @@ define('ZOHO_BOOKS_INVOICE_PREFIX',        env('ZOHO_BOOKS_INVOICE_PREFIX', 'WMD
 define('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', env('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', '2098623000003831013'));
 define('ZOHO_BOOKS_SYNC_ENABLED', filter_var(env('ZOHO_BOOKS_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
 
+// ── Zoho Creator (Sales Entries) ─────────────────────────────────────────────
+define('ZOHO_CREATOR_SYNC_ENABLED', filter_var(env('ZOHO_CREATOR_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
+define('ZOHO_CREATOR_API_BASE',     env('ZOHO_CREATOR_API_BASE', 'https://www.zohoapis.in'));
+define('ZOHO_CREATOR_ACCOUNT_OWNER', env('ZOHO_CREATOR_ACCOUNT_OWNER', 'technodocsolutions'));
+define('ZOHO_CREATOR_APP_LINK',     env('ZOHO_CREATOR_APP_LINK', 'business-operations'));
+define('ZOHO_CREATOR_FORM_LINK',    env('ZOHO_CREATOR_FORM_LINK', 'Sales_Entries'));
+define('ZOHO_CREATOR_SALES_REPORT', env('ZOHO_CREATOR_SALES_REPORT', 'Sales_Entries'));
+define('ZOHO_CREATOR_COMPANIES_FORM', env('ZOHO_CREATOR_COMPANIES_FORM', 'Companies'));
+define('ZOHO_CREATOR_CUSTOMERS_FORM', env('ZOHO_CREATOR_CUSTOMERS_FORM', 'Customers'));
+define('ZOHO_CREATOR_UNREGISTERED_GSTIN', env('ZOHO_CREATOR_UNREGISTERED_GSTIN', '27AAAAA0000A1Z5'));
+define('ZOHO_CREATOR_INVOICE_NO_PREFIX', env('ZOHO_CREATOR_INVOICE_NO_PREFIX', 'INV-26-27-'));
+define('ZOHO_CREATOR_CLIENT_ID',     env('ZOHO_CREATOR_CLIENT_ID', ZOHO_BOOKS_CLIENT_ID));
+define('ZOHO_CREATOR_CLIENT_SECRET', env('ZOHO_CREATOR_CLIENT_SECRET', ZOHO_BOOKS_CLIENT_SECRET));
+define('ZOHO_CREATOR_REFRESH_TOKEN', env('ZOHO_CREATOR_REFRESH_TOKEN', ''));
 
 // ── Site URLs ─────────────────────────────────────────────────────────────────
 $configuredSiteUrl = env('SITE_URL', '');
@@ -91,11 +105,15 @@ define('SITE_URL', $siteUrl);
 define('INTERNAL_CRON_TOKEN', env('INTERNAL_CRON_TOKEN', ''));
 
 // ── SMTP (Email Dispatch) ─────────────────────────────────────────────────────
+$workspaceAdminEmail = env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN);
+$workspaceSmtpPass   = env('WORKSPACE_SMTP_PASS', '');
+$useWorkspaceSmtp    = $workspaceSmtpPass !== '';
+
 define('SMTP_HOST',      env('SMTP_HOST', 'smtp.gmail.com'));
 define('SMTP_PORT',      (int) env('SMTP_PORT', 587));
-define('SMTP_USER',      env('SMTP_USER', 'umesh@kaivalyaguru.com'));
-define('SMTP_PASS',      env('SMTP_PASS', 'efutivinzgaztjza'));
-define('SMTP_FROM',      env('SMTP_FROM', 'umesh@kaivalyaguru.com'));
+define('SMTP_USER',      env('SMTP_USER', $useWorkspaceSmtp ? $workspaceAdminEmail : 'umesh@kaivalyaguru.com'));
+define('SMTP_PASS',      env('SMTP_PASS', $useWorkspaceSmtp ? $workspaceSmtpPass : 'efutivinzgaztjza'));
+define('SMTP_FROM',      env('SMTP_FROM', $useWorkspaceSmtp ? $workspaceAdminEmail : 'umesh@kaivalyaguru.com'));
 define('SMTP_FROM_NAME', env('SMTP_FROM_NAME', 'WebMyDrive Support'));
 
 // ── Logging ───────────────────────────────────────────────────────────────────

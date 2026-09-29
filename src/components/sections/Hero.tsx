@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, ShieldCheck, Zap, HardDrive, CheckCircle2, Cloud, Search, Folder, FileText, Image, Film, Users, Sparkles, Lock, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ShieldCheck, HardDrive, CheckCircle2, Cloud, Search, Folder, FileText, Image, Film, Users, Sparkles, Lock, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -177,12 +177,11 @@ export function Hero() {
                 </div>
 
                 {/* Bottom Trust Line inside Card */}
-                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-500/10 via-sky-500/10 to-indigo-500/10 border border-blue-200/60 dark:border-blue-900/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-500/10 via-sky-500/10 to-indigo-500/10 border border-blue-200/60 dark:border-blue-900/40 flex flex-wrap items-center gap-3 text-xs">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-blue-600" />
                     <span className="font-semibold text-slate-700 dark:text-slate-300">Continuous 30-Day Version Rollback & Zero-Loss Guarantee</span>
                   </div>
-                  <span className="font-bold text-blue-600 dark:text-blue-400">99.99% Guaranteed SLA</span>
                 </div>
               </div>
             </div>
@@ -215,10 +214,6 @@ export function Hero() {
           <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
             <ShieldCheck className="h-5 w-5 text-blue-600" />
             <span>ISO 27001 Certified</span>
-          </div>
-          <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
-            <Zap className="h-5 w-5 text-sky-500" />
-            <span>99.99% Uptime SLA</span>
           </div>
           <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
             <HardDrive className="h-5 w-5 text-indigo-500" />

@@ -1,4 +1,4 @@
-import { Users2, HardDrive, Server, Award, ArrowUpRight } from "lucide-react";
+import { Users2, HardDrive, Award } from "lucide-react";
 
 const stats = [
   {
@@ -18,14 +18,6 @@ const stats = [
     glow: "rgba(14,165,233,0.25)"
   },
   {
-    icon: Server,
-    value: "99.99%",
-    label: "Guaranteed Uptime",
-    detail: "High-availability geo-replicated SLA",
-    color: "from-emerald-400 to-teal-500",
-    glow: "rgba(16,185,129,0.25)"
-  },
-  {
     icon: Award,
     value: "ISO 27001",
     label: "Security Standard",
@@ -43,7 +35,7 @@ export function Stats() {
       <div className="absolute -bottom-32 right-1/4 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {stats.map((s, i) => (
             <div
               key={i}
@@ -63,7 +55,7 @@ export function Stats() {
                 </div>
 
                 <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-700/60">
-                  Verified SLA
+                  Verified
                 </span>
               </div>
 
