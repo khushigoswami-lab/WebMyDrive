@@ -115,3 +115,19 @@ export function safeToLocale(val: any, locale = "en-IN", options?: Intl.NumberFo
   return num.toLocaleString(locale, options);
 }
 
+/**
+ * Format bytes into human readable B, KB, MB, GB, TB
+ */
+export function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  const tb = bytes / (1024 ** 4);
+  if (tb >= 1) return tb.toFixed(2) + " TB";
+  const gb = bytes / (1024 ** 3);
+  if (gb >= 1) return gb.toFixed(2) + " GB";
+  const mb = bytes / (1024 ** 2);
+  if (mb >= 1) return mb.toFixed(1) + " MB";
+  const kb = bytes / 1024;
+  if (kb >= 1) return kb.toFixed(1) + " KB";
+  return bytes + " B";
+}
+

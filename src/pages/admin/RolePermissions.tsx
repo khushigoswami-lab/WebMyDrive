@@ -24,6 +24,7 @@ const MODULES: { key: ModuleKey; label: string; description: string }[] = [
   { key: "auditLogs",               label: "Audit Logs",               description: "View system activity logs" },
   { key: "settings",                label: "Settings",                 description: "Global admin configuration" },
   { key: "changePlan",              label: "Change Plan",              description: "Manually change a user's subscription plan" },
+  { key: "renewals",                label: "Renewals & Follow-ups",     description: "Storage monitoring, renewal dates, and user followup workflows" },
 ];
 
 const LEVEL_META: Record<PermLevel, { label: string; color: string; description: string }> = {
@@ -40,7 +41,7 @@ const DEFAULT_ADMIN: AdminPerms = {
   plans: "read", orders: "read", referralEngine: "read",
   vouchers: "full", distributors: "limited", distributorApplications: "full",
   distributorPayouts: "full", importUsers: "limited", assignDistributor: "full",
-  auditLogs: "read", settings: "none", changePlan: "none",
+  auditLogs: "read", settings: "none", changePlan: "full", renewals: "full",
 };
 
 export default function RolePermissions() {

@@ -265,6 +265,8 @@ class AuthController
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
                 'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
+                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
+                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
         ]);
     }
@@ -374,6 +376,9 @@ class AuthController
                     'role' => $user['role'],
                     'referralCode' => $user['referralCode'],
                     'walletBalance' => (float) $user['walletBalance'],
+                    'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
+                    'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
+                    'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
                 ],
             ]);
         } catch (RuntimeException $e) {
@@ -433,6 +438,9 @@ class AuthController
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
+                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
+                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
+                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
         ]);
     }
@@ -500,7 +508,8 @@ class AuthController
                 'recoveryPhone' => $user['recoveryPhone'] ?? null,
                 'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
                 'idRenameCount' => (int) ($user['idRenameCount'] ?? 0),
-                'userRights' => ConfigService::getUserRightsConfig(),
+                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
+                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
         ]);
     }

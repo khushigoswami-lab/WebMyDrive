@@ -19,11 +19,22 @@ class Database
     {
         if (self::$instance === null) {
             // Priority: secure_config file (production) > env vars (dev/.env)
-            $secureConfig = '/home1/wmdadmin/secure_config/db_config.php';
-            if (file_exists($secureConfig)) {
-                require $secureConfig;
-                // $secureConfig defines: $db_host, $db_name, $db_user, $db_pass
-            } else {
+            $possibleConfigs = [
+                '/home1/wmdadmin/secure_config/db_config.php',
+                '/home/wmdadmin/secure_config/db_config.php',
+                '/home4/wmdtest/secure_config/db_config.php',
+                dirname(__DIR__, 2) . '/secure_config/db_config.php',
+                dirname(__DIR__, 3) . '/secure_config/db_config.php',
+            ];
+            $loadedSecure = false;
+            foreach ($possibleConfigs as $cfg) {
+                if (file_exists($cfg)) {
+                    require $cfg;
+                    $loadedSecure = true;
+                    break;
+                }
+            }
+            if (!$loadedSecure) {
                 $db_host = DB_HOST;
                 $db_name = DB_NAME;
                 $db_user = DB_USER;

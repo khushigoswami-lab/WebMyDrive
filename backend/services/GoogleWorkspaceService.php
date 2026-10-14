@@ -830,8 +830,8 @@ class GoogleWorkspaceService
                 $createdAt = $u->getCreationTime();
 
                 $username = strtolower($u->getPrimaryEmail());
-                if (!str_ends_with($username, '@' . APP_DOMAIN)) {
-                    continue; // Hide users from other domains (e.g. webmydrive.com) while testing
+                if (!str_ends_with($username, '@' . APP_DOMAIN) && !str_ends_with($username, '@webmydrive.com')) {
+                    continue;
                 }
 
                 $users[] = [

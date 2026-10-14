@@ -112,6 +112,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
             recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
             hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
+            userRights: data?.user?.userRights ?? prev.userRights,
         }));
     };
 
