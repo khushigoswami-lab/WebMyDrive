@@ -1,16 +1,16 @@
-import { Lock, Loader2, CheckCircle2, XCircle } from "lucide-react";
-import { useState, useMemo } from "react";
-import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { ArrowLeft, Lock, Mail, Check, CreditCard, ShoppingCart, Truck, MapPin, Loader2 } from "lucide-react";
+import { useState, useRef, useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { usePlans } from "@/hooks/use-plans";
 import { toast } from "sonner";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
-
-const SESSION_KEY = "wmd_subscribe_form";
 
 function parseAmount(price: string): number {
   const value = Number(price.replace(/[^\d.]/g, ""));
@@ -26,44 +26,24 @@ function formatMoney(amount: number): string {
   }).format(amount);
 }
 
+/** Convert a plan name into a URL-friendly slug */
 function planToSlug(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-}
-
-function loadSaved(planSlug: string) {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed?.planSlug !== planSlug) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 export default function SubscribePage() {
   const { planSlug } = useParams<{ planSlug: string }>();
   const navigate = useNavigate();
-  const { state: navState } = useLocation() as { state: any };
   const { data: plans, isLoading } = usePlans();
   const { isDark, toggleTheme } = useTheme();
 
-  const saved = loadSaved(planSlug ?? "");
-
-  const [billToCompany, setBillToCompany] = useState<boolean>(saved?.billToCompany ?? navState?.billToCompany ?? false);
-  const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">(saved?.billingPeriod ?? navState?.billingPeriod ?? "yearly");
-  const [formData, setFormData] = useState(() => saved?.formData ?? navState ?? {
+  const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
     email: "",
-    mobile: "",
-    recoveryEmail: "",
-    whatsapp: "",
     companyName: "",
+    mobile: "",
     gstNumber: "",
-    accountantPhone: "",
-    accountantEmail: "",
     billing: {
       country: "India",
       state: "Gujarat",
@@ -71,383 +51,312 @@ export default function SubscribePage() {
       address: "",
       zipCode: "",
     },
+    shipping: {
+      country: "India",
+      state: "Gujarat",
+      city: "",
+      address: "",
+      zipCode: "",
+    },
+    sameAsBilling: true
   });
 
-  const pendingRef = typeof window !== "undefined" ? localStorage.getItem("wmd_pending_ref") : null;
-  const [couponInput, setCouponInput] = useState<string>(saved?.couponInput ?? navState?.couponInput ?? pendingRef ?? "");
-  const [couponState, setCouponState] = useState<"idle" | "checking" | "applied" | "invalid">(
-    saved?.discountPercent > 0 ? "applied" : "idle"
-  );
-  const [discountPercent, setDiscountPercent] = useState<number>(saved?.discountPercent ?? 0);
-  const [discountLabel, setDiscountLabel] = useState<string>(saved?.discountLabel ?? "");
+  const [couponInput, setCouponInput] = useState("");
+  const [discountPercent, setDiscountPercent] = useState(0);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
 
   const selectedPlan = useMemo(() => {
-    if (!plans || plans.length === 0) return null;
+    if (!plans || plans.length === 0) {
+      console.warn("No plans available for matching");
+      return null;
+    }
+
+    // Try to find by ID first (most reliable), then fallback to slug matching
     const byId = plans.find(p => String(p.id) === planSlug);
-    if (byId) return byId;
-    return plans.find(p => planToSlug(p.name) === planSlug) ?? null;
+    if (byId) {
+      console.log("Plan matched by ID:", byId);
+      return byId;
+    }
+
+    const bySlug = plans.find(p => planToSlug(p.name) === planSlug);
+    if (bySlug) {
+      console.log("Plan matched by slug:", bySlug);
+      return bySlug;
+    }
+
+    console.warn(`No plan found for planSlug="${planSlug}". Available plans:`, plans.map(p => ({ id: p.id, name: p.name, slug: planToSlug(p.name) })));
+    return null;
   }, [plans, planSlug]);
 
-  // Calculations
-  const baseAmount = useMemo(() => {
-    if (!selectedPlan) return 0;
-    if (billingPeriod === "monthly") {
-      return parseAmount(String(selectedPlan.priceMonthlyINR ?? selectedPlan.monthlyPrice ?? selectedPlan.price ?? 0));
-    }
-    return parseAmount(String(selectedPlan.priceYearlyINR ?? selectedPlan.yearlyPrice ?? selectedPlan.price ?? 0));
-  }, [selectedPlan, billingPeriod]);
-
-  const discountAmount = (baseAmount * discountPercent) / 100;
-  const taxableAmount = baseAmount - discountAmount;
-  // GST: Gujarat = CGST+SGST 9%+9%, others = IGST 18%
-  const isGujarat = formData.billing.state?.toLowerCase() === "gujarat";
-  const gstAmount = taxableAmount * 0.18;
-  const cgst = isGujarat ? taxableAmount * 0.09 : 0;
-  const sgst = isGujarat ? taxableAmount * 0.09 : 0;
-  const igst = !isGujarat ? gstAmount : 0;
-  const total = taxableAmount + gstAmount;
-
-  function saveToSession(extra: Record<string, any> = {}) {
-    try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-        planSlug,
-        formData,
-        billToCompany,
-        billingPeriod,
-        couponInput,
-        discountPercent,
-        discountLabel,
-        ...extra,
-      }));
-    } catch {}
-  }
-
-  const applyCoupon = async (e?: React.MouseEvent) => {
-    if (e) e.preventDefault();
-    if (!couponInput.trim() || !selectedPlan) return;
-    setCouponState("checking");
-    try {
-      const res = await api.post("/referral/validate-code", {
-        promoCode: couponInput.trim(),
-        planName: selectedPlan.name,
-      });
-      if (res?.success || res?.valid) {
-        const pct = Number(res.discountPct) || 0;
-        setDiscountPercent(pct);
-        setDiscountLabel(pct > 0 ? `${pct}% off` : "Referral applied");
-        setCouponState("applied");
-        saveToSession({ discountPercent: pct, discountLabel: pct > 0 ? `${pct}% off` : "Referral applied", couponInput: couponInput.trim() });
-        if (pct > 0) {
-          toast.success(`🎉 Coupon applied — ${pct}% discount!`);
-        } else {
-          toast.success("Referral code applied! Your referrer will earn commission.");
-        }
-      } else {
-        setDiscountPercent(0);
-        setDiscountLabel("");
-        setCouponState("invalid");
-        toast.error(res?.error || "Invalid or expired coupon code");
-      }
-    } catch (err: any) {
-      setCouponState("invalid");
-      toast.error(err.message || "Could not validate coupon. Please try again.");
+  const applyCoupon = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!couponInput || !selectedPlan) return;
+    if (selectedPlan.coupon && couponInput.trim().toLowerCase() === selectedPlan.coupon.toLowerCase()) {
+      setDiscountPercent(parseInt(selectedPlan.discount || "5"));
+      toast.success("Coupon applied successfully!");
+    } else {
+      setDiscountPercent(0);
+      toast.error("Invalid coupon code");
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlan) return;
-    if (!formData.firstName || !formData.lastName) {
-      toast.error("Please enter your first and last name.");
-      return;
-    }
-    if (!formData.email) {
-      toast.error("Please enter your personal email address.");
-      return;
-    }
-    if (!formData.mobile) {
-      toast.error("Please enter your mobile number.");
-      return;
-    }
+    setIsProcessing(true);
 
-    const checkoutState = {
-      ...formData,
-      billToCompany,
-      billingPeriod,
-      couponInput: couponState === "applied" ? couponInput : "",
-      planId: selectedPlan.id,
-      planName: selectedPlan.name,
-      amount: total,
-    };
+    try {
+      // Create checkout session
+      const sessionData = await api.post("/referral/create-checkout", {
+        planId: selectedPlan.id,
+        promoCode: couponInput || undefined,
+        billingPeriod: "monthly",
+        customerEmail: formData.email,
+        customerName: `${formData.firstName} ${formData.lastName}`,
+        customerPhone: formData.mobile,
+        billingAddress: {
+          country: formData.billing.country,
+          state: formData.billing.state,
+          city: formData.billing.city,
+          address: formData.billing.address,
+          zipCode: formData.billing.zipCode,
+        },
+        shippingAddress: formData.sameAsBilling ? undefined : {
+          country: formData.shipping.country,
+          state: formData.shipping.state,
+          city: formData.shipping.city,
+          address: formData.shipping.address,
+          zipCode: formData.shipping.zipCode,
+        },
+      });
 
-    saveToSession({ formData, billToCompany, billingPeriod });
+      if (!sessionData.success) {
+        toast.error(sessionData.error || "Failed to create checkout session");
+        setIsProcessing(false);
+        return;
+      }
 
-    navigate(`/subscribe/${planSlug}/username`, { state: checkoutState });
+      // Load Razorpay script and open payment gateway
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = () => {
+        const rzp = new (window as any).Razorpay({
+          key: sessionData.razorpayKeyId,
+          amount: sessionData.amount * 100,
+          currency: "INR",
+          name: "WebMyDrive",
+          description: selectedPlan.name,
+          order_id: sessionData.rzpOrderId,
+          theme: { color: "#1fb6ff" },
+          handler: async function (response: any) {
+            try {
+              toast.loading("Verifying payment…", { id: "pay-verify" });
+              const verifyData = await api.post("/referral/verify-payment", {
+                orderId: sessionData.orderId,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+              toast.dismiss("pay-verify");
+              if (verifyData.success) {
+                toast.success(`🎉 Payment successful!`);
+                setShowSuccess(true);
+              } else {
+                toast.error(verifyData.error || "Payment verification failed");
+              }
+            } catch (err: any) {
+              toast.error(err.message || "Payment verification failed");
+            } finally {
+              setIsProcessing(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setIsProcessing(false);
+            }
+          }
+        });
+        rzp.open();
+      };
+      document.body.appendChild(script);
+    } catch (err: any) {
+      toast.error(err.message || "Payment failed");
+      setIsProcessing(false);
+    }
   };
 
-  if (isLoading) return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-      <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
-    </div>
-  );
+  // Calculations
+  const baseAmount = selectedPlan ? (selectedPlan.monthlyPrice || parseAmount(selectedPlan.price)) : 0;
+  const discountAmount = (baseAmount * discountPercent) / 100;
+  const taxableAmount = baseAmount - discountAmount;
+  const cgst = taxableAmount * 0.09;
+  const sgst = taxableAmount * 0.09;
+  const total = taxableAmount + cgst + sgst;
 
-  if (!selectedPlan) return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center flex-col gap-4">
-      <div className="text-lg font-semibold text-slate-700">Plan not found</div>
-      <a href={`${import.meta.env.BASE_URL}`} className="text-sm text-blue-500 hover:underline">Back to home</a>
-    </div>
-  );
+  if (isLoading) return <div className="min-h-screen bg-slate-50 flex items-center justify-center">Loading plans...</div>;
+  if (!selectedPlan) {
+    console.error("Subscribe page error: selectedPlan is null. planSlug:", planSlug, "plans:", plans);
+    return <div className="min-h-screen bg-slate-50 flex items-center justify-center flex-col gap-4">
+      <div>Plan not found</div>
+      <div className="text-sm text-slate-500">planSlug: {planSlug}</div>
+      {plans && <div className="text-xs text-slate-400">Available plans: {plans.map(p => p.id).join(", ")}</div>}
+    </div>;
+  }
 
   return (
     <div className={cn("min-h-screen bg-[#f8fbff] pb-20 font-sans", isDark && "bg-slate-950")}>
+      {/* Theme Toggle Overlay */}
       <div className="fixed top-4 right-4 z-50">
         <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={12} />
       </div>
 
       <div className="max-w-3xl mx-auto pt-12 px-4">
-
-        {/* Order Summary */}
+        {/* Order Summary Section */}
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden mb-8">
-          <div className="bg-[#4a90e2] text-white px-6 py-3 flex items-center justify-between">
-            <span className="font-semibold text-lg">Order Summary</span>
-            {/* Billing period toggle */}
-            <div className="flex items-center gap-1 bg-white/20 rounded-full p-1">
-              <button
-                type="button"
-                onClick={() => setBillingPeriod("monthly")}
-                className={cn(
-                  "text-xs font-semibold px-3 py-1 rounded-full transition-colors",
-                  billingPeriod === "monthly" ? "bg-white text-[#4a90e2]" : "text-white/80 hover:text-white"
-                )}
-              >
-                Monthly
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingPeriod("yearly")}
-                className={cn(
-                  "text-xs font-semibold px-3 py-1 rounded-full transition-colors",
-                  billingPeriod === "yearly" ? "bg-white text-[#4a90e2]" : "text-white/80 hover:text-white"
-                )}
-              >
-                Yearly
-              </button>
-            </div>
+          <div className="bg-[#4a90e2] text-white px-6 py-3 font-semibold text-lg">
+            Order Summary
           </div>
-
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-100 text-slate-400 text-sm">
-                <th className="px-6 py-4 font-normal">Item</th>
-                <th className="px-6 py-4 font-normal text-center">Qty</th>
-                <th className="px-6 py-4 font-normal text-right">Price</th>
-              </tr>
-            </thead>
-            <tbody className="text-slate-700 font-medium">
-              <tr className="border-b border-slate-50">
-                <td className="px-6 py-6 italic">{selectedPlan.name} ({billingPeriod})</td>
-                <td className="px-6 py-6 text-center">1</td>
-                <td className="px-6 py-6 text-right">{formatMoney(baseAmount)}</td>
-              </tr>
-              {discountPercent > 0 && (
-                <tr className="border-b border-slate-50 text-emerald-600 font-normal">
-                  <td colSpan={2} className="px-6 py-3">Discount ({discountLabel})</td>
-                  <td className="px-6 py-3 text-right">-{formatMoney(discountAmount)}</td>
+          <div className="p-0">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-100 text-slate-400 text-sm">
+                  <th className="px-6 py-4 font-normal">Item</th>
+                  <th className="px-6 py-4 font-normal text-center">Quantity</th>
+                  <th className="px-6 py-4 font-normal text-right">Price</th>
                 </tr>
-              )}
-              {isGujarat ? (
-                <>
-                  <tr className="border-b border-slate-50 text-slate-600 font-normal">
-                    <td colSpan={2} className="px-6 py-3">CGST (9%)</td>
-                    <td className="px-6 py-3 text-right">{formatMoney(cgst)}</td>
-                  </tr>
-                  <tr className="border-b border-slate-50 text-slate-600 font-normal">
-                    <td colSpan={2} className="px-6 py-3">SGST (9%)</td>
-                    <td className="px-6 py-3 text-right">{formatMoney(sgst)}</td>
-                  </tr>
-                </>
-              ) : (
+              </thead>
+              <tbody className="text-slate-700 font-medium">
+                <tr className="border-b border-slate-50">
+                  <td className="px-6 py-6 italic">{selectedPlan.name}</td>
+                  <td className="px-6 py-6 text-center">1</td>
+                  <td className="px-6 py-6 text-right">{formatMoney(baseAmount)}</td>
+                </tr>
                 <tr className="border-b border-slate-50 text-slate-600 font-normal">
-                  <td colSpan={2} className="px-6 py-3">IGST (18%)</td>
-                  <td className="px-6 py-3 text-right">{formatMoney(igst)}</td>
+                  <td colSpan={2} className="px-6 py-4">Subtotal</td>
+                  <td className="px-6 py-4 text-right">{formatMoney(baseAmount)}</td>
                 </tr>
-              )}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200">
-                  <div className="flex items-center gap-2 max-w-xs">
-                    <div className="relative flex-1">
+                {discountPercent > 0 && (
+                  <tr className="border-b border-slate-50 text-emerald-600 font-normal">
+                    <td colSpan={2} className="px-6 py-4">Discount ({discountPercent}%)</td>
+                    <td className="px-6 py-4 text-right">-{formatMoney(discountAmount)}</td>
+                  </tr>
+                )}
+                <tr className="border-b border-slate-50 text-slate-600 font-normal">
+                  <td colSpan={2} className="px-6 py-4">CGST9 (9%)</td>
+                  <td className="px-6 py-4 text-right">{formatMoney(cgst)}</td>
+                </tr>
+                <tr className="border-b border-slate-50 text-slate-600 font-normal">
+                  <td colSpan={2} className="px-6 py-4">SGST9 (9%)</td>
+                  <td className="px-6 py-4 text-right">{formatMoney(sgst)}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200">
+                    <div className="flex items-center gap-2 max-w-xs">
                       <Input
-                        placeholder="Voucher / Coupon Code"
+                        placeholder="Coupon Code"
                         value={couponInput}
-                        onChange={e => { setCouponInput(e.target.value); if (couponState !== "idle") setCouponState("idle"); }}
-                        className={cn(
-                          "h-10 rounded pr-8",
-                          couponState === "applied" && "border-emerald-400 focus-visible:ring-emerald-400",
-                          couponState === "invalid" && "border-red-400 focus-visible:ring-red-400",
-                        )}
+                        onChange={e => setCouponInput(e.target.value)}
+                        className="h-10 border-slate-200 focus-visible:ring-blue-500 rounded"
                       />
-                      {couponState === "applied" && <CheckCircle2 className="absolute right-2 top-2.5 w-4 h-4 text-emerald-500" />}
-                      {couponState === "invalid" && <XCircle className="absolute right-2 top-2.5 w-4 h-4 text-red-400" />}
+                      <button
+                        onClick={applyCoupon}
+                        className="text-blue-500 hover:text-blue-600 text-sm font-semibold transition-colors"
+                      >
+                        Apply
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={applyCoupon}
-                      disabled={couponState === "checking" || !couponInput.trim()}
-                      className="text-blue-500 hover:text-blue-600 text-sm font-semibold transition-colors disabled:opacity-40"
-                    >
-                      {couponState === "checking" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Apply"}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <tr className="bg-slate-50/30">
-                <td colSpan={2} className="px-6 py-6 text-[#4a90e2] font-bold text-lg">Total</td>
-                <td className="px-6 py-6 text-[#4a90e2] font-bold text-lg text-right">{formatMoney(total)}</td>
-              </tr>
-            </tfoot>
-          </table>
+                  </td>
+                </tr>
+                <tr>
+                  <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200">
+                    <div className="max-w-xs">
+                      <Input
+                        placeholder="GST Identification Number"
+                        value={formData.gstNumber}
+                        onChange={e => setFormData({ ...formData, gstNumber: e.target.value })}
+                        className="h-10 border-slate-200 focus-visible:ring-blue-500 rounded"
+                      />
+                    </div>
+                  </td>
+                </tr>
+                <tr className="bg-slate-50/30">
+                  <td colSpan={2} className="px-6 py-6 text-[#4a90e2] font-bold text-lg">Total</td>
+                  <td className="px-6 py-6 text-[#4a90e2] font-bold text-lg text-right">{formatMoney(total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
-        {/* Form */}
+        {/* Form Sections */}
         <form onSubmit={handleSubmit} className="space-y-8">
-
           {/* Account Information */}
           <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
-            <h2 className="text-lg font-bold text-slate-800 mb-6">Account Information</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-6 font-sans">Account Information</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Input
-                placeholder="First Name"
-                value={formData.firstName}
-                onChange={e => setFormData({ ...formData, firstName: e.target.value })}
-                className="h-11 border-slate-200 rounded"
-                required
-              />
-              <Input
-                placeholder="Last Name"
-                value={formData.lastName}
-                onChange={e => setFormData({ ...formData, lastName: e.target.value })}
-                className="h-11 border-slate-200 rounded"
-                required
-              />
-              <Input
-                type="email"
-                placeholder="Personal Email (invoices will be sent here)"
-                value={formData.email}
-                onChange={e => setFormData({ ...formData, email: e.target.value })}
-                className="h-11 border-slate-200 rounded"
-                required
-              />
-              <div className="flex gap-2">
-                <div className="w-24 shrink-0">
-                  <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option>+91</option>
-                  </select>
-                </div>
+              <div className="space-y-1.5">
                 <Input
-                  placeholder="Mobile Number"
-                  value={formData.mobile}
-                  onChange={e => setFormData({ ...formData, mobile: e.target.value })}
-                  className="h-11 border-slate-200 rounded w-full"
+                  placeholder="First Name"
+                  value={formData.firstName}
+                  onChange={e => setFormData({ ...formData, firstName: e.target.value })}
+                  className="h-11 border-slate-200 rounded"
                   required
                 />
               </div>
-              <Input
-                type="email"
-                placeholder="Recovery Email (optional)"
-                value={formData.recoveryEmail}
-                onChange={e => setFormData({ ...formData, recoveryEmail: e.target.value })}
-                className="h-11 border-slate-200 rounded"
-              />
-              <div className="flex gap-2">
-                <div className="w-24 shrink-0">
-                  <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option>+91</option>
-                  </select>
-                </div>
+              <div className="space-y-1.5">
                 <Input
-                  placeholder="WhatsApp No. (optional)"
-                  value={formData.whatsapp}
-                  onChange={e => setFormData({ ...formData, whatsapp: e.target.value })}
-                  className="h-11 border-slate-200 rounded w-full"
+                  placeholder="Last Name"
+                  value={formData.lastName}
+                  onChange={e => setFormData({ ...formData, lastName: e.target.value })}
+                  className="h-11 border-slate-200 rounded"
+                  required
                 />
+              </div>
+              <div className="space-y-1.5">
+                <Input
+                  type="email"
+                  placeholder="Email Address*"
+                  value={formData.email}
+                  onChange={e => setFormData({ ...formData, email: e.target.value })}
+                  className="h-11 border-slate-200 rounded"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Input
+                  placeholder="Company Name"
+                  value={formData.companyName}
+                  onChange={e => setFormData({ ...formData, companyName: e.target.value })}
+                  className="h-11 border-slate-200 rounded"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <div className="flex gap-2">
+                  <div className="w-24 shrink-0">
+                    <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                      <option>+91</option>
+                    </select>
+                  </div>
+                  <Input
+                    placeholder="Mobile*"
+                    value={formData.mobile}
+                    onChange={e => setFormData({ ...formData, mobile: e.target.value })}
+                    className="h-11 border-slate-200 rounded w-full"
+                    required
+                  />
+                </div>
               </div>
             </div>
           </div>
 
           {/* Billing Address */}
           <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-bold text-slate-800">Billing Address</h2>
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <span className="text-sm text-slate-500">Bill to Company?</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={billToCompany}
-                  onClick={() => setBillToCompany(v => !v)}
-                  className={cn(
-                    "relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
-                    billToCompany ? "bg-blue-500" : "bg-slate-200"
-                  )}
-                >
-                  <span className={cn(
-                    "inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform",
-                    billToCompany ? "translate-x-6" : "translate-x-1"
-                  )} />
-                </button>
-              </label>
-            </div>
-
+            <h2 className="text-lg font-bold text-slate-800 mb-6">Billing Address</h2>
             <div className="space-y-6">
-              {billToCompany && (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <Input
-                      placeholder="Company Name"
-                      value={formData.companyName}
-                      onChange={e => setFormData({ ...formData, companyName: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
-                    />
-                    <Input
-                      placeholder="GST Number"
-                      value={formData.gstNumber}
-                      onChange={e => setFormData({ ...formData, gstNumber: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="flex gap-2">
-                      <div className="w-24 shrink-0">
-                        <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                          <option>+91</option>
-                        </select>
-                      </div>
-                      <Input
-                        placeholder="Accountant Phone"
-                        value={formData.accountantPhone}
-                        onChange={e => setFormData({ ...formData, accountantPhone: e.target.value })}
-                        className="h-11 border-slate-200 rounded w-full"
-                      />
-                    </div>
-                    <Input
-                      type="email"
-                      placeholder="Accountant Email"
-                      value={formData.accountantEmail}
-                      onChange={e => setFormData({ ...formData, accountantEmail: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
-                    />
-                  </div>
-                </>
-              )}
-
-              {!billToCompany && (
-                <p className="text-sm text-slate-400 italic">
-                  Billing to: {formData.firstName || "First Name"} {formData.lastName || "Last Name"}
-                </p>
-              )}
-
               <select
                 className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 value={formData.billing.country}
@@ -467,57 +376,135 @@ export default function SubscribePage() {
                   <option>Gujarat</option>
                   <option>Maharashtra</option>
                   <option>Delhi</option>
-                  <option>Karnataka</option>
-                  <option>Tamil Nadu</option>
-                  <option>Telangana</option>
-                  <option>Uttar Pradesh</option>
-                  <option>Rajasthan</option>
-                  <option>West Bengal</option>
                   <option>Others</option>
                 </select>
                 <Input
-                  placeholder="City"
+                  placeholder="City*"
                   value={formData.billing.city}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, city: e.target.value } })}
                   className="h-11 border-slate-200 rounded"
+                  required
                 />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <Input
-                  placeholder="Address"
+                  placeholder="Address*"
                   value={formData.billing.address}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, address: e.target.value } })}
                   className="h-11 border-slate-200 rounded"
+                  required
                 />
                 <Input
-                  placeholder="ZIP Code"
+                  placeholder="ZIP Code*"
                   value={formData.billing.zipCode}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, zipCode: e.target.value } })}
                   className="h-11 border-slate-200 rounded"
+                  required
                 />
               </div>
             </div>
           </div>
 
-          {/* Submit */}
+          {/* Shipping Address */}
+          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-lg font-bold text-slate-800">Shipping Address</h2>
+              <button
+                type="button"
+                onClick={() => setFormData({ ...formData, sameAsBilling: !formData.sameAsBilling })}
+                className="text-blue-500 text-sm hover:underline"
+              >
+                {formData.sameAsBilling ? "Edit Shipping Address" : "Use Billing Address"}
+              </button>
+            </div>
+
+            <AnimatePresence>
+              {!formData.sameAsBilling && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="overflow-hidden space-y-6"
+                >
+                  <select
+                    className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    value={formData.shipping.country}
+                    onChange={e => setFormData({ ...formData, shipping: { ...formData.shipping, country: e.target.value } })}
+                  >
+                    <option>India</option>
+                  </select>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <select
+                      className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      value={formData.shipping.state}
+                      onChange={e => setFormData({ ...formData, shipping: { ...formData.shipping, state: e.target.value } })}
+                    >
+                      <option>Gujarat</option>
+                    </select>
+                    <Input placeholder="City" className="h-11 border-slate-200 rounded" />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <Input placeholder="Address" className="h-11 border-slate-200 rounded" />
+                    <Input placeholder="ZIP Code" className="h-11 border-slate-200 rounded" />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {formData.sameAsBilling && (
+              <p className="text-slate-400 text-sm">Same as billing address.</p>
+            )}
+          </div>
+
+          {/* Action Button */}
           <div className="flex flex-col items-center gap-6">
             <Button
               type="submit"
+              disabled={isProcessing}
               className="w-full md:w-64 h-12 bg-blue-500 hover:bg-blue-600 text-white font-bold text-lg rounded-md shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
             >
-              Select Username →
+              {isProcessing ? "Processing..." : "Proceed to Pay"}
             </Button>
+
             <div className="flex flex-col items-center gap-2 text-slate-400">
               <div className="flex items-center gap-2 text-xs">
                 <Lock className="w-3 h-3" />
-                <span>Secured by Zoho Payments • Zoho Billing System</span>
+                <span>Secured by Razorpay • Zoho Billing System</span>
               </div>
               <p className="text-[10px] italic">Powered by WebMyDrive Platform</p>
             </div>
           </div>
         </form>
       </div>
+
+      {/* Success Modal Overlay */}
+      <AnimatePresence>
+        {showSuccess && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 px-6"
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="bg-white rounded-2xl p-8 max-w-sm w-full text-center shadow-2xl"
+            >
+              <div className="w-16 h-16 bg-blue-500/10 text-blue-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                <Check className="w-10 h-10" />
+              </div>
+              <h3 className="text-2xl font-bold text-slate-900 mb-2">Almost there!</h3>
+              <p className="text-slate-600 mb-8">We are redirecting you to our secure payment gateway to complete the transaction.</p>
+              <Button onClick={() => window.location.href = "/admin/dashboard"} className="w-full h-12 bg-[#4a90e2] rounded-lg">
+                Continue
+              </Button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

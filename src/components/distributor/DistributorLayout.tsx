@@ -1,20 +1,21 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
+    Cloud,
     LayoutDashboard,
     Users,
     CreditCard,
     Briefcase,
     Wallet,
     Megaphone,
-    Settings,
     LogOut,
     Bell,
+    Sun,
+    Moon,
     ChevronLeft,
     ChevronRight,
     Menu,
-    Award,
 } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -23,8 +24,6 @@ import { cn } from "@/lib/utils";
 import { useUser } from "@/contexts/UserContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
-import { PanelSwitcher } from "@/components/PanelSwitcher";
-import { api } from "@/lib/api";
 
 interface DistributorLayoutProps {
     children: React.ReactNode;
@@ -38,31 +37,17 @@ const navItems = [
     { label: "Customers", href: "/distributor/customers", icon: Users },
     { label: "Payouts", href: "/distributor/payouts", icon: CreditCard },
     { label: "Marketing Tools", href: "/distributor/marketing", icon: Megaphone },
-    { label: "Settings", href: "/distributor/settings", icon: Settings },
 ];
 
 export default function DistributorLayout({ children }: DistributorLayoutProps) {
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
-    const [tierName, setTierName] = useState<string | null>(null);
-    const { isDark, toggleTheme } = useTheme();
+    const { isDark, toggleTheme } = useTheme();  // ← single global source
     const location = useLocation();
     const { user } = useUser();
+
+    // Declarative auth guard
     const isAuth = sessionStorage.getItem("wmd_user_auth") === "true";
-
-    useEffect(() => {
-        if (!isAuth) return;
-        let cancelled = false;
-        api.get("/distributor/dashboard")
-            .then((data) => {
-                if (cancelled) return;
-                const name = data?.tierProgress?.current?.name || data?.distributor?.tier || null;
-                if (name) setTierName(name);
-            })
-            .catch(() => { /* non-fatal */ });
-        return () => { cancelled = true; };
-    }, [isAuth]);
-
     if (!isAuth) {
         return <Navigate to="/login" replace />;
     }
@@ -71,18 +56,12 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
         sessionStorage.removeItem("wmd_user_auth");
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
-        localStorage.removeItem("wmd_pending_ref");
         window.location.href = `${import.meta.env.BASE_URL}login`;
     };
 
-    const initials = (user?.name || user?.email || "D")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map(n => n[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase() || "D";
+    const initials = user.name
+        ? user.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
+        : user.email[0].toUpperCase();
 
     function NavItem({ item, mobile = false }: { item: typeof navItems[0]; mobile?: boolean }) {
         const isActive = location.pathname === item.href;
@@ -116,6 +95,7 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
     function SidebarContent({ mobile = false }: { mobile?: boolean }) {
         return (
             <>
+                {/* Logo */}
                 <div className={cn(
                     "h-16 flex items-center border-b border-border px-4 shrink-0",
                     collapsed && !mobile ? "justify-center" : "justify-between"
@@ -151,11 +131,15 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                     )}
                 </div>
 
+                {/* Nav */}
                 <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
                     {navItems.map(item => <NavItem key={item.href} item={item} mobile={mobile} />)}
                 </nav>
 
+                {/* User footer */}
                 <div className={cn("p-3 border-t border-border", collapsed && !mobile ? "flex flex-col items-center gap-2" : "space-y-2")}>
+
+                    {/* Theme Toggle */}
                     <div className={cn("flex items-center", collapsed && !mobile ? "justify-center" : "justify-between px-3 py-1.5")}>
                         {(!collapsed || mobile) && <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Theme</span>}
                         <ThemeSwitch
@@ -165,6 +149,7 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                         />
                     </div>
 
+                    {/* Profile */}
                     <div className={cn(
                         "flex items-center gap-3 px-3 py-2 rounded-lg bg-surface-2",
                         collapsed && !mobile ? "px-0 py-0 bg-transparent justify-center" : ""
@@ -174,17 +159,8 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                         </div>
                         {(!collapsed || mobile) && (
                             <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-foreground truncate">{user?.name || user?.email}</p>
-                                <p className="text-[10px] text-muted-foreground truncate flex items-center gap-1">
-                                    {tierName ? (
-                                        <>
-                                            <Award className="w-3 h-3 text-amber-500 shrink-0" />
-                                            {tierName} Tier
-                                        </>
-                                    ) : (
-                                        "Distributor Partner"
-                                    )}
-                                </p>
+                                <p className="text-xs font-semibold text-foreground truncate">{user.name || user.email}</p>
+                                <p className="text-[10px] text-muted-foreground truncate">Distributor Partner</p>
                             </div>
                         )}
                     </div>
@@ -209,6 +185,8 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
 
     return (
         <div className="flex bg-surface-2 min-h-screen font-sans text-foreground">
+
+            {/* Desktop Sidebar */}
             <motion.aside
                 animate={{ width: collapsed ? 64 : 240 }}
                 transition={{ type: "spring", bounce: 0, duration: 0.3 }}
@@ -217,33 +195,25 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                 <SidebarContent />
             </motion.aside>
 
+            {/* Main */}
             <main className="flex-1 flex flex-col min-h-screen min-w-0">
-                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card sticky top-0 z-20 gap-3">
-                    {tierName && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full mr-auto">
-                            <Award className="w-3.5 h-3.5" />
-                            {tierName} Tier
-                        </span>
-                    )}
 
-                    <PanelSwitcher currentPanel="distributor" />
+                {/* Desktop Top Bar — SINGLE theme toggle lives here */}
+                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card sticky top-0 z-20 gap-3">
 
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
                         <Bell className="w-5 h-5" />
                     </Button>
                 </header>
 
+                {/* Mobile Top Bar — SINGLE theme toggle lives here */}
                 <header className="lg:hidden h-14 bg-card border-b border-border flex items-center justify-between px-4 sticky top-0 z-20">
                     <div className="flex items-center gap-2 text-primary font-bold">
                         <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-5 h-5 object-contain" />
                         <span className="text-sm">WebMyDrive Dist.</span>
-                        {tierName && (
-                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded-full">
-                                {tierName}
-                            </span>
-                        )}
                     </div>
                     <div className="flex items-center gap-1">
+
                         <Button variant="ghost" size="icon" onClick={() => setMobileOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </Button>
@@ -255,6 +225,7 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                 </main>
             </main>
 
+            {/* Mobile Drawer */}
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
                 <SheetContent side="left" className="w-[80vw] sm:w-[300px] p-0">
                     <div className="flex flex-col h-full bg-card">

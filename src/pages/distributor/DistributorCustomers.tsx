@@ -21,32 +21,19 @@ export default function DistributorCustomers() {
 
     useEffect(() => {
         api.get('/distributor/customers')
-            .then(data => {
-                const rows = (data?.customers ?? []).map((c: any) => ({
-                    ...c,
-                    plan: c.planName ?? "—",
-                    joined: c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—",
-                    status: (c.wsStatus ?? "active").toLowerCase(),
-                    level: "Direct",
-                    commission: c.commission !== undefined && c.commission !== null
-                        ? `₹${Number(c.commission).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                        : "₹0.00",
-                    phone: c.phone || "—",
-                }));
-                setCustomers(rows);
-            })
+            .then(data => setCustomers(data))
             .catch(console.error)
             .finally(() => setLoading(false));
     }, []);
 
     const filtered = customers.filter(c =>
-        (filter === "all" || c.status === filter || (c.level ?? "").toLowerCase() === filter) &&
-        ((c.name ?? "").toLowerCase().includes(search.toLowerCase()) || (c.email ?? "").toLowerCase().includes(search.toLowerCase()))
+        (filter === "all" || c.status === filter || c.level.toLowerCase() === filter) &&
+        (c.name.toLowerCase().includes(search.toLowerCase()) || c.email.toLowerCase().includes(search.toLowerCase()))
     );
 
     const active = customers.filter(c => c.status === "active").length;
-    const direct = customers.length;
-    const l2 = 0;
+    const direct = customers.filter(c => c.level === "Direct").length;
+    const l2 = customers.filter(c => c.level === "L2 Chain").length;
 
     return (
         <DistributorLayout>
@@ -72,7 +59,7 @@ export default function DistributorCustomers() {
                                     ? parseFloat(c.commission.replace(/[^\d.]/g, "")) || 0
                                     : (c.commission || 0);
                                 return s + v;
-                            }, 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                            }, 0).toLocaleString("en-IN")}`,
                             value: 0, icon: TrendingUp, color: "text-emerald-500", bg: "bg-emerald-500/10"
                         },
                     ].map((s, i) => (
@@ -135,11 +122,11 @@ export default function DistributorCustomers() {
                                             <TableCell>
                                                 <div className="flex items-center gap-3">
                                                     <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
-                                                        {((c.name || c.email || "U")[0] || "U").toUpperCase()}
+                                                        {c.name[0]?.toUpperCase()}
                                                     </div>
                                                     <div>
-                                                        <p className="text-sm font-medium text-foreground">{c.name || c.email || "Customer"}</p>
-                                                        <p className="text-[10px] text-muted-foreground">{c.id ? `ID: #${c.id}` : ""}</p>
+                                                        <p className="text-sm font-medium text-foreground">{c.name}</p>
+                                                        <p className="text-[10px] text-muted-foreground">{c.id}</p>
                                                     </div>
                                                 </div>
                                             </TableCell>

@@ -1,120 +1,86 @@
-import React from "react";
-import { UserPlus, CreditCard, CloudUpload, Users, Sparkles, ArrowRight, CheckCircle2 } from "lucide-react";
+import { UserPlus, CreditCard, FolderOpen, Share2 } from "lucide-react";
 
 const steps = [
-  {
-    step: "01",
-    time: "30 seconds",
-    icon: <UserPlus className="h-6 w-6 text-blue-600" />,
-    title: "Create Free Account",
-    description: "Sign up instantly with your business or personal email. No credit card required to begin exploring your portal.",
-    highlight: "Instant access",
-    gradient: "from-blue-500/10 via-indigo-500/5 to-transparent",
-    badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
-  },
-  {
-    step: "02",
-    time: "Instant",
-    icon: <CreditCard className="h-6 w-6 text-indigo-600" />,
-    title: "Select Storage Tier",
-    description: "Choose from 1 TB to 50 TB combined storage. Transparent INR billing with automated GST-compliant tax invoices.",
-    highlight: "Flexible upgrades",
-    gradient: "from-indigo-500/10 via-purple-500/5 to-transparent",
-    badgeColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  },
-  {
-    step: "03",
-    time: "Zero config",
-    icon: <CloudUpload className="h-6 w-6 text-cyan-600" />,
-    title: "Upload & Sync Files",
-    description: "Seamlessly upload documents, videos, and raw assets. Sync directly through Google Workspace native apps or web portal.",
-    highlight: "Blazing fast upload",
-    gradient: "from-cyan-500/10 via-blue-500/5 to-transparent",
-    badgeColor: "bg-cyan-50 text-cyan-700 border-cyan-200",
-  },
-  {
-    step: "04",
-    time: "Real-time",
-    icon: <Users className="h-6 w-6 text-emerald-600" />,
-    title: "Share & Collaborate",
-    description: "Grant granular permissions, generate password-protected expiry links, and collaborate seamlessly across teams.",
-    highlight: "Enterprise security",
-    gradient: "from-emerald-500/10 via-teal-500/5 to-transparent",
-    badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  },
+    {
+        icon: <UserPlus className="h-7 w-7" />,
+        step: "01",
+        title: "Create Your Account",
+        description: "Sign up in seconds with your email address. No credit card required to get started.",
+        color: "from-blue-500 to-indigo-600",
+        bg: "from-blue-50 to-indigo-50",
+        border: "border-blue-200",
+    },
+    {
+        icon: <CreditCard className="h-7 w-7" />,
+        step: "02",
+        title: "Choose Your Plan",
+        description: "Pick the storage plan that fits your team. Upgrade or downgrade at any time with zero hassle.",
+        color: "from-sky-500 to-blue-600",
+        bg: "from-sky-50 to-blue-50",
+        border: "border-sky-200",
+    },
+    {
+        icon: <FolderOpen className="h-7 w-7" />,
+        step: "03",
+        title: "Upload & Organise",
+        description: "Drag & drop any file type — documents, photos, videos, code. Organise with smart folders and tags.",
+        color: "from-indigo-500 to-blue-600",
+        bg: "from-indigo-50 to-slate-50",
+        border: "border-indigo-200",
+    },
+    {
+        icon: <Share2 className="h-7 w-7" />,
+        step: "04",
+        title: "Share & Collaborate",
+        description: "Share secure links with teammates or clients. Set expiry dates, passwords and access permissions.",
+        color: "from-blue-600 to-sky-500",
+        bg: "from-blue-50 to-cyan-50",
+        border: "border-blue-200",
+    },
 ];
 
 export function HowItWorks() {
-  return (
-    <section id="how-it-works" className="py-24 bg-gradient-to-b from-white via-slate-50/50 to-white relative overflow-hidden">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[500px] bg-gradient-to-tr from-blue-100/40 via-indigo-100/20 to-purple-100/30 rounded-full blur-3xl pointer-events-none -z-10" />
+    return (
+        <section id="how-it-works" className="py-24 bg-gradient-to-b from-white to-blue-50/40 relative overflow-hidden">
+            {/* Background decoration */}
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-gradient-to-b from-blue-100/30 to-transparent rounded-full blur-3xl -z-10" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-20">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
-            <span>Effortless Onboarding</span>
-          </div>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="text-center max-w-3xl mx-auto mb-16">
+                    <h2 className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent font-semibold tracking-wider uppercase text-sm mb-3">
+                        Getting Started
+                    </h2>
+                    <h3 className="text-3xl md:text-5xl font-display font-bold text-foreground mb-6">
+                        Up and running in{" "}
+                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600">4 simple steps</span>
+                    </h3>
+                    <p className="text-lg text-muted-foreground">
+                        WebMyDrive is designed to be simple. No technical knowledge required — just sign up and go.
+                    </p>
+                </div>
 
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-6">
-            Up and running in{" "}
-            <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
-              4 simple steps
-            </span>
-          </h2>
-          <p className="text-lg text-slate-600 leading-relaxed">
-            Engineered for zero technical overhead. Transition your team's workflow to enterprise-grade Google Workspace storage in minutes.
-          </p>
-        </div>
+                {/* Steps */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 relative">
+                    {/* Connecting line */}
+                    <div className="hidden lg:block absolute top-12 left-[12.5%] right-[12.5%] h-0.5 bg-gradient-to-r from-blue-200 via-indigo-200 to-blue-200 z-0" />
 
-        {/* Steps Grid with Connectors */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 relative">
-          {/* Subtle Connecting Rail for desktop */}
-          <div className="hidden lg:block absolute top-28 left-[14%] right-[14%] h-[2px] bg-gradient-to-r from-blue-200 via-indigo-200 to-emerald-200 -z-0" />
-
-          {steps.map((s, i) => (
-            <div
-              key={i}
-              className="group relative z-10 flex flex-col bg-white/90 backdrop-blur-sm rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-lg shadow-slate-200/50 hover:shadow-2xl hover:border-blue-400/80 hover:-translate-y-2 transition-all duration-300"
-            >
-              {/* Card top banner: Step Badge + Time */}
-              <div className="flex items-center justify-between mb-6">
-                <span className="text-2xl font-black font-display tracking-tight text-slate-300 group-hover:text-blue-600 transition-colors">
-                  {s.step}
-                </span>
-                <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${s.badgeColor}`}>
-                  {s.time}
-                </span>
-              </div>
-
-              {/* Icon container with soft glow */}
-              <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100 border border-slate-200/80 flex items-center justify-center mb-5 shadow-sm group-hover:scale-110 group-hover:shadow-md transition-transform duration-300">
-                <div className={`absolute inset-0 rounded-2xl bg-gradient-to-br ${s.gradient} opacity-0 group-hover:opacity-100 transition-opacity`} />
-                {s.icon}
-              </div>
-
-              {/* Step Title & Description */}
-              <h3 className="text-xl font-bold text-slate-900 mb-2 group-hover:text-blue-600 transition-colors">
-                {s.title}
-              </h3>
-              <p className="text-slate-600 text-sm leading-relaxed mb-6 flex-grow">
-                {s.description}
-              </p>
-
-              {/* Card Footer Feature Pill */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span className="flex items-center gap-1.5 text-slate-700">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  {s.highlight}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-1 transition-all" />
-              </div>
+                    {steps.map((s, i) => (
+                        <div key={i} className="relative z-10 flex flex-col items-center text-center group">
+                            {/* Step number circle */}
+                            <div className={`relative w-24 h-24 rounded-full bg-gradient-to-br ${s.bg} border-2 ${s.border} flex items-center justify-center mb-6 shadow-lg group-hover:shadow-xl group-hover:-translate-y-1 transition-all duration-300`}>
+                                <div className={`w-14 h-14 rounded-full bg-gradient-to-br ${s.color} flex items-center justify-center text-white shadow-md`}>
+                                    {s.icon}
+                                </div>
+                                <span className={`absolute -top-2 -right-2 w-7 h-7 rounded-full bg-gradient-to-br ${s.color} text-white text-xs font-bold flex items-center justify-center shadow`}>
+                                    {s.step}
+                                </span>
+                            </div>
+                            <h4 className="text-lg font-bold text-foreground mb-3">{s.title}</h4>
+                            <p className="text-muted-foreground text-sm leading-relaxed max-w-[200px]">{s.description}</p>
+                        </div>
+                    ))}
+                </div>
             </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
+        </section>
+    );
 }

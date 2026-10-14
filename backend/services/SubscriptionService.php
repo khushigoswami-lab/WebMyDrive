@@ -51,7 +51,7 @@ class SubscriptionService
             // Create new subscription
             Database::execute(
                 'INSERT INTO "Subscription" (user_id, plan_name, payment_id, status, start_date, end_date, created_at, updated_at)
-                 VALUES (:uid, :pname, :payid, :status, :sdate, :edate, :now1, :now2)',
+                 VALUES (:uid, :pname, :payid, :status, :sdate, :edate, :now, :now)',
                 [
                     ':uid' => $userId,
                     ':pname' => $planName,
@@ -59,8 +59,7 @@ class SubscriptionService
                     ':status' => 'active',
                     ':sdate' => $now,
                     ':edate' => $endDate,
-                    ':now1' => $now,
-                    ':now2' => $now,
+                    ':now' => $now,
                 ]
             );
         }
@@ -170,7 +169,7 @@ class SubscriptionService
              FROM "Subscription" s
              LEFT JOIN "User" u ON s.user_id = u.id
              WHERE s.status = :status 
-             AND (s.end_date IS NULL OR s.end_date > NOW())
+             AND (s.end_date IS NULL OR datetime(s.end_date) > datetime("now"))
              ORDER BY s.created_at DESC
              LIMIT :limit OFFSET :offset',
             [
@@ -189,7 +188,7 @@ class SubscriptionService
         $active = Database::queryOne(
             'SELECT COUNT(*) as count FROM "Subscription" 
              WHERE status = :status 
-             AND (end_date IS NULL OR end_date > NOW())',
+             AND (end_date IS NULL OR datetime(end_date) > datetime("now"))',
             [':status' => 'active']
         );
 

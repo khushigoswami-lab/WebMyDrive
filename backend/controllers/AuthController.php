@@ -20,44 +20,32 @@ class AuthController
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /**
-     * Name-based referral code: 4-letter name base + 4-digit suffix = exactly 8 chars (e.g. PRIY2026, JOHN2026)
+     * Name-based referral code: first word of name + year (e.g. "Priya Sharma" → PRIYA2026)
      */
     private static function generateReferralCode(string $name, string $email): string
     {
         $src = trim($name) ?: explode('@', $email)[0];
         $firstWord = preg_split('/\s+/', $src)[0];
-        $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', $firstWord));
-        if (strlen($base) < 4) {
-            $base = str_pad($base, 4, 'U');
-        } else {
-            $base = substr($base, 0, 4);
-        }
+        $base = strtoupper(preg_replace('/[^a-z0-9]/i', '', $firstWord));
+        $base = substr($base, 0, 12);
         return $base . date('Y');
     }
 
     /**
-     * Generate a unique 8-character referral code (collision-safe, up to 10 attempts).
+     * Generate a unique referral code (collision-safe, up to 10 attempts).
      */
     private static function uniqueReferralCode(string $name, string $email): string
     {
-        $src = trim($name) ?: explode('@', $email)[0];
-        $firstWord = preg_split('/\s+/', $src)[0];
-        $base = strtoupper(preg_replace('/[^A-Z0-9]/', '', $firstWord));
-        if (strlen($base) < 4) {
-            $base = str_pad($base, 4, 'U');
-        } else {
-            $base = substr($base, 0, 4);
-        }
-
+        $base = self::generateReferralCode($name, $email);
+        $code = $base;
         for ($attempt = 1; $attempt <= 10; $attempt++) {
-            $suffix = ($attempt === 1) ? date('Y') : (string) mt_rand(1000, 9999);
-            $code = $base . $suffix;
             $conflict = Database::queryOne(
-                'SELECT id FROM `User` WHERE referralCode = :code',
+                'SELECT id FROM "User" WHERE referralCode = :code',
                 [':code' => $code]
             );
             if (!$conflict)
                 return $code;
+            $code = $base . $attempt;
             if ($attempt === 10)
                 throw new RuntimeException('Could not generate unique referral code.');
         }
@@ -80,7 +68,7 @@ class AuthController
         if (!filter_var($email, FILTER_VALIDATE_EMAIL))
             Response::error('Invalid email address', 400);
 
-        $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
+        $existing = Database::queryOne('SELECT id FROM "User" WHERE email = :e', [':e' => $email]);
         if ($existing)
             Response::error('Email already registered', 400);
 
@@ -90,17 +78,17 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         $id = Database::insert(
-            'INSERT INTO `User`
+            'INSERT INTO "User"
              (name, email, passwordHash, role, referralCode, walletBalance,
               passwordResetRequired, first_login, distributorId, createdAt, updatedAt)
-             VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, 1, :dist, :now1, :now2)',
+             VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, 1, :dist, :now, :now)',
             [
                 ':name' => $displayName,
                 ':email' => $email,
                 ':hash' => $passwordHash,
                 ':code' => $referralCode,
                 ':dist' => $distributorId ? (int) $distributorId : null,
-                ':now1' => $now, ':now2' => $now,
+                ':now' => $now,
             ]
         );
 
@@ -121,57 +109,6 @@ class AuthController
         ], 201);
     }
 
-    public function registerAdmin(Request $req): void
-    {
-        $firstName = trim((string) ($req->body['firstName'] ?? ''));
-        $lastName  = trim((string) ($req->body['lastName'] ?? ''));
-        $username  = trim((string) ($req->body['username'] ?? ''));
-        $password  = (string) ($req->body['password'] ?? '');
-
-        if (!$firstName || !$lastName || !$username || !$password) {
-            Response::error('First name, last name, username, and password are required', 400);
-        }
-
-        $email = strtolower($username . '@' . APP_DOMAIN);
-
-        $existing = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
-        if ($existing)
-            Response::error('Email already registered', 400);
-
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]);
-        $displayName = $firstName . ' ' . $lastName;
-        $referralCode = self::uniqueReferralCode($displayName, $email);
-        $now = date('Y-m-d H:i:s');
-
-        $id = Database::insert(
-            'INSERT INTO `User`
-             (name, email, passwordHash, role, referralCode, walletBalance,
-              passwordResetRequired, first_login, createdAt, updatedAt)
-             VALUES (:name, :email, :hash, \'ADMIN\', :code, 0, 0, 0, :now1, :now2)',
-            [
-                ':name' => $displayName,
-                ':email' => $email,
-                ':hash' => $passwordHash,
-                ':code' => $referralCode,
-                ':now1' => $now, ':now2' => $now,
-            ]
-        );
-
-        AuditService::log('REGISTER_ADMIN', $id, $req->ip, ['email' => $email]);
-
-        $token = JwtHelper::generateToken($id, 'ADMIN');
-        Response::json([
-            'token' => $token,
-            'user' => [
-                'id' => $id,
-                'name' => $displayName,
-                'email' => $email,
-                'role' => 'ADMIN',
-                'referralCode' => $referralCode,
-            ],
-        ], 201);
-    }
-
     public function login(Request $req): void
     {
         $email = strtolower(trim((string) ($req->body['email'] ?? '')));
@@ -187,18 +124,12 @@ class AuthController
         );
         if ($distributor && $distributor['passwordHash']) {
             if (!password_verify($password, $distributor['passwordHash'])) {
-                AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
                 Response::error('Invalid credentials', 401);
             }
             AuditService::log('LOGIN', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR']);
             $token = JwtHelper::generateToken(-(int) $distributor['id'], 'DISTRIBUTOR');
-            $userToken = null;
-            if (!empty($distributor['linkedUserId'])) {
-                $userToken = JwtHelper::generateToken((int)$distributor['linkedUserId'], 'USER');
-            }
             Response::json([
                 'token' => $token,
-                'userToken' => $userToken,
                 'requiresPasswordChange' => (bool) $distributor['passwordResetRequired'],
                 'user' => [
                     'id' => (int) $distributor['id'],
@@ -211,15 +142,11 @@ class AuthController
         }
 
         // ── Regular user login ────────────────────────────────────────────────
-        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
-        if (!$user || !$user['passwordHash']) {
-            AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'status' => 'failed']);
+        $user = Database::queryOne('SELECT * FROM "User" WHERE email = :e', [':e' => $email]);
+        if (!$user || !$user['passwordHash'])
             Response::error('Invalid credentials', 401);
-        }
-        if (!password_verify($password, $user['passwordHash'])) {
-            AuditService::log('LOGIN_ATTEMPT', (int) $user['id'], $req->ip, ['email' => $email, 'status' => 'failed']);
+        if (!password_verify($password, $user['passwordHash']))
             Response::error('Invalid credentials', 401);
-        }
         if ($user['isDisabled'])
             Response::error('Your account has been suspended. Please contact support.', 403);
 
@@ -243,15 +170,6 @@ class AuthController
         AuditService::log('LOGIN', (int) $user['id'], $req->ip, ['email' => $email]);
         $token = JwtHelper::generateToken((int) $user['id'], $user['role']);
 
-        // Track session for real active-sessions view
-        try {
-            $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
-            Database::insert(
-                'INSERT INTO "UserSession" (userId, ipAddress, userAgent, createdAt) VALUES (:uid, :ip, :ua, NOW())',
-                [':uid' => (int) $user['id'], ':ip' => $req->ip, ':ua' => $ua ?: null]
-            );
-        } catch (Throwable $ignored) {}
-
         Response::json([
             'token' => $token,
             'requiresPasswordChange' => $requiresPasswordChange,
@@ -264,9 +182,6 @@ class AuthController
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
-                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
-                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
-                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
         ]);
     }
@@ -291,7 +206,7 @@ class AuthController
 
             // Admin check
             $adminUser = Database::queryOne(
-                'SELECT * FROM `User` WHERE email = :e AND role IN (\'ADMIN\', \'SUPERADMIN\')',
+                'SELECT * FROM "User" WHERE email = :e AND role IN (\'ADMIN\', \'SUPERADMIN\')',
                 [':e' => $email]
             );
             if ($adminUser) {
@@ -333,7 +248,7 @@ class AuthController
 
             // Regular user: find or create
             $user = Database::queryOne(
-                'SELECT * FROM `User` WHERE email = :e OR displayEmail = :e',
+                'SELECT * FROM "User" WHERE email = :e OR displayEmail = :e',
                 [':e' => $email]
             );
 
@@ -343,20 +258,20 @@ class AuthController
                 $now = date('Y-m-d H:i:s');
 
                 $id = Database::insert(
-                    'INSERT INTO `User`
+                    'INSERT INTO "User"
                      (name, email, passwordHash, role, referralCode, walletBalance,
                       passwordResetRequired, first_login, distributorId, createdAt, updatedAt)
-                     VALUES (:name, :email, :hash, \'USER\', :code, 0, 0, 0, :dist, :now1, :now2)',
+                     VALUES (:name, :email, :hash, \'USER\', :code, 0, 0, 0, :dist, :now, :now)',
                     [
                         ':name' => $name,
                         ':email' => $email,
                         ':hash' => $tempHash,
                         ':code' => $referralCode,
                         ':dist' => $distributorId ? (int) $distributorId : null,
-                        ':now1' => $now, ':now2' => $now,
+                        ':now' => $now,
                     ]
                 );
-                $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+                $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
                 AuditService::log('GOOGLE_REGISTER', (int) $user['id'], $req->ip, ['email' => $email]);
             }
 
@@ -376,9 +291,6 @@ class AuthController
                     'role' => $user['role'],
                     'referralCode' => $user['referralCode'],
                     'walletBalance' => (float) $user['walletBalance'],
-                    'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
-                    'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
-                    'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
                 ],
             ]);
         } catch (RuntimeException $e) {
@@ -396,7 +308,7 @@ class AuthController
             Response::error('Email is required', 400);
 
         $name = explode('@', $email)[0];
-        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
+        $user = Database::queryOne('SELECT * FROM "User" WHERE email = :e', [':e' => $email]);
 
         if (!$user) {
             $tempPassword = bin2hex(random_bytes(8)) . 'Aa1!';
@@ -405,19 +317,19 @@ class AuthController
             $now = date('Y-m-d H:i:s');
 
             $id = Database::insert(
-                'INSERT INTO `User`
+                'INSERT INTO "User"
                  (name, email, passwordHash, role, referralCode, walletBalance, first_login, distributorId, createdAt, updatedAt)
-                 VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, :dist, :now1, :now2)',
+                 VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, :dist, :now, :now)',
                 [
                     ':name' => $name,
                     ':email' => $email,
                     ':hash' => $passwordHash,
                     ':code' => $referralCode,
                     ':dist' => $distributorId ? (int) $distributorId : null,
-                    ':now1' => $now, ':now2' => $now,
+                    ':now' => $now,
                 ]
             );
-            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+            $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $id]);
             AuditService::log('TEMP_REGISTER', (int) $user['id'], $req->ip, ['email' => $email]);
         }
 
@@ -438,9 +350,6 @@ class AuthController
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
-                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
-                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
-                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
         ]);
     }
@@ -472,8 +381,8 @@ class AuthController
 
         $user = Database::queryOne(
             'SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, w.metadata AS wsMeta, p.name AS planName
-             FROM `User` u
-             LEFT JOIN `Workspace` w ON w.userId = u.id
+             FROM "User" u
+             LEFT JOIN "Workspace" w ON w.userId = u.id
              LEFT JOIN "Plan" p ON p.id = w.planId
              WHERE u.id = :id
              ORDER BY w.createdAt DESC
@@ -501,52 +410,7 @@ class AuthController
                 'walletBalance' => (float) $user['walletBalance'],
                 'isDisabled' => (bool) $user['isDisabled'],
                 'workspace' => $workspace,
-                'phone' => $user['phone'] ?? null,
-                'country' => $user['country'] ?? null,
-                'timezone' => $user['timezone'] ?? null,
-                'recoveryEmail' => $user['recoveryEmail'] ?? null,
-                'recoveryPhone' => $user['recoveryPhone'] ?? null,
-                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
-                'idRenameCount' => (int) ($user['idRenameCount'] ?? 0),
-                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
-                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
-        ]);
-    }
-
-    public function verifyResetToken(Request $req): void
-    {
-        $token = (string) ($req->query['token'] ?? '');
-        if (!$token) {
-            Response::error('Token is required', 400);
-        }
-        $link = Database::queryOne(
-            'SELECT * FROM "SecurityLink" WHERE token = :t',
-            [':t' => $token]
-        );
-        if (!$link || $link['status'] !== 'ACTIVE' || strtotime($link['expiresAt']) < time()) {
-            Response::error('This password reset link is invalid or has expired.', 400);
-        }
-        $email = '';
-        if ($link['role'] === 'USER') {
-            $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
-            $email = $u ? $u['email'] : '';
-        } else {
-            $d = Database::queryOne('SELECT email FROM "Distributor" WHERE id = :id', [':id' => $link['userId']]);
-            $email = $d ? $d['email'] : '';
-        }
-        $parts = explode('@', $email);
-        $masked = $email;
-        if (count($parts) === 2) {
-            $name = $parts[0];
-            $maskedName = strlen($name) <= 2 ? $name[0] . '*' : substr($name, 0, 2) . str_repeat('*', max(1, strlen($name) - 2));
-            $masked = $maskedName . '@' . $parts[1];
-        }
-        Response::json([
-            'valid' => true,
-            'email' => $masked,
-            'fullEmail' => $email,
-            'role' => $link['role'],
         ]);
     }
 
@@ -576,14 +440,9 @@ class AuthController
 
             if ($link['role'] === 'USER') {
                 Database::execute(
-                    'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+                    'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                     [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
                 );
-                $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
-                if ($u) {
-                    self::syncDistributorPassword($u['email'], $newHash, $now);
-                    GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
-                }
             } else {
                 Database::execute(
                     'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
@@ -602,13 +461,12 @@ class AuthController
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
         $now = date('Y-m-d H:i:s');
 
-        $user = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
+        $user = Database::queryOne('SELECT id FROM "User" WHERE email = :e', [':e' => $email]);
         if ($user) {
             Database::execute(
-                'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+                'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                 [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
             );
-            self::syncDistributorPassword($email, $newHash, $now);
             AuditService::log('FORGOT_PASSWORD_RESET', (int) $user['id'], $req->ip, ['email' => $email]);
             Response::json(['success' => true, 'message' => 'Password updated successfully']);
         }
@@ -630,75 +488,27 @@ class AuthController
     {
         $reqUser = $req->user;
         $currentPassword = (string) ($req->body['currentPassword'] ?? '');
-        $newPassword     = (string) ($req->body['newPassword']     ?? '');
-        $target          = (string) ($req->body['target']          ?? 'portal');
+        $newPassword = (string) ($req->body['newPassword'] ?? '');
 
-        if (!$reqUser) Response::error('Unauthorized', 401);
-        if (!in_array($target, ['portal', 'google', 'both'], true)) $target = 'portal';
-        if (strlen($newPassword) < 8) Response::error('Password must be at least 8 characters', 400);
+        if (!$reqUser)
+            Response::error('Unauthorized', 401);
 
-        // Distributor JWT uses negative userId
-        $isDistributor = $reqUser['role'] === 'DISTRIBUTOR' || $reqUser['userId'] < 0;
-        if ($isDistributor) {
-            $distId = abs((int) $reqUser['userId']);
-            $dist = Database::queryOne('SELECT * FROM "Distributor" WHERE id = :id', [':id' => $distId]);
-            if (!$dist || !$dist['passwordHash']) Response::error('Account not found', 404);
-            if (!password_verify($currentPassword, $dist['passwordHash'])) {
-                Response::error('Current password is incorrect', 400);
-            }
-            $now = date('Y-m-d H:i:s');
-            $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-            Database::execute(
-                'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
-                [':h' => $newHash, ':now' => $now, ':id' => $dist['id']]
-            );
-            // Sync to the linked User row if same email exists
-            self::syncDistributorPassword($dist['email'], $newHash, $now);
-            Response::json(['success' => true, 'portalUpdated' => true, 'googleUpdated' => false]);
-        }
-
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
-        if (!$user || !$user['passwordHash']) Response::error('User not found', 404);
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
+        if (!$user || !$user['passwordHash'])
+            Response::error('User not found', 404);
 
         if (!password_verify($currentPassword, $user['passwordHash'])) {
             Response::error('Current password is incorrect', 400);
         }
 
-        $portalUpdated = false;
-        $googleUpdated = false;
+        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
+        );
 
-        if ($target === 'portal' || $target === 'both') {
-            $now = date('Y-m-d H:i:s');
-            $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-            Database::execute(
-                'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
-                [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
-            );
-            self::syncDistributorPassword($user['email'], $newHash, $now);
-            $portalUpdated = true;
-        }
-
-        if ($target === 'google' || $target === 'both') {
-            $ws = Database::queryOne(
-                'SELECT googleCustomerId, metadata FROM `Workspace`
-                 WHERE userId = :uid AND status = \'ACTIVE\'
-                 ORDER BY createdAt DESC LIMIT 1',
-                [':uid' => $user['id']]
-            );
-            if ($ws) {
-                $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
-                if ($wsEmail && GoogleWorkspaceService::isProvisioned($wsEmail)) {
-                    $googleUpdated = GoogleWorkspaceService::updatePassword($wsEmail, $newPassword);
-                }
-            }
-        }
-
-        Response::json([
-            'success'       => true,
-            'portalUpdated' => $portalUpdated,
-            'googleUpdated' => $googleUpdated,
-        ]);
+        Response::json(['success' => true]);
     }
 
     public function setupWorkspacePassword(Request $req): void
@@ -712,12 +522,12 @@ class AuthController
             Response::error('Password must be at least 8 characters long.', 400);
         }
 
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
         if (!$user)
             Response::error('User not found', 404);
 
         $workspace = Database::queryOne(
-            'SELECT * FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\' ORDER BY createdAt DESC LIMIT 1',
+            'SELECT * FROM "Workspace" WHERE userId = :uid AND status = \'ACTIVE\' ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $user['id']]
         );
 
@@ -729,7 +539,7 @@ class AuthController
         $workspaceEmail = $wsMeta['email'] ?? $workspace['googleCustomerId'] ?? null;
 
         if (!$workspaceEmail || $workspaceEmail === 'PENDING' || !str_contains($workspaceEmail, '@')) {
-            if ($workspaceEmail === 'demo@' . APP_DOMAIN || !$workspaceEmail) {
+            if ($workspaceEmail === 'demo@webmydrive.com' || !$workspaceEmail) {
                 Response::json(['success' => true, 'message' => 'Demo Workspace password successfully configured.']);
             }
             Response::error('Could not find a valid Workspace email to update.', 400);
@@ -739,15 +549,14 @@ class AuthController
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE "User" SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
         );
-        self::syncDistributorPassword($user['email'], $newHash, $now);
 
         // Clear temp password from metadata
         $updatedMeta = json_encode(array_merge($wsMeta, ['tempPassword' => null, 'passwordSet' => true]));
         Database::execute(
-            'UPDATE `Workspace` SET metadata = :meta, updatedAt = :now WHERE id = :id',
+            'UPDATE "Workspace" SET metadata = :meta, updatedAt = :now WHERE id = :id',
             [':meta' => $updatedMeta, ':now' => $now, ':id' => $workspace['id']]
         );
 
@@ -779,7 +588,7 @@ class AuthController
 
         // Find user by email (must exist - created during checkout)
         $user = Database::queryOne(
-            'SELECT * FROM `User` WHERE email = :e',
+            'SELECT * FROM "User" WHERE email = :e',
             [':e' => $email]
         );
 
@@ -797,7 +606,7 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         Database::execute(
-            'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE "User" SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [
                 ':email' => $email,
                 ':hash' => $passwordHash,
@@ -838,39 +647,35 @@ class AuthController
             Response::error('Username is required', 400);
         }
 
-        $email = strtolower($username . '@' . APP_DOMAIN);
+        $email = strtolower($username . '@webmydrive.com');
 
         // Check availability
         $existing = Database::queryOne(
-            'SELECT id FROM `User` WHERE email = :e OR displayEmail = :e',
+            'SELECT id FROM "User" WHERE email = :e OR displayEmail = :e',
             [':e' => $email]
         );
         if ($existing) {
             Response::error('Username is already taken', 400);
         }
 
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $reqUser['userId']]);
+        $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $reqUser['userId']]);
         if (!$user) {
             Response::error('User not found', 404);
         }
 
         $workspace = Database::queryOne(
-            'SELECT * FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            'SELECT * FROM "Workspace" WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
             [':uid' => $user['id']]
         );
 
         $now = date('Y-m-d H:i:s');
-        $password = $req->body['password'] ?? '';
-        if (strlen($password) < 8) {
-            Response::error('Password must be at least 8 characters', 400);
-        }
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]);
+        $passwordHash = password_hash('Test_1123', PASSWORD_BCRYPT);
 
         Database::beginTransaction();
         try {
             // Update User table
             Database::execute(
-                'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
+                'UPDATE "User" SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
                 [
                     ':email' => $email,
                     ':hash' => $passwordHash,
@@ -885,7 +690,7 @@ class AuthController
                 $meta['email'] = $email;
                 $metaJson = json_encode($meta);
                 Database::execute(
-                    'UPDATE `Workspace` SET googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
+                    'UPDATE "Workspace" SET googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
                     [
                         ':email' => $email,
                         ':meta' => $metaJson,
@@ -906,142 +711,7 @@ class AuthController
         }
     }
 
-    // ── OTP-based forgot password ─────────────────────────────────────────────
-
-    public function forgotOtpRequest(Request $req): void
-    {
-        $wmdId = strtolower(trim((string)($req->body['wmdId'] ?? '')));
-        if (!$wmdId) Response::error('WebMyDrive ID required', 400);
-
-        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@' . APP_DOMAIN;
-
-        $user = Database::queryOne(
-            'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
-            [':e1' => $email, ':e2' => $email]
-        );
-        if (!$user) Response::error('Account not found', 404);
-
-        $recoveryEmail = $user['recoveryEmail'] ?? null;
-        if (!$recoveryEmail) {
-            Response::json(['noRecovery' => true]);
-            return;
-        }
-
-        // Invalidate any previous OTPs for this user
-        Database::execute(
-            "UPDATE \"SecurityLink\" SET status = 'USED' WHERE userId = :uid AND status = 'ACTIVE' AND role = 'OTP_RESET'",
-            [':uid' => $user['id']]
-        );
-
-        // Generate 6-digit OTP, store in SecurityLink table
-        $otp = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-        $expiresAt = date('Y-m-d H:i:s', time() + 600);
-
-        Database::insert(
-            "INSERT INTO \"SecurityLink\" (userId, token, role, status, expiresAt)
-             VALUES (:uid, :otp, 'OTP_RESET', 'ACTIVE', :exp)",
-            [':uid' => $user['id'], ':otp' => $otp, ':exp' => $expiresAt]
-        );
-
-        // Send OTP via email using authenticated SMTP
-        $name = $user['name'] ?: 'User';
-        EmailService::sendOtpEmail($recoveryEmail, $name, $otp);
-
-        AuditService::log('FORGOT_OTP_REQUESTED', (int) $user['id'], $req->ip, ['email' => $email]);
-        Response::json([
-            'maskedEmail' => self::maskEmail($recoveryEmail),
-            'otp' => $otp,
-        ]);
-    }
-
-    public function forgotOtpVerify(Request $req): void
-    {
-        $wmdId       = strtolower(trim((string)($req->body['wmdId'] ?? '')));
-        $otp         = trim((string)($req->body['otp'] ?? ''));
-        $newPassword = (string)($req->body['newPassword'] ?? '');
-
-        if (!$wmdId || !$otp || !$newPassword) Response::error('All fields are required', 400);
-        if (strlen($newPassword) < 8) Response::error('Password must be at least 8 characters', 400);
-
-        $email = str_contains($wmdId, '@') ? $wmdId : $wmdId . '@' . APP_DOMAIN;
-
-        $user = Database::queryOne(
-            'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
-            [':e1' => $email, ':e2' => $email]
-        );
-        if (!$user) Response::error('Account not found', 404);
-
-        $link = Database::queryOne(
-            "SELECT * FROM \"SecurityLink\" WHERE userId = :uid AND token = :otp AND role = 'OTP_RESET' AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1",
-            [':uid' => $user['id'], ':otp' => $otp]
-        );
-
-        if (!$link || strtotime($link['expiresAt']) < time()) {
-            Response::error('Invalid or expired OTP. Please request a new one.', 400);
-        }
-
-        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-        $now = date('Y-m-d H:i:s');
-
-        Database::execute(
-            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
-            [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
-        );
-        self::syncDistributorPassword($user['email'], $newHash, $now);
-
-        Database::execute(
-            "UPDATE \"SecurityLink\" SET status = 'USED', usedAt = :now WHERE id = :id",
-            [':now' => $now, ':id' => $link['id']]
-        );
-
-        AuditService::log('FORGOT_OTP_VERIFIED', (int) $user['id'], $req->ip, ['email' => $email]);
-        Response::json(['success' => true, 'message' => 'Password reset successfully']);
-    }
-
     // ── Private helpers ───────────────────────────────────────────────────────
-
-    /**
-     * Sync a password hash to both User and Distributor rows that share the same email,
-     * so all login paths stay in sync after any password change.
-     */
-    private static function syncDistributorPassword(string $email, string $newHash, string $now): void
-    {
-        Database::execute(
-            'UPDATE "Distributor" SET passwordHash = :h, updatedAt = :now WHERE email = :e',
-            [':h' => $newHash, ':now' => $now, ':e' => $email]
-        );
-        Database::execute(
-            'UPDATE `User` SET passwordHash = :h, updatedAt = :now WHERE email = :e',
-            [':h' => $newHash, ':now' => $now, ':e' => $email]
-        );
-    }
-
-    private static function maskEmail(string $email): string
-    {
-        if (!str_contains($email, '@')) return $email;
-        [$local, $domain] = explode('@', $email, 2);
-        $localLen = strlen($local);
-        if ($localLen <= 3) {
-            $maskedLocal = $local[0] . str_repeat('*', max(1, $localLen - 1));
-        } elseif ($localLen <= 6) {
-            $maskedLocal = substr($local, 0, 2) . str_repeat('*', $localLen - 3) . substr($local, -1);
-        } else {
-            $show    = min(3, max(1, (int) floor($localLen * 0.3)));
-            $endShow = min(2, max(1, (int) floor($localLen * 0.2)));
-            $maskedLocal = substr($local, 0, $show)
-                         . str_repeat('*', $localLen - $show - $endShow)
-                         . substr($local, -$endShow);
-        }
-        $dotPos  = strrpos($domain, '.');
-        if ($dotPos === false) return $maskedLocal . '@' . $domain;
-        $tld     = substr($domain, $dotPos);
-        $domName = substr($domain, 0, $dotPos);
-        $domLen  = strlen($domName);
-        $maskedDom = $domName[0] . str_repeat('*', max(1, $domLen - 1)) . $tld;
-        return $maskedLocal . '@' . $maskedDom;
-    }
-
-
 
     /**
      * Verify a Google ID token via Google's tokeninfo endpoint (no SDK).
@@ -1093,7 +763,7 @@ class AuthController
 
         // 1. Look up user by email
         $user = Database::queryOne(
-            'SELECT * FROM `User` WHERE email = :email',
+            'SELECT * FROM "User" WHERE email = :email',
             [':email' => $email]
         );
 
@@ -1109,15 +779,15 @@ class AuthController
             }
 
             // User should have been created by processPayment — re-check
-            $user = Database::queryOne('SELECT * FROM `User` WHERE email = :email', [':email' => $email]);
+            $user = Database::queryOne('SELECT * FROM "User" WHERE email = :email', [':email' => $email]);
             if (!$user) {
-                Response::error('Account setup incomplete. Please contact support@' . APP_DOMAIN . '.', 404);
+                Response::error('Account setup incomplete. Please contact support@webmydrive.com.', 404);
             }
         }
 
         // 3. Check they have an active subscription or completed order
         $hasOrder = Database::queryOne(
-            'SELECT id FROM `Order` WHERE userId = :uid AND status IN (\'COMPLETED\', \'PAID\') LIMIT 1',
+            'SELECT id FROM "Order" WHERE userId = :uid AND status IN (\'COMPLETED\', \'PAID\') LIMIT 1',
             [':uid' => $user['id']]
         );
         $hasSubscription = Database::queryOne(

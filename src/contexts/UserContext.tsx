@@ -1,8 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { APP_DOMAIN } from "@/lib/api-config";
-
 
 export interface UserFile {
     id: number;
@@ -25,42 +23,6 @@ export interface UserProfile {
     referralCode?: string;
     walletBalance?: number;
     workspace?: { status: string; planId?: number; plan?: { name: string } } | null;
-    phone?: string;
-    country?: string;
-    timezone?: string;
-    recoveryEmail?: string;
-    recoveryPhone?: string;
-    hasAdminAccess?: boolean;
-    idRenameCount?: number;
-    userRights?: UserRights;
-}
-
-export interface UserRights {
-    // ── 12 User Operations (from Admin Users dropdown) ──
-    canEditProfile?: boolean;
-    canRenameId?: boolean;
-    canManageAliases?: boolean;
-    canSetNewPassword?: boolean;
-    canGenerateResetLink?: boolean;
-    canManage2FABackupCodes?: boolean;
-    canDriveBinRecovery?: boolean;
-    canManageSendAs?: boolean;
-    canManageSharedDrives?: boolean;
-    canSuspendUser?: boolean;
-    canForceLogout?: boolean;
-    canDeleteUser?: boolean;
-
-    // ── Self-Service & Portal Privileges ──
-    canManage2FA?: boolean;
-    canChangePassword?: boolean;
-    canManageSessions?: boolean;
-    canManageForwarding?: boolean;
-    canRefreshStorage?: boolean;
-    canAccessWorkspaceApps?: boolean;
-    canAccessDriveShortcuts?: boolean;
-    canManageDomainUsers?: boolean;
-    canAccessReferrals?: boolean;
-    canEarnCommissions?: boolean;
 }
 
 interface UserContextType {
@@ -106,13 +68,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
             referralCode: data?.user?.referralCode,
             walletBalance: data?.user?.walletBalance,
             workspace: data?.user?.workspace ?? prev.workspace,
-            phone: data?.user?.phone ?? prev.phone,
-            country: data?.user?.country ?? prev.country,
-            timezone: data?.user?.timezone ?? prev.timezone,
-            recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
-            recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
-            hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
-            userRights: data?.user?.userRights ?? prev.userRights,
         }));
     };
 
@@ -140,7 +95,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             .then(applyMeResponse)
             .catch(() => {
                 if (token.startsWith("DEMO_")) {
-                    const demoEmail = localStorage.getItem("wmd_demo_email") || sessionStorage.getItem("wmd_demo_email") || `demo@${APP_DOMAIN}`;
+                    const demoEmail = localStorage.getItem("wmd_demo_email") || sessionStorage.getItem("wmd_demo_email") || "demo@webmydrive.com";
                     applyMeResponse({
                         user: { id: 999999, email: demoEmail, name: demoEmail.split("@")[0], role: "USER", walletBalance: 0, referralCode: "DEMO123", workspace: { status: "ACTIVE", plan: { name: "Pro" } } }
                     });
@@ -188,7 +143,6 @@ export function UserProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
         sessionStorage.removeItem("wmd_admin_auth");
-        localStorage.removeItem("wmd_pending_ref");
     };
 
     const addFile = (file: UserFile) => {

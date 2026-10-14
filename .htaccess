@@ -1,33 +1,12 @@
-<IfModule mod_headers.c>
-  <FilesMatch "(index\.html|index\.htm)$">
-    Header set Cache-Control "no-cache, no-store, must-revalidate, max-age=0"
-    Header set Pragma "no-cache"
-    Header set Expires "0"
-  </FilesMatch>
-</IfModule>
-
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /
-
+  RewriteBase /WebMyDrive/demo/1/
+  
   # If the requested file or directory exists, serve it directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
-
-  # Route /api/* requests to backend/public/index.php
-  RewriteCond %{REQUEST_URI} ^/api/
-  RewriteRule ^api/(.*)$ backend/public/index.php [QSA,L]
-
-  # Don't rewrite backend API requests
-  RewriteCond %{REQUEST_URI} !^/backend/
-
+  
   # Fallback rule for React Router to index.html
   RewriteRule ^ index.html [QSA,L]
 </IfModule>
-
-Options -Indexes
-
-# php -- BEGIN cPanel-generated handler, do not edit
-# This domain inherits the "PHP" package.
-# php -- END cPanel-generated handler, do not edit

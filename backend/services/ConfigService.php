@@ -28,19 +28,11 @@ class ConfigService
     public static function defaultUserReferralConfig(): array
     {
         return [
-            'planDiscountSlabs' => [
-                'Basic'           => ['referredDiscount' => 0.10,  'referrerCredit' => 0.05],
-                'Professional'    => ['referredDiscount' => 0.20,  'referrerCredit' => 0.05],
-                'Premium'         => ['referredDiscount' => 0.40,  'referrerCredit' => 0.075],
-                'Enterprise'      => ['referredDiscount' => 0.40,  'referrerCredit' => 0.075],
-                'Enterprise Plus' => ['referredDiscount' => 0.10,  'referrerCredit' => 0.10],
-            ],
-            // Level-2 (upline): when B refers C, A (who referred B) gets this % of C's order
-            'level2CreditRate' => 0.01,
-            'level2Enabled' => true,
-            'paidAdsDiscountRate' => 0.20,
-            'creditExpiryMonths' => 24,
+            'referrerCreditRate' => 0.05,
+            'referredDiscountRate' => 0.025,
+            'decaySchedule' => [0.05, 0.04, 0.03, 0.02, 0.01, 0],
             'nudgeThreshold' => 5,
+            'upgradeFeeDiscount' => 0,
             'allowNewReferrals' => true,
             'disableReferralsFromDate' => null,
             'existingReferralsOnDisable' => 'CONTINUE_DECAY',
@@ -51,65 +43,26 @@ class ConfigService
     {
         return [
             'tiers' => [
-                ['name' => 'Starter',  'newOrdersThreshold' => 0,      'renewalThreshold' => 0,      'rate' => 0],
-                ['name' => 'Silver',   'newOrdersThreshold' => 50000,   'renewalThreshold' => 30000,  'rate' => 0.10],
-                ['name' => 'Gold',     'newOrdersThreshold' => 100000,  'renewalThreshold' => 75000,  'rate' => 0.15],
-                ['name' => 'Platinum', 'newOrdersThreshold' => 200000,  'renewalThreshold' => 150000, 'rate' => 0.20],
+                ['name' => 'Starter', 'threshold' => 0, 'rate' => 0.10],
+                ['name' => 'Silver', 'threshold' => 100000, 'rate' => 0.15],
+                ['name' => 'Gold', 'threshold' => 300000, 'rate' => 0.20],
             ],
+            'annualFee' => 5000,
+            'feeRefundTier' => 'Silver',
+            'tiersDroppedPerYear' => 1,
+            'decayMultipliers' => [1.0, 0.8, 0.6, 0.4, 0.2, 0],
             'allowNewSignups' => true,
             'disableProgramFromDate' => null,
             'existingOnDisable' => 'CONTINUE',
-            'promoDiscounts' => [
-                'Basic'           => 10,
-                'Professional'    => 20,
-                'Premium'         => 40,
-                'Enterprise'      => 40,
-                'Enterprise Plus' => 10,
-            ],
-            'referrerCredits' => [
-                'Basic'           => 5,
-                'Professional'    => 5,
-                'Premium'         => 7.5,
-                'Enterprise'      => 7.5,
-                'Enterprise Plus' => 10,
-            ],
-            'payoutConfig' => [
-                'tdsEnabled'      => false,
-                'tdsRate'         => 10,
-                'minPayoutAmount' => 500,
-            ],
         ];
     }
 
     public static function defaultWalletConfig(): array
     {
         return [
-            'distributorMinBalance' => 0,
-            'payoutThreshold' => 500,
-            'deactivationWalletForfeit' => true,
-        ];
-    }
-
-    /**
-     * Returns ['referredDiscount' => float, 'referrerCredit' => float] for a plan name.
-     * Falls back to global referredDiscountRate / referrerCreditRate if plan not in slabs.
-     */
-    public static function getPlanReferralSlab(string $planName): array
-    {
-        $config = self::getUserReferralConfig();
-        $slabs  = $config['planDiscountSlabs'] ?? [];
-        // Normalise full plan name to short key: "Cloud Storage - Premium" → "Premium"
-        $shortName = trim((string) preg_replace('/^Cloud Storage\s*[-–]\s*/i', '', $planName));
-        $key = isset($slabs[$planName]) ? $planName : (isset($slabs[$shortName]) ? $shortName : null);
-        if ($key !== null) {
-            return [
-                'referredDiscount' => (float) $slabs[$key]['referredDiscount'],
-                'referrerCredit'   => (float) $slabs[$key]['referrerCredit'],
-            ];
-        }
-        return [
-            'referredDiscount' => (float) ($config['referredDiscountRate'] ?? 0.10),
-            'referrerCredit'   => (float) ($config['referrerCreditRate']   ?? 0.05),
+            'distributorMinBalance' => 2000,
+            'payoutThreshold' => 5000,
+            'lapseWalletForfeit' => true,
         ];
     }
 
@@ -118,14 +71,11 @@ class ConfigService
     public static function getConfig(string $key, array $default): array
     {
         $row = Database::queryOne(
-            'SELECT value FROM "AdminConfig" WHERE `key` = :key',
+            'SELECT value FROM "AdminConfig" WHERE key = :key',
             [':key' => $key]
         );
-        if (!$row) {
-            // Persist default immediately so DB is always the source of truth
-            self::setConfig($key, $default);
+        if (!$row)
             return $default;
-        }
         $parsed = json_decode($row['value'], true);
         return is_array($parsed) ? $parsed : $default;
     }
@@ -150,141 +100,18 @@ class ConfigService
         return self::getConfig('WALLET_SETTINGS', self::defaultWalletConfig());
     }
 
-    public static function defaultRolePermissions(): array
-    {
-        return [
-            'ADMIN' => [
-                'dashboard'               => 'full',
-                'users'                   => 'limited',
-                'googleUsers'             => 'limited',
-                'plans'                   => 'read',
-                'orders'                  => 'read',
-                'referralEngine'          => 'read',
-                'vouchers'                => 'full',
-                'distributors'            => 'limited',
-                'distributorApplications' => 'full',
-                'distributorPayouts'      => 'full',
-                'importUsers'             => 'limited',
-                'assignDistributor'       => 'full',
-                'auditLogs'               => 'read',
-                'settings'                => 'none',
-                'changePlan'              => 'full',
-                'renewals'                => 'full',
-                'invoices'                => 'full',
-            ],
-        ];
-    }
-
-    public static function getRolePermissions(): array
-    {
-        return self::getConfig('ROLE_PERMISSIONS', self::defaultRolePermissions());
-    }
-
-    public static function defaultUserRightsConfig(): array
-    {
-        return [
-            // User Operations (from Admin Users dropdown)
-            'canEditProfile'          => true,
-            'canRenameId'             => true,
-            'canManageAliases'        => true,
-            'canSetNewPassword'       => true,
-            'canGenerateResetLink'    => true,
-            'canManage2FABackupCodes' => true,
-            'canDriveBinRecovery'     => true,
-            'canManageSendAs'         => true,
-            'canManageSharedDrives'   => true,
-            'canSuspendUser'          => true,
-            'canForceLogout'          => true,
-            'canDeleteUser'           => true,
-
-            // Self-Service & Portal Privileges
-            'canManage2FA'            => true,
-            'canChangePassword'       => true,
-            'canManageSessions'       => true,
-            'canManageForwarding'     => true,
-            'canRefreshStorage'       => true,
-            'canAccessWorkspaceApps'  => true,
-            'canAccessDriveShortcuts' => true,
-            'canManageDomainUsers'    => true,
-            'canAccessReferrals'      => true,
-            'canEarnCommissions'      => true,
-        ];
-    }
-
-    public static function getUserRightsConfig(): array
-    {
-        return self::getConfig('USER_RIGHTS_SETTINGS', self::defaultUserRightsConfig());
-    }
-
-    public static function getEffectiveUserRights(?int $userId = null, string $role = 'USER'): array
-    {
-        if (strtoupper($role) === 'SUPERADMIN') {
-            $all = self::defaultUserRightsConfig();
-            foreach ($all as $k => $v) {
-                $all[$k] = true;
-            }
-            return $all;
-        }
-
-        $base = array_merge(self::defaultUserRightsConfig(), self::getUserRightsConfig());
-
-        if ($userId) {
-            $u = Database::queryOne('SELECT rights FROM `User` WHERE id = :id', [':id' => $userId]);
-            if ($u && !empty($u['rights'])) {
-                $decoded = json_decode($u['rights'], true);
-                if (is_array($decoded)) {
-                    return array_merge($base, $decoded);
-                }
-            }
-        }
-
-        return $base;
-    }
-
-    public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array
-    {
-        if (strtoupper($role) === 'SUPERADMIN') {
-            $allModules = [
-                'dashboard', 'users', 'googleUsers', 'plans', 'orders',
-                'referralEngine', 'vouchers', 'distributors', 'distributorApplications',
-                'distributorPayouts', 'importUsers', 'assignDistributor',
-                'auditLogs', 'settings', 'changePlan', 'renewals', 'invoices',
-            ];
-            $res = [];
-            foreach ($allModules as $m) {
-                $res[$m] = 'full';
-            }
-            return $res;
-        }
-
-        $rolePerms = self::getRolePermissions();
-        $adminPerms = $rolePerms['ADMIN'] ?? self::defaultRolePermissions()['ADMIN'];
-
-        if ($userId) {
-            $u = Database::queryOne('SELECT permissions FROM `User` WHERE id = :id', [':id' => $userId]);
-            if ($u && !empty($u['permissions'])) {
-                $decoded = json_decode($u['permissions'], true);
-                if (is_array($decoded)) {
-                    return array_merge($adminPerms, $decoded);
-                }
-            }
-        }
-
-        return $adminPerms;
-    }
-
     // ── Write ─────────────────────────────────────────────────────────────────
 
     public static function setConfig(string $key, array $value): void
     {
-        $json = json_encode($value, JSON_PRESERVE_ZERO_FRACTION);
+        $json = json_encode($value);
         $now = date('Y-m-d H:i:s');
 
-        // MySQL UPSERT
+        // SQLite UPSERT
         Database::execute(
-            'INSERT INTO "AdminConfig" (`key`, value, updatedAt)
+            'INSERT INTO "AdminConfig" (key, value, updatedAt)
              VALUES (:key, :value, :now)
-             ON DUPLICATE KEY UPDATE value = VALUES(value), updatedAt = VALUES(updatedAt)',
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt',
             [':key' => $key, ':value' => $json, ':now' => $now]
         );
     }

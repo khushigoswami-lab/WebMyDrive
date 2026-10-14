@@ -21,12 +21,6 @@ declare(strict_types=1);
 
 class ReferralController
 {
-    /** Extract short plan name for promoDiscounts lookup: "Cloud Storage - Premium" → "Premium" */
-    private static function shortPlanName(string $planName): string
-    {
-        return trim((string) preg_replace('/^Cloud Storage\s*[-–]\s*/i', '', $planName));
-    }
-
     public function getDashboard(Request $req): void
     {
         $userId = $req->user['userId'] ?? null;
@@ -56,7 +50,7 @@ class ReferralController
             Response::error('Unauthorized', 401);
 
         $orders = Database::query(
-            'SELECT o.*, p.name AS planName FROM `Order` o LEFT JOIN "Plan" p ON p.id = o.planId WHERE o.userId = :uid ORDER BY o.createdAt DESC',
+            'SELECT o.*, p.name AS planName FROM "Order" o LEFT JOIN "Plan" p ON p.id = o.planId WHERE o.userId = :uid ORDER BY o.createdAt DESC',
             [':uid' => $userId]
         );
         Response::json(['orders' => $orders]);
@@ -74,7 +68,7 @@ class ReferralController
                 Response::json(['success' => true, 'role' => 'DISTRIBUTOR', 'percent' => ($cfg['defaultCommissionRate'] ?? 0.08) * 100]);
             }
         } elseif ($uid) {
-            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => (int) $uid]);
+            $user = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => (int) $uid]);
             if ($user && !(bool) $user['isDisabled']) {
                 $cfg = ConfigService::getGlobalPlanConfig();
                 Response::json(['success' => true, 'role' => 'USER', 'percent' => (float) $cfg['customerDiscountRate'] * 100]);
@@ -86,57 +80,12 @@ class ReferralController
 
     public function validatePromoCode(Request $req): void
     {
-        $promoCode = trim((string) ($req->body['promoCode'] ?? ($req->query['code'] ?? ($req->query['promoCode'] ?? ''))));
-        $planName  = trim((string) ($req->body['planName'] ?? ($req->query['planName'] ?? '')));
-        if (!$planName && !empty($req->query['planId'])) {
-            $p = Database::queryOne('SELECT name FROM "Plan" WHERE id = :id', [':id' => (int)$req->query['planId']]);
-            if ($p) $planName = $p['name'];
-        }
-
+        $promoCode = trim((string) ($req->body['promoCode'] ?? ''));
         if (!$promoCode)
             Response::error('Promo code required', 400);
 
         if (strtoupper($promoCode) === 'DEMO123') {
-            Response::json(['success' => true, 'valid' => true, 'discountPct' => 0]);
-        }
-
-        // Check distributor promo code (PromoCode linked via DistributorPromoCode)
-        $promoRow = Database::queryOne(
-            'SELECT pc.*, dpc.distributorId FROM `PromoCode` pc
-             JOIN `DistributorPromoCode` dpc ON dpc.promoCodeId = pc.id
-             WHERE pc.code = :code AND LOWER(pc.status) = \'active\' AND dpc.isActive = 1
-               AND (pc.expiresAt IS NULL OR pc.expiresAt > NOW())
-             LIMIT 1',
-            [':code' => strtoupper($promoCode)]
-        );
-        if ($promoRow) {
-            $config = ConfigService::getDistributorConfig();
-            $discountPct = (float)($config['promoDiscounts'][self::shortPlanName($planName)] ?? 0);
-            Response::json([
-                'success' => true,
-                'valid' => true,
-                'discountPct' => $discountPct,
-                'type' => 'DISTRIBUTOR_PROMO',
-                'distributorId' => (int)$promoRow['distributorId'],
-            ]);
-        }
-
-        // Check standalone promo code (not linked to a distributor)
-        $standalonePromo = Database::queryOne(
-            'SELECT * FROM `PromoCode`
-             WHERE code = :code AND LOWER(status) = \'active\'
-               AND (expiresAt IS NULL OR expiresAt > NOW())
-               AND (usesLimit IS NULL OR usesCount < usesLimit)
-             LIMIT 1',
-            [':code' => strtoupper($promoCode)]
-        );
-        if ($standalonePromo) {
-            Response::json([
-                'success'     => true,
-                'valid'       => true,
-                'discountPct' => (float) $standalonePromo['discountPercent'],
-                'type'        => 'PROMO_CODE',
-            ]);
+            Response::json(['success' => true, 'discountPct' => 0]);
         }
 
         $validLink = ReferralLinkService::validateCode($promoCode);
@@ -150,15 +99,7 @@ class ReferralController
             Response::error('Code not valid', 400);
         }
 
-        if ($validLink['role'] === 'DISTRIBUTOR') {
-            $distCfg = ConfigService::getDistributorConfig();
-            $discountPct = (float)($distCfg['promoDiscounts'][self::shortPlanName($planName)] ?? 0);
-            Response::json(['success' => true, 'valid' => true, 'discountPct' => $discountPct, 'type' => 'DISTRIBUTOR_REF']);
-        }
-
-        // USER referral link — discount from plan slab
-        $slab = ConfigService::getPlanReferralSlab($planName);
-        Response::json(['success' => true, 'valid' => true, 'discountPct' => $slab['referredDiscount'] * 100, 'type' => 'USER_REF']);
+        Response::json(['success' => true, 'discountPct' => 0]);
     }
 
     public function createCheckoutSession(Request $req): void
@@ -174,7 +115,7 @@ class ReferralController
         if (!$planId)
             Response::error('planId is required', 400);
 
-        $buyer = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        $buyer = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $userId]);
         if (!$buyer)
             Response::error('User not found', 404);
         if ($buyer['isDisabled'])
@@ -197,7 +138,6 @@ class ReferralController
         $discountedAmount = $amountINR;
         $discountPct = 0;
         $finalReferralKey = null;
-        $now = date('Y-m-d H:i:s');
 
         // ── 1. Referral context (URL referral — no discount) ──────────────────
         if (!empty($referralContext['id']) && !empty($referralContext['role'])) {
@@ -212,7 +152,7 @@ class ReferralController
                     $finalReferralKey = "DIST_{$dist['id']}:{$link['code']}";
                 }
             } elseif ($refRole === 'USER') {
-                $usr = Database::queryOne('SELECT id FROM `User` WHERE id = :id', [':id' => $refId]);
+                $usr = Database::queryOne('SELECT id FROM "User" WHERE id = :id', [':id' => $refId]);
                 if ($usr) {
                     if ((int) $usr['id'] === $userId)
                         Response::error('You cannot use your own referral link.', 400);
@@ -220,69 +160,39 @@ class ReferralController
                 }
             }
         }
-        // ── 2. Promo code ─────────────────────────────────────────────────────
+        // ── 2. Promo code (no buyer discount per design) ─────────────────────
         elseif ($promoCode) {
-            $cleanCode = strtoupper(trim($promoCode));
+            $cleanCode = trim($promoCode);
 
-            if ($cleanCode !== 'DEMO123') {
-                // Check distributor promo code first
-                $distPromoRow = Database::queryOne(
-                    'SELECT pc.*, dpc.distributorId FROM `PromoCode` pc
-                     JOIN `DistributorPromoCode` dpc ON dpc.promoCodeId = pc.id
-                     WHERE pc.code = :code AND LOWER(pc.status) = \'active\' AND dpc.isActive = 1
-                       AND (pc.expiresAt IS NULL OR pc.expiresAt > NOW())
-                     LIMIT 1',
-                    [':code' => $cleanCode]
-                );
+            if (strtoupper($cleanCode) !== 'DEMO123') {
+                $validLink = ReferralLinkService::validateCode($cleanCode);
+                if (!$validLink) {
+                    $expired = Database::queryOne(
+                        'SELECT id FROM "ReferralLink" WHERE code = :code AND status IN (\'USED\', \'EXPIRED\')',
+                        [':code' => $cleanCode]
+                    );
+                    if ($expired)
+                        Response::error('This referral link has expired.', 400);
+                    Response::error("Referral code \"$cleanCode\" is not valid.", 400);
+                }
 
-                if ($distPromoRow) {
-                    $distConfig = ConfigService::getDistributorConfig();
-                    $discountPct = (float)($distConfig['promoDiscounts'][self::shortPlanName($plan['name'])] ?? 0);
-                    if ($discountPct > 0) {
-                        $discountedAmount = round($amountINR * (1 - $discountPct / 100), 2);
-                    }
-                    $finalReferralKey = "DIST_{$distPromoRow['distributorId']}:{$cleanCode}";
-
-                    if ($distPromoRow['usesLimit'] !== null) {
-                        Database::execute(
-                            'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = :now WHERE id = :id',
-                            [':now' => $now ?? date('Y-m-d H:i:s'), ':id' => $distPromoRow['id']]
-                        );
-                    }
+                if ($validLink['role'] === 'DISTRIBUTOR') {
+                    $finalReferralKey = "DIST_{$validLink['referrerId']}:{$validLink['code']}";
                 } else {
-                    $validLink = ReferralLinkService::validateCode($cleanCode);
-                    if (!$validLink) {
-                        $expired = Database::queryOne(
-                            'SELECT id FROM "ReferralLink" WHERE code = :code AND status IN (\'USED\', \'EXPIRED\')',
-                            [':code' => $cleanCode]
-                        );
-                        if ($expired)
-                            Response::error('This referral link has expired.', 400);
-                        Response::error("Referral code \"$cleanCode\" is not valid.", 400);
+                    if ((int) $validLink['referrerId'] === $userId) {
+                        Response::error('You cannot use your own referral code.', 400);
                     }
-
-                    if ($validLink['role'] === 'DISTRIBUTOR') {
-                        $distConfig = ConfigService::getDistributorConfig();
-                        $discountPct = (float)($distConfig['promoDiscounts'][self::shortPlanName($plan['name'])] ?? 0);
-                        if ($discountPct > 0) {
-                            $discountedAmount = round($amountINR * (1 - $discountPct / 100), 2);
-                        }
-                        $finalReferralKey = "DIST_{$validLink['referrerId']}:{$validLink['code']}";
-                    } else {
-                        if ((int) $validLink['referrerId'] === $userId) {
-                            Response::error('You cannot use your own referral code.', 400);
-                        }
-                        $finalReferralKey = $validLink['code'];
-                    }
+                    $finalReferralKey = $validLink['code'];
                 }
             }
         }
 
         // ── Create pending order ──────────────────────────────────────────────
+        $now = date('Y-m-d H:i:s');
         $orderId = Database::insert(
-            'INSERT INTO `Order` (userId, planId, amount, currency, status, createdAt, updatedAt)
-             VALUES (:uid, :pid, :amt, \'INR\', \'PENDING\', :now1, :now2)',
-            [':uid' => $userId, ':pid' => (int) $planId, ':amt' => $discountedAmount, ':now1' => $now, ':now2' => $now]
+            'INSERT INTO "Order" (userId, planId, amount, currency, status, createdAt, updatedAt)
+             VALUES (:uid, :pid, :amt, \'INR\', \'PENDING\', :now, :now)',
+            [':uid' => $userId, ':pid' => (int) $planId, ':amt' => $discountedAmount, ':now' => $now]
         );
 
         // Store referral key in audit log (persistent, PHP-process-safe)
@@ -294,26 +204,18 @@ class ReferralController
             ]);
         }
 
-        // Create Zoho payment session
-        $referenceNumber = 'WMD-' . strtoupper(bin2hex(random_bytes(5)));
-        $session = ZohoPaymentService::createSession(
-            $discountedAmount,
-            $referenceNumber,
-            "{$plan['name']} — {$billingPeriod}"
-        );
-        $zohoSessionId = $session['id'] ?? '';
-        Database::execute('UPDATE `Order` SET gatewayTxId = :sid WHERE id = :id', [':sid' => $zohoSessionId, ':id' => $orderId]);
+        // Create Razorpay order
+        $rzpOrder = RazorpayService::createOrder($discountedAmount, (string) $orderId);
 
         Response::json([
-            'success'            => true,
-            'orderId'            => $orderId,
-            'payments_session_id'=> $zohoSessionId,
-            'account_id'         => ZOHO_PAYMENTS_ACCOUNT_ID,
-            'api_key'            => ZOHO_PAYMENTS_API_KEY,
-            'referenceNumber'    => $referenceNumber,
-            'amount'             => $discountedAmount,
-            'originalAmount'     => $amountINR,
-            'discountPct'        => (int) round($discountPct * 100),
+            'success' => true,
+            'orderId' => $orderId,
+            'rzpOrderId' => $rzpOrder['id'],
+            'amount' => $discountedAmount,
+            'originalAmount' => $amountINR,
+            'discountPct' => (int) round($discountPct * 100),
+            'razorpayKeyId' => RAZORPAY_KEY_ID,
+            'isDemoMode' => RazorpayService::isDemoMode(),
         ]);
     }
 
@@ -324,42 +226,62 @@ class ReferralController
             Response::error('Unauthorized', 401);
 
         $orderId = $req->body['orderId'] ?? null;
-        if (!$orderId) Response::error('orderId is required', 400);
+        $razorpay_payment_id = (string) ($req->body['razorpay_payment_id'] ?? '');
+        $razorpay_order_id = (string) ($req->body['razorpay_order_id'] ?? '');
+        $razorpay_signature = (string) ($req->body['razorpay_signature'] ?? '');
+
+        if (!$orderId || !$razorpay_payment_id || !$razorpay_order_id || !$razorpay_signature) {
+            Response::error('Missing required payment verification fields', 400);
+        }
 
         $orderIdNum = (int) $orderId;
 
-        $order = Database::queryOne('SELECT * FROM `Order` WHERE id = :id', [':id' => $orderIdNum]);
-        if (!$order) Response::error('Order not found', 404);
-        if ((int) $order['userId'] !== $userId) Response::error('Forbidden', 403);
+        // Verify signature
+        $isValid = RazorpayService::verifySignature($razorpay_order_id, $razorpay_payment_id, $razorpay_signature);
+        if (!$isValid) {
+            AuditService::log('PAYMENT_SIGNATURE_INVALID', $userId, null, ['razorpay_payment_id' => $razorpay_payment_id]);
+            Response::error('Invalid payment signature', 400);
+        }
+
+        $order = Database::queryOne('SELECT * FROM "Order" WHERE id = :id', [':id' => $orderIdNum]);
+        if (!$order)
+            Response::error('Order not found', 404);
+        if ((int) $order['userId'] !== $userId)
+            Response::error('Forbidden', 403);
 
         if ($order['status'] === 'PAID')
             Response::json(['success' => true, 'message' => 'Payment already recorded']);
-        if (in_array($order['status'], ['FAILED', 'REFUNDED']))
+        if (in_array($order['status'], ['FAILED', 'REFUNDED'])) {
             Response::error("Order is in terminal state: {$order['status']}", 400);
+        }
 
-        // Verify payment via Zoho
-        $sessionId = $order['gatewayTxId'] ?? '';
-        if (!$sessionId) Response::error('No payment session found for this order', 400);
-        $sessionStatus = ZohoPaymentService::getSessionStatus($sessionId);
-        if ($sessionStatus !== 'paid') Response::error('Payment not completed (status: ' . $sessionStatus . ')', 402);
+        // Prevent double payment
+        $dupPayment = Database::queryOne(
+            'SELECT id FROM "Order" WHERE gatewayTxId = :txid',
+            [':txid' => $razorpay_payment_id]
+        );
+        if ($dupPayment && (int) $dupPayment['id'] !== $orderIdNum) {
+            Response::error('This payment was already applied to another order.', 409);
+        }
 
-        // Mark PAID
+        // Mark PAID atomically
         $now = date('Y-m-d H:i:s');
         Database::execute(
-            'UPDATE `Order` SET status = \'PAID\', paymentId = :sid, updatedAt = :now WHERE id = :id AND status != \'PAID\'',
-            [':sid' => $sessionId, ':now' => $now, ':id' => $orderIdNum]
+            'UPDATE "Order" SET status = \'PAID\', gatewayTxId = :txid, updatedAt = :now WHERE id = :id AND status != \'PAID\'',
+            [':txid' => $razorpay_payment_id, ':now' => $now, ':id' => $orderIdNum]
         );
 
         AuditService::log('PAYMENT_VERIFIED', $userId, null, [
-            'zohoSessionId' => $sessionId,
-            'planId'        => $order['planId'],
-            'amount'        => $order['amount'],
+            'razorpay_payment_id' => $razorpay_payment_id,
+            'razorpay_order_id' => $razorpay_order_id,
+            'planId' => $order['planId'],
+            'amount' => $order['amount'],
         ]);
 
         // Provision workspace (demo mode inline)
         if ($order['planId']) {
             try {
-                $userRecord = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+                $userRecord = Database::queryOne('SELECT * FROM "User" WHERE id = :id', [':id' => $userId]);
                 $wsEmail = $userRecord['email'] ?? "user$userId@webmydrive.com";
                 $emailPrefix = explode('@', $wsEmail)[0];
                 $basePass = preg_replace('/[^a-z0-9]/i', '', $emailPrefix);
@@ -367,7 +289,7 @@ class ReferralController
                 $renewalDate = date('Y-m-d H:i:s', strtotime('+1 year'));
 
                 $existingWs = Database::queryOne(
-                    'SELECT * FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+                    'SELECT * FROM "Workspace" WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
                     [':uid' => $userId]
                 );
 
@@ -381,13 +303,13 @@ class ReferralController
 
                 if (!$existingWs) {
                     Database::insert(
-                        'INSERT INTO `Workspace` (userId, planId, status, renewalDate, googleCustomerId, metadata, createdAt, updatedAt)
-                         VALUES (:uid, :pid, \'ACTIVE\', :rd, :email, :meta, :now1, :now2)',
-                        [':uid' => $userId, ':pid' => $order['planId'], ':rd' => $renewalDate, ':email' => $wsEmail, ':meta' => $metaJson, ':now1' => $now, ':now2' => $now]
+                        'INSERT INTO "Workspace" (userId, planId, status, renewalDate, googleCustomerId, metadata, createdAt, updatedAt)
+                         VALUES (:uid, :pid, \'ACTIVE\', :rd, :email, :meta, :now, :now)',
+                        [':uid' => $userId, ':pid' => $order['planId'], ':rd' => $renewalDate, ':email' => $wsEmail, ':meta' => $metaJson, ':now' => $now]
                     );
                 } elseif ($existingWs['status'] !== 'ACTIVE') {
                     Database::execute(
-                        'UPDATE `Workspace` SET status = \'ACTIVE\', planId = :pid, googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
+                        'UPDATE "Workspace" SET status = \'ACTIVE\', planId = :pid, googleCustomerId = :email, metadata = :meta, updatedAt = :now WHERE id = :id',
                         [':pid' => $order['planId'], ':email' => $wsEmail, ':meta' => $metaJson, ':now' => $now, ':id' => $existingWs['id']]
                     );
                 }
@@ -416,13 +338,13 @@ class ReferralController
         $orderId = $req->body['orderId'] ?? null;
         $promoCode = (string) ($req->body['promoCode'] ?? '');
 
-        $order = Database::queryOne('SELECT * FROM `Order` WHERE id = :id', [':id' => (int) $orderId]);
+        $order = Database::queryOne('SELECT * FROM "Order" WHERE id = :id', [':id' => (int) $orderId]);
         if (!$order)
             Response::error('Order not found', 404);
         if ($order['status'] !== 'PAID')
             Response::error('Order must be PAID to process referral commission', 400);
 
-        $existing = Database::queryOne('SELECT id FROM `ReferralLog` WHERE orderId = :oid', [':oid' => $order['id']]);
+        $existing = Database::queryOne('SELECT id FROM "ReferralLog" WHERE orderId = :oid', [':oid' => $order['id']]);
         if ($existing)
             Response::error('Referral commission already processed for this order', 409);
 
@@ -438,7 +360,7 @@ class ReferralController
         $lockedPromoCode = null;
 
         $auditLogs = Database::query(
-            'SELECT details FROM `AuditLog` WHERE userId = :uid AND action = \'CHECKOUT_PROMO_CODE\' ORDER BY createdAt DESC LIMIT 50',
+            'SELECT details FROM "AuditLog" WHERE userId = :uid AND action = \'CHECKOUT_PROMO_CODE\' ORDER BY createdAt DESC LIMIT 50',
             [':uid' => $userId]
         );
 
@@ -457,19 +379,8 @@ class ReferralController
                 $parts = explode(':', $lockedPromoCode, 2);
                 $distributorId = (int) str_replace('DIST_', '', $parts[0]);
                 if ($distributorId > 0) {
-                    $order = Database::queryOne('SELECT amount FROM `Order` WHERE id = :id', [':id' => $orderIdNum]);
-                    // Renewal = customer already had a PAID order before this one
-                    $priorPaid = Database::queryOne(
-                        'SELECT id FROM `Order` WHERE userId = :uid AND status = \'PAID\' AND id != :oid LIMIT 1',
-                        [':uid' => $userId, ':oid' => $orderIdNum]
-                    );
-                    DistributorService::processSale(
-                        $distributorId,
-                        $userId,
-                        $orderIdNum,
-                        (float) ($order['amount'] ?? 0),
-                        (bool) $priorPaid
-                    );
+                    $order = Database::queryOne('SELECT amount FROM "Order" WHERE id = :id', [':id' => $orderIdNum]);
+                    DistributorService::processSale($distributorId, $userId, $orderIdNum, (float) ($order['amount'] ?? 0));
                 }
             } else {
                 ReferralService::processNewOrder($orderIdNum, $userId, $lockedPromoCode);
@@ -477,7 +388,7 @@ class ReferralController
         } else {
             // Check for renewal
             $priorRef = Database::queryOne(
-                'SELECT id FROM `ReferralLog` WHERE refereeId = :uid LIMIT 1',
+                'SELECT id FROM "ReferralLog" WHERE refereeId = :uid LIMIT 1',
                 [':uid' => $userId]
             );
             if ($priorRef) {

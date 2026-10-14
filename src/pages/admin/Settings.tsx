@@ -12,8 +12,6 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Separator } from "@/components/ui/separator";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { useTheme } from "@/contexts/ThemeContext";
-import { usePermissions } from "@/contexts/PermissionsContext";
-import { Navigate } from "react-router-dom";
 
 
 const DEFAULT_FEATURES: Record<string, { enabled: boolean; description: string }> = {
@@ -25,9 +23,7 @@ const DEFAULT_FEATURES: Record<string, { enabled: boolean; description: string }
 };
 
 export default function Settings() {
-    const { can } = usePermissions();
     const { isDark, toggleTheme } = useTheme();
-    if (!can("settings", "view")) return <Navigate to="/admin/dashboard" replace />;
     const handleThemeChange = (next: boolean) => {
         if (next !== isDark) toggleTheme();
     };
@@ -43,6 +39,7 @@ export default function Settings() {
     const [features, setFeatures] = useState(DEFAULT_FEATURES);
     const [gateways, setGateways] = useState({
         activeGateway: "primary", primary: "Zoho Payments", primaryStatus: "online",
+        backup: "Razorpay", backupStatus: "online"
     });
     const [limits, setLimits] = useState({
         sleepInterval: 500, burstLimit: 300, syncConcurrency: 1, availabilityCheckLimit: 5
@@ -68,11 +65,11 @@ export default function Settings() {
     };
 
     return (
-        <div className="p-6 space-y-6">
+        <div className="p-6 max-w-[1200px] mx-auto space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Settings</h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">
+                    <h1 className="text-2xl font-bold text-foreground">Settings</h1>
+                    <p className="text-muted-foreground text-sm mt-0.5">
                         Manage global configuration, feature flags, and system parameters
                     </p>
                 </div>
@@ -216,7 +213,8 @@ export default function Settings() {
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="primary">Zoho Payments</SelectItem>
+                                            <SelectItem value="primary">Primary (Zoho Payments)</SelectItem>
+                                            <SelectItem value="backup">Backup (Razorpay)</SelectItem>
                                         </SelectContent>
                                     </Select>
                                     <p className="text-xs text-muted-foreground">

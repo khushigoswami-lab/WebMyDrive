@@ -3,8 +3,6 @@
  * Adjust these URLs based on your deployment environment
  */
 
-export const APP_DOMAIN = import.meta.env.VITE_APP_DOMAIN || "edgecom.co.in";
-
 export const API_CONFIG = {
   // Admin Console Backend
   ADMIN_API_URL: (() => {
@@ -15,10 +13,10 @@ export const API_CONFIG = {
     return url;
   })(),
 
-  CLOUD_PLAN_MANAGER_URL: import.meta.env.VITE_CLOUD_PLAN_MANAGER_URL || (typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com"),
+  CLOUD_PLAN_MANAGER_URL: import.meta.env.VITE_CLOUD_PLAN_MANAGER_URL || "https://test.webmydrive.com",
 
   // Redirect destination after successful plan purchase
-  PURCHASE_SUCCESS_REDIRECT: import.meta.env.VITE_PURCHASE_SUCCESS_REDIRECT || (typeof window !== "undefined" ? `${window.location.origin}/login` : "/login"),
+  PURCHASE_SUCCESS_REDIRECT: import.meta.env.VITE_PURCHASE_SUCCESS_REDIRECT || "https://test.webmydrive.com/login",
 };
 
 export default API_CONFIG;

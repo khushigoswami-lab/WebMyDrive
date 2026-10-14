@@ -7,7 +7,7 @@ import {
 import {
   TrendingUp, TrendingDown,
   Users, ArrowRight, IndianRupee, BarChart3,
-  ShoppingCart, Inbox, CreditCard, Loader2, Briefcase,
+  ShoppingCart, Inbox, CreditCard, Loader2,
 } from "lucide-react";
 import {
   Tooltip as UITooltip, TooltipContent, TooltipTrigger,
@@ -188,35 +188,12 @@ export default function Dashboard() {
   const [kpis, setKpis] = useState<any>(null);
   const [kpisLoading, setKpisLoading] = useState(true);
 
-  // ── Revenue Timeline state ────────────────────────────────────────────────
-  const [timelineData, setTimelineData] = useState<any[]>([]);
-  const [timelineLoading, setTimelineLoading] = useState(true);
-  const [selectedMonths, setSelectedMonths] = useState<number>(6);
-  const [selectedUserId, setSelectedUserId] = useState<string>("all");
-  const [timelineMeta, setTimelineMeta] = useState<any>(null);
-
   useEffect(() => {
     api.get("/admin/kpis")
       .then(data => setKpis(data))
       .catch(console.error)
       .finally(() => setKpisLoading(false));
   }, []);
-
-  useEffect(() => {
-    setTimelineLoading(true);
-    const q = new URLSearchParams();
-    q.set("months", String(selectedMonths));
-    if (selectedUserId && selectedUserId !== "all") {
-      q.set("userId", selectedUserId);
-    }
-    api.get(`/admin/revenue-timeline?${q.toString()}`)
-      .then(res => {
-        setTimelineData(res.timeline || []);
-        setTimelineMeta(res);
-      })
-      .catch(console.error)
-      .finally(() => setTimelineLoading(false));
-  }, [selectedMonths, selectedUserId]);
 
   const customTooltipStyle = {
     backgroundColor: "hsl(var(--popover))",
@@ -257,15 +234,6 @@ export default function Dashboard() {
       tooltip: "Number of active distributor accounts.",
       onClick: () => navigate("/admin/distributors"),
     },
-    {
-      label: "Pending Payouts",
-      value: kpis?.pendingDistributorPayouts || 0,
-      deltaLabel: (kpis?.pendingDistributorPayouts || 0) > 0 ? "Needs review" : "All clear",
-      deltaUp: undefined,
-      icon: <Briefcase className="w-4 h-4 text-amber-500" />,
-      tooltip: "Distributor withdrawal requests awaiting admin approval.",
-      onClick: () => navigate("/admin/distributor-payouts"),
-    },
   ];
 
   return (
@@ -298,146 +266,23 @@ export default function Dashboard() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        className="rounded-xl bg-surface-1 border border-border p-5 shadow-card space-y-4"
+        className="rounded-xl bg-surface-1 border border-border p-5 shadow-card"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center justify-between mb-5">
           <div>
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">
               Revenue Timeline
-              {timelineMeta?.selectedUser && (
-                <span className="text-xs font-normal text-muted-foreground bg-surface-2 px-2 py-0.5 rounded-md border border-border">
-                  Customer: {timelineMeta.selectedUser.email}
-                </span>
-              )}
             </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Monthly revenue breakdown & orders over time
+            <p className="text-xs text-muted-foreground">
+              Monthly revenue (₹) — last 6 months
             </p>
           </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* User Selector */}
-            <select
-              value={selectedUserId}
-              onChange={e => setSelectedUserId(e.target.value)}
-              className="h-8 px-2.5 text-xs rounded-lg border border-border bg-surface-2 text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="all">All Customers</option>
-              {timelineMeta?.availableUsers?.map((u: any) => (
-                <option key={u.id} value={u.id}>
-                  {u.name ? `${u.name} (${u.email})` : u.email}
-                </option>
-              ))}
-            </select>
-
-            {/* Time range toggle */}
-            <div className="flex items-center bg-surface-2 p-0.5 rounded-lg border border-border/60">
-              {[
-                { label: "6M", val: 6 },
-                { label: "12M", val: 12 },
-                { label: "All (24M)", val: 24 },
-              ].map(item => (
-                <button
-                  key={item.val}
-                  onClick={() => setSelectedMonths(item.val)}
-                  className={cn(
-                    "px-2.5 py-1 text-xs font-medium rounded-md transition-all",
-                    selectedMonths === item.val
-                      ? "bg-surface-1 text-foreground shadow-xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <span className="text-xs text-muted-foreground font-mono bg-surface-2 border border-border px-2 py-1 rounded-md">
-              ₹ INR
-            </span>
-          </div>
+          <span className="text-xs text-muted-foreground font-mono bg-surface-2 border border-border px-2 py-0.5 rounded-md">
+            ₹ INR
+          </span>
         </div>
-
-        {/* Quick summary strip for selected range/user */}
-        <div className="grid grid-cols-3 gap-3 p-3 rounded-lg bg-surface-2/50 border border-border/50 text-xs">
-          <div>
-            <span className="text-muted-foreground block text-[11px]">Period Revenue</span>
-            <span className="font-bold text-sm text-foreground">
-              ₹{(timelineMeta?.totalRevenue ?? 0).toLocaleString("en-IN")}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-[11px]">Paid Orders</span>
-            <span className="font-bold text-sm text-foreground">
-              {timelineMeta?.totalOrders ?? 0}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-[11px]">Monthly Average</span>
-            <span className="font-bold text-sm text-foreground">
-              ₹{(timelineMeta?.avgMonthly ?? 0).toLocaleString("en-IN")}
-            </span>
-          </div>
-        </div>
-
-        {/* Chart render */}
-        {timelineLoading ? (
-          <div className="flex items-center justify-center h-[260px]">
-            <Loader2 className="w-7 h-7 animate-spin text-primary" />
-          </div>
-        ) : timelineData.length === 0 ? (
-          <ChartEmpty message="No revenue recorded for the selected timeline and user." />
-        ) : (
-          <div className="w-full h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={timelineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.6} vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke="hsl(var(--muted-foreground))"
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={val => `₹${val >= 1000 ? (val / 1000).toFixed(0) + "k" : val}`}
-                />
-                <Tooltip
-                  contentStyle={customTooltipStyle}
-                  formatter={(val: any, name: string) => [
-                    `₹${Number(val).toLocaleString("en-IN")}`,
-                    "Revenue",
-                  ]}
-                  labelFormatter={(label, payload) => {
-                    const row = payload?.[0]?.payload;
-                    return row ? `${label} (${row.orders} orders)` : label;
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke="#3b82f6"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#revenueGradient)"
-                  dot={{ r: 3, fill: "#3b82f6" }}
-                  activeDot={{ r: 5, strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
+        {/* Revenue Timeline — empty state until real time-series API is built */}
+        {<ChartEmpty message="Connect time-series API to show revenue chart." />}
       </motion.div>
     </div>
   );

@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { safeDistanceToNow } from "@/lib/utils";
+import { formatDistanceToNow } from "date-fns";
 
 type OrderStatus = "PAID" | "PENDING" | "FAILED" | "REFUNDED" | "paid" | "pending" | "failed" | "refunded";
 interface Order {
@@ -110,11 +110,9 @@ export default function Billing() {
 
     return (
         <div className="p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Orders</h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">Order history, provisioning status, refunds, and manual payment overrides</p>
-                </div>
+            <div>
+                <h1 className="text-2xl font-bold text-foreground">Billing</h1>
+                <p className="text-muted-foreground text-sm mt-0.5">Order history · provisioning · refunds · manual overrides</p>
             </div>
 
             {/* KPIs */}
@@ -187,7 +185,7 @@ export default function Billing() {
                                             <p className="text-xs font-mono text-foreground">{order.user?.email || `User #${order.userId}`}</p>
                                         </td>
                                         <td className="px-4 py-3.5 text-xs text-muted-foreground">—</td>
-                                        <td className="px-4 py-3.5 font-mono text-sm font-semibold text-foreground">₹{(Number(order.amount) || 0).toLocaleString("en-IN")}</td>
+                                        <td className="px-4 py-3.5 font-mono text-sm font-semibold text-foreground">₹{order.amount.toLocaleString("en-IN")}</td>
                                         <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground max-w-[120px] truncate">{order.gatewayTxId || "—"}</td>
                                         <td className="px-4 py-3.5">
                                             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -199,7 +197,7 @@ export default function Billing() {
                                                 {cfg.icon} {order.status}
                                             </span>
                                         </td>
-                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">{safeDistanceToNow(order.createdAt)}</td>
+                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">{formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}</td>
                                         <td className="px-4 py-3.5">
                                             <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
                                                 {order.status.toUpperCase() === "PAID" && (

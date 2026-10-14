@@ -7,48 +7,40 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
-import { usePermissions } from "@/contexts/PermissionsContext";
 
-// ─── Defaults ────────────────────────────────────────────────────────────────
+// ─── Defaults (exact match to design doc 2026-02-20 & ConfigService.ts) ─────
 const DEFAULT_USER_CONFIG = {
     allowNewReferrals: true,
-    nudgeThreshold: 5,
-    level2Enabled: true,
-    level2CreditRate: 0.01, // 1% upline commission
+    referrerCreditRate: 0.05,          // 5%  — referrer wallet credit
+    referredDiscountRate: 0.025,       // 2.5% — buyer first-purchase discount
+    decaySchedule: [0.05, 0.04, 0.03, 0.02, 0.01, 0], // Year 1-6
+    nudgeThreshold: 5,                 // upgrade nudge after 5 referrals
+    upgradeFeeDiscount: 0,             // 0% discount on distributor fee for top referrers
     disableReferralsFromDate: null as string | null,
     existingReferralsOnDisable: "CONTINUE_DECAY" as "CONTINUE_DECAY" | "STOP_IMMEDIATELY",
 };
 
 const DEFAULT_DIST_CONFIG = {
     allowNewSignups: true,
+    annualFee: 5000,                   // Rs 5,000
+    feeRefundTier: "Silver",           // refund when Silver reached
+    tiersDroppedPerYear: 1,            // soft reset — drop one tier
     tiers: [
-        { name: "Starter",  newOrdersThreshold: 0,      renewalThreshold: 0,      rate: 0 },
-        { name: "Silver",   newOrdersThreshold: 50000,   renewalThreshold: 30000,  rate: 0.10 },
-        { name: "Gold",     newOrdersThreshold: 100000,  renewalThreshold: 75000,  rate: 0.15 },
-        { name: "Platinum", newOrdersThreshold: 200000,  renewalThreshold: 150000, rate: 0.20 },
+        { name: "Starter", threshold: 0, rate: 0.10 },  // 10%
+        { name: "Silver", threshold: 100000, rate: 0.15 },  // 15% at Rs 1,00,000
+        { name: "Gold", threshold: 300000, rate: 0.20 },  // 20% at Rs 3,00,000
     ],
-    promoDiscounts: {
-        "Basic": 10,
-        "Professional": 20,
-        "Premium": 40,
-        "Enterprise": 40,
-        "Enterprise Plus": 10,
-    } as Record<string, number>,
-    referrerCredits: {
-        "Basic": 5,
-        "Professional": 5,
-        "Premium": 7.5,
-        "Enterprise": 7.5,
-        "Enterprise Plus": 10,
-    } as Record<string, number>,
+    // Renewal decay multipliers: Year 1-6 (percentage of current tier rate)
+    // e.g. Gold (20%) × 80% = 16% in Year 2
+    decayMultipliers: [1.0, 0.8, 0.6, 0.4, 0.2, 0],
     disableProgramFromDate: null as string | null,
     existingOnDisable: "CONTINUE" as "CONTINUE" | "FREEZE" | "TERMINATE",
 };
 
 const DEFAULT_WALLET_CONFIG = {
-    distributorMinBalance: 2000,
-    payoutThreshold: 5000,
-    deactivationWalletForfeit: true,
+    distributorMinBalance: 2000,       // Rs 2,000 always held
+    payoutThreshold: 5000,             // Rs 5,000 available above min to request payout
+    lapseWalletForfeit: true,          // wallet forfeited if fee not renewed
 };
 
 // ─── Reusable field components ────────────────────────────────────────────────
@@ -99,7 +91,6 @@ function NumberField({ value, onChange, suffix = "", min = 0, step = 1, width = 
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function ReferralEnginePage() {
-    const { can } = usePermissions();
     const [userConfig, setUserConfig] = useState<typeof DEFAULT_USER_CONFIG>(DEFAULT_USER_CONFIG);
     const [distConfig, setDistConfig] = useState<typeof DEFAULT_DIST_CONFIG>(DEFAULT_DIST_CONFIG);
     const [walletConfig, setWalletConfig] = useState<typeof DEFAULT_WALLET_CONFIG>(DEFAULT_WALLET_CONFIG);
@@ -115,8 +106,7 @@ export default function ReferralEnginePage() {
                     setUserConfig({
                         ...DEFAULT_USER_CONFIG,
                         ...u,
-                        level2Enabled: u.level2Enabled ?? true,
-                        level2CreditRate: u.level2CreditRate ?? 0.01,
+                        decaySchedule: Array.isArray(u.decaySchedule) ? u.decaySchedule : DEFAULT_USER_CONFIG.decaySchedule,
                         disableReferralsFromDate: u.disableReferralsFromDate ?? null,
                         existingReferralsOnDisable: u.existingReferralsOnDisable ?? "CONTINUE_DECAY",
                     });
@@ -127,8 +117,7 @@ export default function ReferralEnginePage() {
                         ...DEFAULT_DIST_CONFIG,
                         ...d,
                         tiers: Array.isArray(d.tiers) ? d.tiers : DEFAULT_DIST_CONFIG.tiers,
-                        promoDiscounts: d.promoDiscounts ?? DEFAULT_DIST_CONFIG.promoDiscounts,
-                        referrerCredits: d.referrerCredits ?? DEFAULT_DIST_CONFIG.referrerCredits,
+                        decayMultipliers: Array.isArray(d.decayMultipliers) ? d.decayMultipliers : DEFAULT_DIST_CONFIG.decayMultipliers,
                         disableProgramFromDate: d.disableProgramFromDate ?? null,
                         existingOnDisable: d.existingOnDisable ?? "CONTINUE",
                     });
@@ -144,22 +133,8 @@ export default function ReferralEnginePage() {
     const saveConfigs = async () => {
         setSaving(true);
         try {
-            // Sync promoDiscounts → planDiscountSlabs so user referral codes use the same buyer discounts
-            const promoDisc = distConfig.promoDiscounts ?? DEFAULT_DIST_CONFIG.promoDiscounts;
-            const refCredits = distConfig.referrerCredits ?? DEFAULT_DIST_CONFIG.referrerCredits;
-            const syncedSlabs = Object.fromEntries(
-                Object.entries(promoDisc).map(([plan, pct]) => [
-                    plan,
-                    {
-                        referredDiscount: Math.round((pct as number)) / 100,
-                        referrerCredit: Math.round((refCredits[plan] ?? 5) * 10) / 1000,
-                    },
-                ])
-            );
-            const userConfigToSave = { ...userConfig, planDiscountSlabs: syncedSlabs };
-
             await Promise.all([
-                api.post("/admin/config", { type: "USER_REFERRAL_SETTINGS", data: userConfigToSave }),
+                api.post("/admin/config", { type: "USER_REFERRAL_SETTINGS", data: userConfig }),
                 api.post("/admin/config", { type: "DISTRIBUTOR_SETTINGS", data: distConfig }),
                 api.post("/admin/config", { type: "WALLET_SETTINGS", data: walletConfig }),
             ]);
@@ -175,6 +150,10 @@ export default function ReferralEnginePage() {
     const setU = (k: string, v: any) => { setUserConfig(p => ({ ...p, [k]: v })); setDirty(true); };
     const setD = (k: string, v: any) => { setDistConfig(p => ({ ...p, [k]: v })); setDirty(true); };
     const setW = (k: string, v: any) => { setWalletConfig(p => ({ ...p, [k]: v })); setDirty(true); };
+
+    // Decay schedule as "5, 4, 3, 2, 1, 0" (whole %)
+    const decayDisplay = userConfig.decaySchedule.map(x => +(x * 100).toFixed(1)).join(", ");
+    const multipliersDisplay = distConfig.decayMultipliers.map(x => +(x * 100).toFixed(0)).join(", ");
 
     if (loading) {
         return (
@@ -192,49 +171,58 @@ export default function ReferralEnginePage() {
             className="p-6 max-w-[900px] mx-auto pb-20"
         >
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex items-center justify-between mb-6">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Referral Engine</h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">Manage user referrals and the distributor partner program</p>
+                    <h1 className="text-2xl font-bold text-foreground">Commission &amp; Referral System</h1>
+                    <p className="text-muted-foreground text-sm mt-0.5">Manage user referrals and the distributor partner program</p>
                 </div>
-                {can("referralEngine", "edit") && (
-                  <Button
-                      onClick={saveConfigs}
-                      disabled={!dirty || saving}
-                      className={cn("gap-2 min-w-[130px]", dirty ? "bg-primary hover:bg-primary/90" : "bg-muted text-muted-foreground")}
-                  >
-                      {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      {saving ? "Saving…" : "Save Changes"}
-                  </Button>
-                )}
+                <Button
+                    onClick={saveConfigs}
+                    disabled={!dirty || saving}
+                    className={cn("gap-2 min-w-[130px]", dirty ? "bg-primary hover:bg-primary/90" : "bg-muted text-muted-foreground")}
+                >
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    {saving ? "Saving…" : "Save Changes"}
+                </Button>
             </div>
 
             {/* ── User Referral Program ───────────────────────────────────── */}
             <SectionCard
                 title="User Referral Program"
-                description="Per-plan discounts for buyers, wallet credits for referrers."
+                description="Direct customer referrals — 5% credit to referrer, 2.5% discount to buyer"
                 icon={<Gift className="w-4 h-4" />}
             >
                 <ConfigRow label="Program Enabled" hint="Allow new referral codes to be used">
                     <Switch checked={userConfig.allowNewReferrals} onCheckedChange={v => setU("allowNewReferrals", v)} />
                 </ConfigRow>
 
+                <ConfigRow label="Referrer Credit Rate" hint="Wallet credit % given to User A when User B makes first purchase">
+                    <NumberField value={+(userConfig.referrerCreditRate * 100).toFixed(2)} onChange={(v: number) => setU("referrerCreditRate", v / 100)} suffix="%" step={0.5} />
+                </ConfigRow>
+
+                <ConfigRow label="Buyer Discount Rate" hint="First-purchase discount % given to User B (the referred buyer)">
+                    <NumberField value={+(userConfig.referredDiscountRate * 100).toFixed(2)} onChange={(v: number) => setU("referredDiscountRate", v / 100)} suffix="%" step={0.5} />
+                </ConfigRow>
+
+                <ConfigRow
+                    label="Renewal Decay Schedule"
+                    hint="Credit % for Year 1, 2, 3, 4, 5, 6+ (comma-separated whole %). Default: 5, 4, 3, 2, 1, 0"
+                >
+                    <Input
+                        type="text"
+                        value={decayDisplay}
+                        onChange={e => setU("decaySchedule", e.target.value.split(",").map((s: string) => (parseFloat(s.trim()) || 0) / 100))}
+                        className="w-44 text-right font-semibold text-sm h-9"
+                        placeholder="5, 4, 3, 2, 1, 0"
+                    />
+                </ConfigRow>
+
                 <ConfigRow label="Distributor Upgrade Nudge" hint="Show upgrade notice to user after reaching this many successful referrals">
                     <NumberField value={userConfig.nudgeThreshold} onChange={(v: number) => setU("nudgeThreshold", v)} width="w-24" />
                 </ConfigRow>
 
-                <ConfigRow label="Level-2 (Upline) Enabled" hint="When B refers C, A (who referred B) also earns a small commission">
-                    <Switch checked={!!userConfig.level2Enabled} onCheckedChange={v => setU("level2Enabled", v)} />
-                </ConfigRow>
-
-                <ConfigRow label="Level-2 Upline Rate" hint="Percent of the buyer's order paid to the upline referrer (default 1%)">
-                    <NumberField
-                        value={+(((userConfig.level2CreditRate ?? 0.01) * 100).toFixed(2))}
-                        onChange={(v: number) => setU("level2CreditRate", (v || 0) / 100)}
-                        suffix="%"
-                        step={0.1}
-                        width="w-28"
-                    />
+                <ConfigRow label="Upgrade Fee Discount" hint="Optional discount on Rs 5,000 distributor onboarding fee for top referrers">
+                    <NumberField value={+(userConfig.upgradeFeeDiscount * 100).toFixed(2)} onChange={(v: number) => setU("upgradeFeeDiscount", v / 100)} suffix="%" step={0.5} />
                 </ConfigRow>
 
             </SectionCard>
@@ -242,24 +230,43 @@ export default function ReferralEnginePage() {
             {/* ── Distributor Program ─────────────────────────────────────── */}
             <SectionCard
                 title="Distributor Program"
-                description="Dual-threshold tier model — flat commission rate, no decay, annual revenue reset"
+                description="Tiered partner program — 10% / 15% / 20% commission with annual soft reset"
                 icon={<Users className="w-4 h-4" />}
             >
                 <ConfigRow label="Program Enabled" hint="Allow new distributor signups">
                     <Switch checked={distConfig.allowNewSignups} onCheckedChange={v => setD("allowNewSignups", v)} />
                 </ConfigRow>
 
+                <ConfigRow label="Annual Fee" hint="Onboarding fee paid by each distributor per year (default: Rs 5,000)">
+                    <NumberField value={distConfig.annualFee} onChange={(v: number) => setD("annualFee", v)} suffix="₹" width="w-36" />
+                </ConfigRow>
+
+                <ConfigRow label="Fee Refund Tier" hint="Distributor gets their annual fee refunded as bonus credit when reaching this tier">
+                    <select
+                        value={distConfig.feeRefundTier}
+                        onChange={e => setD("feeRefundTier", e.target.value)}
+                        className="h-9 px-3 rounded-md bg-background border border-border text-sm text-foreground focus:outline-none min-w-[140px]"
+                    >
+                        {distConfig.tiers.map((t: any) => (
+                            <option key={t.name} value={t.name}>{t.name}</option>
+                        ))}
+                    </select>
+                </ConfigRow>
+
+                <ConfigRow label="Tiers Dropped per Year (Soft Reset)" hint="At year-end, each distributor drops this many tiers. Default: 1">
+                    <NumberField value={distConfig.tiersDroppedPerYear} onChange={(v: number) => setD("tiersDroppedPerYear", v)} width="w-24" min={0} />
+                </ConfigRow>
+
                 {/* Tier Table */}
                 <div className="py-4 border-b border-border">
                     <p className="text-sm font-semibold mb-3 text-foreground">Tier Configuration</p>
-                    <div className="grid grid-cols-4 gap-2 mb-2 text-xs text-muted-foreground font-medium px-1">
+                    <div className="grid grid-cols-3 gap-2 mb-2 text-xs text-muted-foreground font-medium px-1">
                         <span>Tier Name</span>
-                        <span>New Orders (₹/yr)</span>
-                        <span>Renewals (₹/yr)</span>
+                        <span>Annual Revenue Threshold (₹)</span>
                         <span>Commission Rate</span>
                     </div>
                     {distConfig.tiers.map((t: any, idx: number) => (
-                        <div key={idx} className="grid grid-cols-4 gap-2 mb-2">
+                        <div key={idx} className="grid grid-cols-3 gap-2 mb-2">
                             <Input
                                 value={t.name}
                                 onChange={e => {
@@ -272,25 +279,13 @@ export default function ReferralEnginePage() {
                             />
                             <Input
                                 type="number"
-                                value={t.newOrdersThreshold}
+                                value={t.threshold}
                                 onChange={e => {
                                     const tiers = [...distConfig.tiers];
-                                    tiers[idx] = { ...tiers[idx], newOrdersThreshold: parseFloat(e.target.value) || 0 };
+                                    tiers[idx] = { ...tiers[idx], threshold: parseFloat(e.target.value) || 0 };
                                     setD("tiers", tiers);
                                 }}
-                                placeholder="e.g. 50000"
-                                className="h-9 text-sm"
-                                disabled={idx === 0}
-                            />
-                            <Input
-                                type="number"
-                                value={t.renewalThreshold}
-                                onChange={e => {
-                                    const tiers = [...distConfig.tiers];
-                                    tiers[idx] = { ...tiers[idx], renewalThreshold: parseFloat(e.target.value) || 0 };
-                                    setD("tiers", tiers);
-                                }}
-                                placeholder="e.g. 30000"
+                                placeholder="e.g. 100000"
                                 className="h-9 text-sm"
                                 disabled={idx === 0}
                             />
@@ -306,65 +301,29 @@ export default function ReferralEnginePage() {
                                     placeholder="Rate"
                                     className="h-9 text-sm pr-7"
                                     step={0.5}
-                                    disabled={idx === 0}
                                 />
                                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
                             </div>
                         </div>
                     ))}
                     <p className="text-[11px] text-muted-foreground/60 mt-1">
-                        Starter tier always earns 0% commission. A distributor upgrades when BOTH new-orders AND renewal thresholds are met mid-year. At year-end, tier resets to the highest qualifying tier based on annual revenue.
+                        Tier 1 threshold is always Rs 0 (Starter). Rates change prospectively when a distributor crosses a threshold mid-year.
                     </p>
                 </div>
 
-                {/* Promo Discount Table */}
-                <div className="py-4">
-                    <p className="text-sm font-semibold mb-1 text-foreground">Promo Code Discounts &amp; Referrer Earnings</p>
-                    <p className="text-xs text-muted-foreground mb-3">Buyer discount applied at checkout, and the commission earned by the referrer/distributor (% of what buyer paid for the plan, ex-GST).</p>
-                    <div className="grid grid-cols-3 gap-2 mb-2 text-xs text-muted-foreground font-medium px-1">
-                        <span>Plan</span>
-                        <span>Buyer Discount</span>
-                        <span>Referrer Earns</span>
-                    </div>
-                    {Object.entries(distConfig.promoDiscounts ?? DEFAULT_DIST_CONFIG.promoDiscounts).map(([plan, pct]) => (
-                        <div key={plan} className="grid grid-cols-3 gap-2 mb-2 items-center">
-                            <span className="text-sm text-foreground px-1">{plan}</span>
-                            <div className="relative w-28">
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    step={1}
-                                    value={pct as number}
-                                    onChange={e => {
-                                        const updated = { ...(distConfig.promoDiscounts ?? DEFAULT_DIST_CONFIG.promoDiscounts), [plan]: parseFloat(e.target.value) || 0 };
-                                        setD("promoDiscounts", updated);
-                                    }}
-                                    className="h-9 text-sm pr-7 text-right font-semibold"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
-                            </div>
-                            <div className="relative w-28">
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    step={0.5}
-                                    value={(distConfig.referrerCredits ?? DEFAULT_DIST_CONFIG.referrerCredits)[plan] ?? 0}
-                                    onChange={e => {
-                                        const updated = { ...(distConfig.referrerCredits ?? DEFAULT_DIST_CONFIG.referrerCredits), [plan]: parseFloat(e.target.value) || 0 };
-                                        setD("referrerCredits", updated);
-                                    }}
-                                    className="h-9 text-sm pr-7 text-right font-semibold"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
-                            </div>
-                        </div>
-                    ))}
-                    <p className="text-[11px] text-muted-foreground/60 mt-1">
-                        Applies to both distributor promo codes and user referral codes. Referrer earnings = % of buyer's paid amount (after discount, ex-GST).
-                    </p>
-                </div>
+                {/* Decay multipliers */}
+                <ConfigRow
+                    label="Renewal Decay Multipliers"
+                    hint="Multipliers for Year 1, 2, 3, 4, 5, 6+ as whole %. Applied to the distributor's current tier rate on each renewal. Default: 100, 80, 60, 40, 20, 0"
+                >
+                    <Input
+                        type="text"
+                        value={multipliersDisplay}
+                        onChange={e => setD("decayMultipliers", e.target.value.split(",").map((s: string) => (parseFloat(s.trim()) || 0) / 100))}
+                        className="w-52 text-right font-semibold text-sm h-9"
+                        placeholder="100, 80, 60, 40, 20, 0"
+                    />
+                </ConfigRow>
 
             </SectionCard>
 
@@ -382,8 +341,8 @@ export default function ReferralEnginePage() {
                     <NumberField value={walletConfig.payoutThreshold} onChange={(v: number) => setW("payoutThreshold", v)} suffix="₹" width="w-36" />
                 </ConfigRow>
 
-                <ConfigRow label="Forfeit Wallet on Deactivation" hint="When a distributor is permanently deactivated, their minimum wallet balance (Rs 2,000) is forfeited to WebMyDrive">
-                    <Switch checked={walletConfig.deactivationWalletForfeit} onCheckedChange={v => setW("deactivationWalletForfeit", v)} />
+                <ConfigRow label="Forfeit Wallet on Lapse" hint="If a distributor doesn't renew their annual fee on time, their wallet balance is forfeited">
+                    <Switch checked={walletConfig.lapseWalletForfeit} onCheckedChange={v => setW("lapseWalletForfeit", v)} />
                 </ConfigRow>
 
                 {/* Payout example */}

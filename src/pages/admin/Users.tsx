@@ -1,22 +1,16 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Search, Wallet, UserX, UserCheck, ShieldAlert, RefreshCw,
+  Search, Wallet, UserX, UserCheck, ShieldAlert,
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
-  ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
-  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
-  Users as UsersIcon, KeyRound,
-  FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
-  ChevronDown, Check,
+  ChevronRight, Filter, UserPlus, X, Loader2,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader,
@@ -25,24 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { safeDistanceToNow, formatBytes, cn } from "@/lib/utils";
-import { usePermissions } from "@/contexts/PermissionsContext";
-import { useUser } from "@/contexts/UserContext";
-import EditUserModal from "@/components/admin/EditUserModal";
-import RenameIdModal from "@/components/admin/RenameIdModal";
-import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
-import UserAliasesModal from "@/components/admin/UserAliasesModal";
-import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
-import AdminBackupCodesModal from "@/components/admin/AdminBackupCodesModal";
-import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
-import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
-import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
-import AdminUserAuditLogsModal from "@/components/admin/AdminUserAuditLogsModal";
-import AdminEmailForwardingModal from "@/components/admin/AdminEmailForwardingModal";
-import AdminRightsModal from "@/components/admin/AdminRightsModal";
-import { RenewalFollowupModal } from "@/components/admin/RenewalFollowupModal";
-import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
-import { APP_DOMAIN } from "@/lib/api-config";
+import { formatDistanceToNow } from "date-fns";
 
 interface User {
   id: number;
@@ -52,35 +29,10 @@ interface User {
   walletBalance: number;
   referralCode: string | null;
   createdAt: string;
-  deletedAt?: string | null;
-  isDisabled?: boolean;
-  phone?: string | null;
-  recoveryEmail?: string | null;
-  recoveryPhone?: string | null;
   source?: string;
-  plan?: string;
-  planMismatch?: boolean;
-  distributorId?: number | null;
-  hasAdminAccess?: boolean;
-  planStorageGB?: number;
-  storageUsed?: number;
-  storageLimit?: number;
-  storagePercent?: number;
-  sharedDrivesCount?: number;
-  sharedDrivesStorage?: number;
-  renewalDate?: string | null;
-  daysUntilRenewal?: number | null;
-  isOverdue?: boolean;
-  billingPeriod?: string;
-  autoRenew?: boolean;
-  followupStatus?: string;
-  followupMethod?: string | null;
-  nextFollowupDate?: string | null;
-  lastContactedAt?: string | null;
-  latestFollowupNote?: string | null;
 }
 
-type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete" | "reactivate" | "send-reactivation-link";
+type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete";
 interface Confirm { user: User; action: Action }
 type PlatformUserRole = "distributor" | "customer";
 
@@ -106,37 +58,25 @@ function PasswordRevealDialog({ info, onClose }: {
   onClose: () => void;
 }) {
   if (!info) return null;
-  const isLink = info.password.startsWith("http");
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
       <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-md mx-4 p-6 space-y-4">
+        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-sm mx-4 p-6 space-y-4">
         <div className="w-12 h-12 rounded-xl bg-success/10 border border-success/20 flex items-center justify-center mx-auto">
           <UserCheck className="w-6 h-6 text-success" />
         </div>
         <div className="text-center">
-          <h2 className="text-lg font-bold text-foreground">
-            {isLink ? "Password Reset Link Generated" : info.label}
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            {isLink ? "Share this one-time link with the user. Valid for 24 hours." : "Save this password - it won't be shown again."}
-          </p>
+          <h2 className="text-lg font-bold text-foreground">{info.label}</h2>
+          <p className="text-sm text-muted-foreground mt-1">Save this password - it won't be shown again.</p>
         </div>
         <div className="bg-surface-3 rounded-lg p-4 space-y-2">
-          <p className="text-xs text-muted-foreground">User Email</p>
+          <p className="text-xs text-muted-foreground">Email</p>
           <p className="font-mono text-sm font-semibold text-foreground break-all">{info.email}</p>
-          <p className="text-xs text-muted-foreground mt-2">{isLink ? "Reset Link" : "Password"}</p>
-          <p className={`font-mono font-bold text-primary break-all ${isLink ? "text-xs select-all bg-background/60 p-2.5 rounded-lg border border-border/50" : "text-xl tracking-wider"}`}>
-            {info.password}
-          </p>
+          <p className="text-xs text-muted-foreground mt-2">Password</p>
+          <p className="font-mono text-xl font-bold text-primary tracking-wider">{info.password}</p>
         </div>
-        <Button className="w-full" onClick={() => {
-          navigator.clipboard?.writeText(info.password);
-          toast.success(isLink ? "Reset link copied to clipboard!" : "Password copied to clipboard!");
-          onClose();
-        }}>
-          {isLink ? "Copy Reset Link and Close" : "Copy Password and Close"}
+        <Button className="w-full" onClick={() => { navigator.clipboard?.writeText(info.password); onClose(); }}>
+          Copy Password and Close
         </Button>
       </motion.div>
     </div>
@@ -144,17 +84,15 @@ function PasswordRevealDialog({ info, onClose }: {
 }
 
 // -- Add User Modal --
-function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
+function AddUserModal({ open, onClose, onCreated }: {
   open: boolean;
   onClose: () => void;
   onCreated: (user: User, password: string) => void;
-  isSuperAdmin?: boolean;
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [platformRole, setPlatformRole] = useState<PlatformUserRole>("customer");
-  const [adminRole, setAdminRole] = useState<"USER" | "ADMIN">("USER");
   const [saving, setSaving] = useState(false);
 
   if (!open) return null;
@@ -165,10 +103,9 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
     setSaving(true);
     try {
       const endpoint = platformRole === "distributor" ? "/admin/distributors" : "/admin/users";
-      const resolvedRole = platformRole === "distributor" ? undefined : (isSuperAdmin ? adminRole : "USER");
       const res = await api.post(endpoint, {
         name, email, password: password || undefined,
-        role: resolvedRole,
+        role: platformRole === "distributor" ? undefined : "USER"
       });
       const created: User = res.user || {
         id: res.distributor?.id ?? Date.now(), name: name || email, email,
@@ -213,31 +150,14 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
           ))}
         </div>
 
-        {isSuperAdmin && platformRole === "customer" && (
-          <div className="flex gap-2 mb-4 p-1 bg-surface-3 rounded-lg">
-            {(["USER", "ADMIN"] as const).map(r => (
-              <button key={r} onClick={() => setAdminRole(r)}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all ${adminRole === r
-                  ? "bg-card text-primary shadow-sm border border-border"
-                  : "text-muted-foreground hover:text-foreground"
-                  }`}>
-                {r === "USER" ? "Regular User" : "Support Admin"}
-              </button>
-            ))}
-          </div>
-        )}
-
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Full Name</Label>
             <Input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="mt-1" />
           </div>
           <div>
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email or Username</Label>
-            <Input value={email} onChange={e => setEmail(e.target.value)} placeholder={`user@${APP_DOMAIN} or username`} className="mt-1" />
-            {platformRole === "customer" && (
-              <p className="text-[11px] text-muted-foreground mt-1">Directly creates a Google Workspace account (@{APP_DOMAIN})</p>
-            )}
+            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email</Label>
+            <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="user@company.com" className="mt-1" />
           </div>
           <div>
             <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Password (Optional)</Label>
@@ -259,7 +179,7 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
 function EmptyState({ filtered }: { filtered: boolean }) {
   return (
     <tr>
-      <td colSpan={7} className="py-20">
+      <td colSpan={6} className="py-20">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
             <UserCircle2 className="w-7 h-7 text-muted-foreground" />
@@ -278,11 +198,6 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function UsersPage() {
-  const navigate = useNavigate();
-  const { can } = usePermissions();
-  const { user: adminUser, updateUser } = useUser();
-  const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
-  const userRights = adminUser?.userRights;
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -291,106 +206,25 @@ export default function UsersPage() {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [showAddUser, setShowAddUser] = useState(false);
   const [passwordReveal, setPasswordReveal] = useState<{ email: string; password: string; label: string } | null>(null);
-  const [pendingImports, setPendingImports] = useState<number>(0);
 
-  // New User Management Modal States
-  const [editUserModal, setEditUserModal] = useState<User | null>(null);
-  const [renameIdModal, setRenameIdModal] = useState<User | null>(null);
-  const [changePasswordModal, setChangePasswordModal] = useState<User | null>(null);
-  const [userAliasesModal, setUserAliasesModal] = useState<User | null>(null);
-  const [backupCodesModal, setBackupCodesModal] = useState<User | null>(null);
-  const [driveTrashModal, setDriveTrashModal] = useState<User | null>(null);
-  const [sendAsModal, setSendAsModal] = useState<User | null>(null);
-  const [emailForwardingModal, setEmailForwardingModal] = useState<User | null>(null);
-  const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
-  const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
-  const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
-  const [markRenewedUser, setMarkRenewedUser] = useState<User | null>(null);
-  const [manageAdminRightsModal, setManageAdminRightsModal] = useState<User | null>(null);
-  const [showProductPresentation, setShowProductPresentation] = useState(false);
-  const [togglingId, setTogglingId] = useState<number | null>(null);
-
-  const handleToggleManagement = async (targetUser: User) => {
-    setTogglingId(targetUser.id);
-    const nextState = !targetUser.hasAdminAccess;
-    try {
-      await api.post(`/admin/users/${targetUser.id}/toggle-management-access`, { enabled: nextState });
-      setUsers(prev => prev.map(u => u.id === targetUser.id ? { ...u, hasAdminAccess: nextState } : u));
-      toast.success(nextState ? `Management portal access granted to ${targetUser.email}` : `Management portal access revoked for ${targetUser.email}`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update management portal access");
-    } finally {
-      setTogglingId(null);
-    }
-  };
-
-  const [updatingFollowupStatusId, setUpdatingFollowupStatusId] = useState<number | null>(null);
-
-  const handleUpdateFollowupStatus = async (targetUser: User, newStatus: string) => {
-    if (newStatus === "RENEWED") {
-      setMarkRenewedUser(targetUser);
-      return;
-    }
-
-    setUpdatingFollowupStatusId(targetUser.id);
-    setUsers(prev => prev.map(u => u.id === targetUser.id ? { ...u, followupStatus: newStatus } : u));
-
-    try {
-      await api.post(`/admin/users/${targetUser.id}/followups`, {
-        status: newStatus,
-        note: `Status updated to ${newStatus} directly from Users Directory`,
-      });
-      toast.success(`Follow-up status updated to ${newStatus}`);
-      fetchUsers();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update status");
-      fetchUsers();
-    } finally {
-      setUpdatingFollowupStatusId(null);
-    }
-  };
-
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
-
-  const fetchUsers = () => {
-    setLoading(true);
-    api.get("/admin/users?limit=500&skip=0")
-      .then(data => {
-        setUsers(data.users || []);
-        if (data.userRights || data.rolePermissions) {
-          updateUser({
-            userRights: data.userRights,
-            rolePermissions: data.rolePermissions,
-          });
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-    api.get("/admin/existing-users")
-      .then(data => setPendingImports(data.pendingCount ?? 0))
-      .catch(() => {});
-  };
 
   useEffect(() => {
-    fetchUsers();
+    api.get("/admin/users?limit=200")
+      .then(data => {
+        console.log("Fetched users:", data.users);
+        setUsers(data.users || []);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, []);
-
-  const activeCount = useMemo(() => users.filter(u => !u.isDisabled && !u.deletedAt).length, [users]);
-  const suspendedCount = useMemo(() => users.filter(u => !!u.isDisabled || !!u.deletedAt).length, [users]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return users.filter(u => {
-      const matchesSearch = !q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q);
-      const matchesSource = !roleFilter || u.source === roleFilter;
-      const isSuspended = !!u.isDisabled || !!u.deletedAt;
-      const matchesStatus =
-        statusFilter === "ALL" ? true :
-        statusFilter === "ACTIVE" ? !isSuspended :
-        isSuspended;
-      return matchesSearch && matchesSource && matchesStatus;
-    });
-  }, [users, search, roleFilter, statusFilter]);
+    return users.filter(u =>
+      (!q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q)) &&
+      (!roleFilter || u.source === roleFilter)
+    );
+  }, [users, search, roleFilter]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const paginated = filtered.slice((page - 1) * PAGE, page * PAGE);
@@ -405,27 +239,7 @@ export default function UsersPage() {
     const { user, action } = confirm;
     setConfirm(null);
     try {
-      if (action === "suspend") {
-        let actualId = user.id;
-        let endpoint = `/admin/users/${actualId}/suspend`;
-        if (user.role === "DISTRIBUTOR") {
-          actualId -= 1000000;
-          endpoint = `/admin/distributors/${actualId}/toggle-status`;
-        }
-        await api.post(endpoint, {});
-        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isDisabled: true } : u));
-        toast.success(`Account for ${user.name || user.email} suspended.`);
-      } else if (action === "activate") {
-        let actualId = user.id;
-        let endpoint = `/admin/users/${actualId}/unsuspend`;
-        if (user.role === "DISTRIBUTOR") {
-          actualId -= 1000000;
-          endpoint = `/admin/distributors/${actualId}/toggle-status`;
-        }
-        await api.post(endpoint, {});
-        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isDisabled: false } : u));
-        toast.success(`Account for ${user.name || user.email} restored and unsuspended.`);
-      } else if (action === "reset-password") {
+      if (action === "reset-password") {
         let actualId = user.id;
         let endpoint = `/admin/users/${actualId}/reset-password`;
         if (user.role === "DISTRIBUTOR") {
@@ -442,19 +256,8 @@ export default function UsersPage() {
           endpoint = `/admin/distributors/${actualId}`;
         }
         await api.delete(endpoint);
-        const now = new Date().toISOString();
-        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, deletedAt: now } : u));
-        toast.success(`${user.name || user.email} suspended. Google Workspace account will be permanently deleted in 32 days.`, { duration: 6000 });
-      } else if (action === "reactivate") {
-        await api.post(`/admin/users/${user.id}/reactivate`, {});
-        setUsers(prev => prev.map(u => u.id === user.id ? { ...u, deletedAt: null, isDisabled: false } : u));
-        toast.success(`${user.name || user.email} reactivated successfully.`);
-      } else if (action === "send-reactivation-link") {
-        await api.post(`/admin/users/${user.id}/send-reactivation-link`, {});
-        toast.success(`Reactivation link sent to ${user.email}`, { duration: 5000 });
-      } else if (action === "force-logout") {
-        await api.post(`/admin/users/${user.id}/force-logout`, {});
-        toast.success(`All active sessions revoked for ${user.name || user.email}`);
+        setUsers(prev => prev.filter(u => u.id !== user.id));
+        toast.success(`${user.email} deleted`);
       } else {
         toast.info(`Action "${action}" recorded`);
       }
@@ -464,12 +267,8 @@ export default function UsersPage() {
   };
 
   const handleAction = (user: User, action: Action) => {
-    if (["suspend", "activate", "force-logout", "delete", "reset-password", "reactivate"].includes(action)) {
+    if (["suspend", "force-logout", "delete", "reset-password"].includes(action)) {
       setConfirm({ user, action });
-    } else if (action === "send-reactivation-link") {
-      api.post(`/admin/users/${user.id}/send-reactivation-link`, {})
-        .then(() => toast.success(`Reactivation link sent to ${user.email}`))
-        .catch((e: any) => toast.error(e.message || "Failed to send reactivation link"));
     } else {
       toast.info(`Action "${action}" noted`);
     }
@@ -480,61 +279,12 @@ export default function UsersPage() {
     return acc;
   }, {});
 
-  const daysLeft = (u: User | undefined) => {
-    if (!u?.deletedAt) return 30;
-    return Math.max(0, 30 - Math.floor((Date.now() - new Date(u.deletedAt).getTime()) / 86400000));
-  };
-
-  const confirmConfig: Record<Action, { title: string; desc: React.ReactNode; btnCls: string; btnLabel: string }> = {
-    "suspend": {
-      title: `Suspend User: ${confirm?.user.name || confirm?.user.email}`,
-      desc: (
-        <div className="space-y-2">
-          <p>This user will be immediately blocked from signing in to WebMyDrive.</p>
-          <p className="text-xs text-amber-600 dark:text-amber-400">
-            Their Google Workspace account and mail access will also be suspended. You can unsuspend the account at any time.
-          </p>
-        </div>
-      ),
-      btnCls: "bg-amber-600 hover:bg-amber-700 text-white",
-      btnLabel: "Yes, Suspend Account",
-    },
-    "activate": {
-      title: `Unsuspend / Restore User: ${confirm?.user.name || confirm?.user.email}`,
-      desc: (
-        <div className="space-y-2">
-          <p>This user will be restored and will be able to log in to WebMyDrive again.</p>
-          <p className="text-xs text-emerald-600 dark:text-emerald-400">
-            Their Google Workspace account and email access will be re-enabled immediately.
-          </p>
-        </div>
-      ),
-      btnCls: "bg-emerald-600 hover:bg-emerald-700 text-white",
-      btnLabel: "Yes, Unsuspend User",
-    },
-    "force-logout":   { title: "Force Logout",    desc: `Revoke all active sessions for ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Force Logout" },
-    "reset-password": { title: "Reset Password",  desc: `Generate secure password reset link for ${confirm?.user.email}?`, btnCls: "bg-primary text-white", btnLabel: "Generate Reset Link" },
-    "reactivate":     { title: "Reactivate User", desc: `Restore ${confirm?.user.name || confirm?.user.email} and unsuspend their Google Workspace account?`, btnCls: "bg-emerald-600 hover:bg-emerald-700 text-white", btnLabel: "Yes, Reactivate" },
-    "delete": {
-      title: `Delete User: ${confirm?.user.name || confirm?.user.email}`,
-      desc: (
-        <div className="space-y-3">
-          <p>This user will be suspended from the portal and their Google Workspace account will be locked immediately.</p>
-          <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-amber-700 text-xs font-medium">
-            ⚠️ You can reactivate this account within <strong>30 days</strong>. After that, the Google Workspace account will be permanently deleted and cannot be restored.
-          </div>
-          <p className="text-xs">Are you sure you want to delete <strong>{confirm?.user.email}</strong>?</p>
-        </div>
-      ),
-      btnCls: "bg-red-700 hover:bg-red-800 text-white",
-      btnLabel: "Yes, Delete User",
-    },
-    "send-reactivation-link": {
-      title: "Send Reactivation Link",
-      desc: `Send reactivation link to ${confirm?.user.email}?`,
-      btnCls: "bg-primary text-white",
-      btnLabel: "Send Email",
-    },
+  const confirmConfig: Record<Action, { title: string; desc: string; btnCls: string; btnLabel: string }> = {
+    "suspend": { title: "Suspend User", desc: `Suspend ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Suspend" },
+    "activate": { title: "Activate User", desc: `Re-activate ${confirm?.user.email}?`, btnCls: "bg-success hover:bg-success/90 text-white", btnLabel: "Yes, Activate" },
+    "force-logout": { title: "Force Logout", desc: `Revoke all sessions for ${confirm?.user.email}?`, btnCls: "bg-danger hover:bg-danger/90 text-white", btnLabel: "Yes, Force Logout" },
+    "delete": { title: "Delete User", desc: `Permanently delete ${confirm?.user.email}?`, btnCls: "bg-red-700 text-white", btnLabel: "Yes, Delete" },
+    "reset-password": { title: "Reset Password", desc: `Send reset link to ${confirm?.user.email}?`, btnCls: "bg-primary text-white", btnLabel: "Send Reset Email" },
   };
   const cc = confirm ? confirmConfig[confirm.action] : null;
 
@@ -546,118 +296,56 @@ export default function UsersPage() {
 
   return (
     <div className="p-6 space-y-5">
-      {/* Legacy import banner */}
-      {pendingImports > 0 && (
-        <button
-          onClick={() => navigate("/admin/import-users")}
-          className="w-full flex items-center justify-between px-4 py-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 rounded-xl text-left hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
-        >
-          <div className="flex items-center gap-2.5">
-            <Download className="w-4 h-4 text-amber-600" />
-            <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
-              {pendingImports} legacy Google Workspace {pendingImports === 1 ? "account has" : "accounts have"} not been imported to the portal yet.
-            </span>
-          </div>
-          <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold shrink-0 ml-4">Import now →</span>
-        </button>
-      )}
-      {/* Page Header */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Accounts
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage domain users, Google Workspace accounts, and access permissions
-          </p>
+          <h1 className="text-2xl font-bold text-foreground">Accounts</h1>
+          <p className="text-muted-foreground text-sm mt-0.5">{users.length} total accounts</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchUsers}
-            disabled={loading}
-            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
-            <span>Sync Directory</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowProductPresentation(true)}
-            className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Product Presentation
-          </Button>
-          {can("users", "create") && (
-            <Button
-              size="sm"
-              onClick={() => setShowAddUser(true)}
-              className="bg-primary hover:bg-primary/90 text-white gap-1.5 text-xs h-9 shadow-sm"
-            >
-              <UserPlus className="w-4 h-4" /> Add User
-            </Button>
-          )}
+        <Button onClick={() => setShowAddUser(true)} className="bg-primary hover:bg-primary/90 text-white gap-2 self-start">
+          <UserPlus className="w-4 h-4" /> Add User
+        </Button>
+      </div>
+
+      {/* Status chips */}
+      <div className="flex flex-wrap gap-2">
+        {statChips.map(chip => (
+          <button key={chip.filter}
+            onClick={() => { setRoleFilter(chip.filter); setPage(1); }}
+            className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${chip.cls} ${roleFilter === chip.filter ? "ring-1 ring-primary" : ""}`}>
+            {chip.label} · {counts[chip.filter] ?? 0}
+          </button>
+        ))}
+      </div>
+
+      {/* Search */}
+      <div className="flex gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input placeholder="Search name or email..."
+            value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
+            className="pl-9 bg-card border-border h-9 text-sm" />
+        </div>
+        <div className="flex items-center gap-2">
+          <Filter className="w-4 h-4 text-muted-foreground" />
+          <select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
+            className="px-3 h-9 rounded-md bg-card border border-border text-sm text-foreground appearance-none min-w-[120px] focus:outline-none">
+            <option value="">All Sources</option>
+            <option value="Distributor">Distributor</option>
+            <option value="Direct">Direct</option>
+            <option value="User Referral">User Referral</option>
+          </select>
         </div>
       </div>
 
-      {/* Search and Filters Bar */}
-      <Card className="glass border-border/50 shadow-sm">
-        <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="relative w-full md:w-96">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-            <Input
-              placeholder="Search user name or email..."
-              value={search}
-              onChange={e => { setSearch(e.target.value); setPage(1); }}
-              className="pl-10 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
-            />
-          </div>
-          <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-            {(["ALL", "ACTIVE", "SUSPENDED"] as const).map(filter => (
-              <Button
-                key={filter}
-                variant={statusFilter === filter ? "default" : "outline"}
-                size="sm"
-                onClick={() => { setStatusFilter(filter); setPage(1); }}
-                className={`text-xs h-8 capitalize font-medium ${
-                  statusFilter === filter ? "glow-primary" : "bg-surface-2 text-muted-foreground border-border/60"
-                }`}
-              >
-                {filter.toLowerCase()} ({filter === "ALL" ? users.length : filter === "ACTIVE" ? activeCount : suspendedCount})
-              </Button>
-            ))}
-
-            <select
-              value={roleFilter}
-              onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
-              className="px-3 h-8 rounded-md bg-surface-2 border border-border/60 text-xs text-foreground appearance-none min-w-[110px] focus:outline-none"
-            >
-              <option value="">All Sources</option>
-              <option value="Distributor">Distributor</option>
-              <option value="Direct">Direct</option>
-              <option value="User Referral">User Referral</option>
-            </select>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Accounts Directory Table */}
+      {/* Table */}
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
         className="rounded-xl bg-card border border-border shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-border/50 flex items-center justify-between">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-            <UsersIcon className="w-4 h-4 text-primary" />
-            Accounts Directory ({filtered.length})
-          </h2>
-          <span className="text-xs text-muted-foreground">Click any action to manage credentials & aliases</span>
-        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="border-b border-border bg-surface-2">
-                {["User Account", "Storage Usage", "Plan & Renewal", "Shared Drives", "Follow-up", "Status", "Actions"].map(h => (
+                {["Account", "Source", "Wallet", "Referral Code", "Joined", "Actions"].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -666,421 +354,73 @@ export default function UsersPage() {
               {paginated.length === 0 ? (
                 <EmptyState filtered={!!(search || roleFilter)} />
               ) : (
-                paginated.map((user, i) => {
-                  const storageLimit = user.storageLimit || ((user.planStorageGB || 500) * 1024 * 1024 * 1024);
-                  const storagePct = storageLimit > 0 ? Math.min(100, ((user.storageUsed || 0) / storageLimit) * 100) : 0;
-                  const isSoon = user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal <= 15 && user.daysUntilRenewal >= 0;
-                  const isOver = !!user.isOverdue || (user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal < 0);
+                paginated.map((user, i) => (
+                  <motion.tr key={user.id}
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.025 }}
+                    className="border-b border-border hover:bg-blue-50/30 transition-colors group">
 
-                  return (
-                    <motion.tr key={user.id}
-                      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.025 }}
-                      className="border-b border-border hover:bg-surface-2/60 transition-colors group">
-
-                      {/* 1. User Account */}
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
-                            {(user.name ?? user.email).charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
-                            <p className="text-xs text-muted-foreground truncate max-w-[180px] font-mono">{user.email}</p>
-                            {user.phone ? (
-                              <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                <Phone className="w-3 h-3" /> {user.phone}
-                              </p>
-                            ) : null}
-                          </div>
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-bold shrink-0">
+                          {(user.name ?? user.email).charAt(0).toUpperCase()}
                         </div>
-                      </td>
-
-                      {/* 2. Storage Usage */}
-                      <td className="px-4 py-3.5 min-w-[170px]">
-                        <div className="space-y-1">
-                          <div className="flex items-baseline justify-between text-xs">
-                            <span className="font-bold text-foreground">
-                              {formatBytes(user.storageUsed || 0)}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground font-medium">
-                              {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
-                            </span>
-                          </div>
-                          <div className="w-full bg-surface-3 rounded-full h-1.5 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                storagePct >= 90 ? "bg-red-500" : storagePct >= 75 ? "bg-amber-500" : "bg-primary"
-                              }`}
-                              style={{ width: `${Math.max(2, storagePct)}%` }}
-                            />
-                          </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
+                          <p className="text-xs text-muted-foreground truncate max-w-[160px]">{user.email}</p>
                         </div>
-                      </td>
+                      </div>
+                    </td>
 
-                      {/* 3. Plan & Renewal */}
-                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-semibold text-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
-                            {user.role === "ADMIN" && (
-                              <button
-                                type="button"
-                                onClick={() => isSuperAdmin && setManageAdminRightsModal(user)}
-                                className={cn(
-                                  "inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30",
-                                  isSuperAdmin && "hover:bg-violet-500/25 cursor-pointer"
-                                )}
-                                title={isSuperAdmin ? "Click to configure rights & permissions" : "Support Admin"}
-                              >
-                                <Shield className="w-2.5 h-2.5" />
-                                Admin
-                              </button>
-                            )}
-                            {user.planMismatch && (
-                              <span title="Plan mismatch: latest order plan differs from workspace plan" className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 border border-amber-400 flex items-center justify-center text-amber-600 text-[9px] font-bold cursor-help">!</span>
-                            )}
-                          </div>
-                          {user.renewalDate ? (
-                            <div className="flex items-center gap-1.5 text-[11px]">
-                              <span className="text-muted-foreground">{new Date(user.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
-                              {isOver ? (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">Overdue</span>
-                              ) : isSoon ? (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">{user.daysUntilRenewal}d left</span>
-                              ) : (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-medium bg-emerald-500/10 text-emerald-600">{user.daysUntilRenewal}d</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground italic">No renewal set</span>
-                          )}
-                        </div>
-                      </td>
+                    <td className="px-4 py-3.5">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${sourceBadge[user.source ?? ""] ?? sourceBadge["Direct"]}`}>
+                        {user.source ?? "—"}
+                      </span>
+                    </td>
 
-                      {/* 4. Shared Drives */}
-                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
-                        <button
-                          onClick={() => setUserSharedDrivesModal(user)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border/80 bg-surface-2 hover:bg-surface-3 transition-colors text-foreground font-medium text-xs group-hover:border-primary/40"
-                          title="Click to view user shared drives"
-                        >
-                          <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
-                          <span>{user.sharedDrivesCount || 0} Drives</span>
-                        </button>
-                      </td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-1 text-xs">
+                        <Wallet className="w-3 h-3 text-muted-foreground" />
+                        <span className={user.walletBalance > 0 ? "text-emerald-600 font-semibold" : "text-muted-foreground"}>
+                          {user.walletBalance > 0 ? `₹${user.walletBalance.toLocaleString("en-IN")}` : "—"}
+                        </span>
+                      </div>
+                    </td>
 
-                      {/* 5. Follow-up (Inline Interactive Status) */}
-                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                disabled={updatingFollowupStatusId === user.id}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer hover:shadow-xs hover:brightness-105 active:scale-95 ${
-                                  user.followupStatus === "RENEWED"
-                                    ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
-                                    : user.followupStatus === "IN_DISCUSSION"
-                                    ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
-                                    : user.followupStatus === "CONTACTED"
-                                    ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
-                                    : user.followupStatus === "DECLINED"
-                                    ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
-                                    : user.followupStatus === "CHURNED"
-                                    ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30 hover:bg-zinc-500/25"
-                                    : "bg-surface-3 text-muted-foreground border-border hover:bg-surface-3/80"
-                                }`}
-                                title="Click to update follow-up status"
-                              >
-                                {updatingFollowupStatusId === user.id ? (
-                                  <Loader2 className="w-2.5 h-2.5 animate-spin mr-0.5" />
-                                ) : null}
-                                <span>{user.followupStatus || "PENDING"}</span>
-                                <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="bg-card border-border w-52 p-1.5 shadow-xl rounded-xl z-50">
-                              <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-2 py-1">
-                                Update Status Directly
-                              </DropdownMenuLabel>
-                              <DropdownMenuSeparator className="my-1" />
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "PENDING")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-slate-400" />
-                                  Pending
-                                </span>
-                                {user.followupStatus === "PENDING" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "CONTACTED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-blue-500" />
-                                  Contacted
-                                </span>
-                                {user.followupStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "IN_DISCUSSION")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-purple-500" />
-                                  In Discussion
-                                </span>
-                                {user.followupStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
+                    <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground">
+                      {user.referralCode ?? "—"}
+                    </td>
 
-                              <DropdownMenuSeparator className="my-1" />
+                    <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                      {formatDistanceToNow(new Date(user.createdAt), { addSuffix: true })}
+                    </td>
 
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "RENEWED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-bold text-emerald-600 bg-emerald-500/10 focus:bg-emerald-500/20"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  Mark as Renewed
-                                </span>
-                                <Sparkles className="w-3 h-3 text-emerald-500" />
-                              </DropdownMenuItem>
-
-                              <DropdownMenuSeparator className="my-1" />
-
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "DECLINED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-rose-600"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                                  Declined
-                                </span>
-                                {user.followupStatus === "DECLINED" && <Check className="w-3.5 h-3.5 text-rose-600" />}
-                              </DropdownMenuItem>
-
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "CHURNED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-zinc-500"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
-                                  Churned
-                                </span>
-                                {user.followupStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-
-                          {can("renewals", "view") && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setRenewalUserModal(user)}
-                              className="h-7 px-2 text-[11px] text-primary hover:bg-primary/10 gap-1 font-semibold"
-                              title="Open Renewal Follow-up Console"
-                            >
-                              <CalendarClock className="w-3.5 h-3.5" />
-                              <span>Follow-up</span>
+                    <td className="px-4 py-3.5">
+                      <div className="opacity-0 group-hover:opacity-100 transition-opacity">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button size="sm" variant="outline" className="h-7 w-7 p-0 border-border">
+                              <MoreHorizontal className="w-3.5 h-3.5" />
                             </Button>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* 6. Status */}
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        {user.deletedAt ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30" title={`${daysLeft(user)} days to reactivate`}>
-                            Pending Deletion · {daysLeft(user)}d
-                          </span>
-                        ) : user.isDisabled ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
-                            Suspended
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
-                            Active
-                          </span>
-                        )}
-                      </td>
-
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="sm" variant="ghost" className="h-8 w-8 p-0 border border-border/40 hover:bg-surface-3">
-                            <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="bg-card border-border w-56">
-                          {/* Superadmin: Configure Admin Rights & Permissions */}
-                          {isSuperAdmin && user.role === "ADMIN" && (
-                            <>
-                              <DropdownMenuItem
-                                className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-semibold"
-                                onClick={() => setManageAdminRightsModal(user)}
-                              >
-                                <Shield className="w-3.5 h-3.5 text-indigo-600" /> Manage Rights & Perms
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                            </>
-                          )}
-                          {user.role !== "DISTRIBUTOR" && (
-                            <>
-                              {can("renewals", "view") && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
-                                  <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up
-                                </DropdownMenuItem>
-                              )}
-                              {(isSuperAdmin || can("renewals", "edit") || can("users", "edit")) && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-emerald-600 focus:text-emerald-600" onClick={() => setMarkRenewedUser(user)}>
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Mark as Renewed
-                                </DropdownMenuItem>
-                              )}
-                              {userRights?.canManageSharedDrives !== false && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
-                                  <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
-                                </DropdownMenuItem>
-                              )}
-                              <DropdownMenuSeparator />
-                              {userRights?.canEditProfile !== false && can("users", "edit") && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
-                                  <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
-                                </DropdownMenuItem>
-                              )}
-                              {userRights?.canRenameId !== false && can("users", "edit") && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setRenameIdModal(user)}>
-                                  <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
-                                </DropdownMenuItem>
-                              )}
-                              {userRights?.canManageAliases !== false && can("users", "edit") && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
-                                  <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
-                                </DropdownMenuItem>
-                              )}
-                              {(userRights?.canEditProfile !== false || userRights?.canRenameId !== false || userRights?.canManageAliases !== false) && can("users", "edit") && (
-                                <DropdownMenuSeparator />
-                              )}
-                              {userRights?.canSetNewPassword !== false && can("users", "edit") && (
-                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setChangePasswordModal(user)}>
-                                  <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
-                                </DropdownMenuItem>
-                              )}
-                              {userRights?.canSetNewPassword !== false && can("users", "edit") && (
-                                <DropdownMenuSeparator />
-                              )}
-                            </>
-                          )}
-
-                          {userRights?.canGenerateResetLink !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "reset-password")}>
-                              <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="bg-card border-border w-44">
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "reset-password")}>
+                              <ShieldAlert className="w-3 h-3" /> Reset Password
                             </DropdownMenuItem>
-                          )}
-
-                          {userRights?.canManage2FABackupCodes !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
-                              <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => handleAction(user, "force-logout")}>
+                              <LogOut className="w-3 h-3" /> Force Logout
                             </DropdownMenuItem>
-                          )}
-
-                          {userRights?.canDriveBinRecovery !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-amber-600 focus:text-amber-600" onClick={() => setDriveTrashModal(user)}>
-                              <Trash2 className="w-3.5 h-3.5" /> Drive Bin Recovery
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-danger focus:text-red-500 focus:bg-red-50 gap-2 text-xs"
+                              onClick={() => handleAction(user, "delete")}>
+                              <Trash2 className="w-3 h-3" /> Delete User
                             </DropdownMenuItem>
-                          )}
-
-                          {userRights?.canManageSendAs !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
-                              <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
-                            </DropdownMenuItem>
-                          )}
-
-                          {isSuperAdmin && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setEmailForwardingModal(user)}>
-                              <Forward className="w-3.5 h-3.5" /> Email Forwarding & CC/BCC
-                            </DropdownMenuItem>
-                          )}
-
-                          {userRights?.canManageSharedDrives !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setUserSharedDrivesModal(user)}>
-                              <FolderOpen className="w-3.5 h-3.5" /> Shared Drives & Storage
-                            </DropdownMenuItem>
-                          )}
-
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600 font-medium" onClick={() => setUserAuditLogsModal(user)}>
-                            <History className="w-3.5 h-3.5" /> User Audit Logs
-                          </DropdownMenuItem>
-
-                          {isSuperAdmin && user.role !== "ADMIN" && user.role !== "SUPERADMIN" && (
-                            <DropdownMenuItem
-                              className="gap-2 text-xs cursor-pointer text-violet-600 focus:text-violet-600 font-medium"
-                              onClick={() => handleToggleManagement(user)}
-                              disabled={togglingId === user.id}
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              {togglingId === user.id ? "Updating..." : user.hasAdminAccess ? "Revoke Management Access" : "Grant Management Access"}
-                            </DropdownMenuItem>
-                          )}
-
-                          <DropdownMenuSeparator />
-
-                          {userRights?.canSuspendUser !== false && can("users", "edit") && (
-                            user.isDisabled ? (
-                              <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
-                                onClick={() => handleAction(user, "activate")}>
-                                <UserCheck className="w-3.5 h-3.5" /> Unsuspend / Restore User
-                              </DropdownMenuItem>
-                            ) : (
-                              <DropdownMenuItem className="text-amber-600 focus:text-amber-600 focus:bg-amber-50 gap-2 text-xs cursor-pointer"
-                                onClick={() => handleAction(user, "suspend")}>
-                                <UserX className="w-3.5 h-3.5" /> Suspend User
-                              </DropdownMenuItem>
-                            )
-                          )}
-
-                          {userRights?.canForceLogout !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "force-logout")}>
-                              <LogOut className="w-3.5 h-3.5" /> Force Logout
-                            </DropdownMenuItem>
-                          )}
-
-                          {userRights?.canDeleteUser !== false && can("users", "delete") && (
-                            <>
-                              <DropdownMenuSeparator />
-                              {user.deletedAt ? (
-                                daysLeft(user) > 0 ? (
-                                  <>
-                                    <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
-                                      onClick={() => handleAction(user, "reactivate")}>
-                                      <UserCheck className="w-3.5 h-3.5" /> Reactivate ({daysLeft(user)}d left)
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem className="gap-2 text-xs cursor-pointer"
-                                      onClick={() => handleAction(user, "send-reactivation-link")}>
-                                      <Mail className="w-3.5 h-3.5" /> Send Reactivation Link
-                                    </DropdownMenuItem>
-                                  </>
-                                ) : (
-                                  <DropdownMenuItem disabled className="gap-2 text-xs text-muted-foreground">
-                                    <Trash2 className="w-3.5 h-3.5" /> Reactivation Expired
-                                  </DropdownMenuItem>
-                                )
-                              ) : (
-                                <DropdownMenuItem className="text-danger focus:text-red-500 focus:bg-red-50 gap-2 text-xs cursor-pointer"
-                                  onClick={() => handleAction(user, "delete")}>
-                                  <Trash2 className="w-3.5 h-3.5" /> Delete User
-                                </DropdownMenuItem>
-                              )}
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </td>
                   </motion.tr>
-                );
-              })
-            )}
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -1106,97 +446,9 @@ export default function UsersPage() {
 
       <AnimatePresence>
         {showAddUser && (
-          <AddUserModal open={showAddUser} onClose={() => setShowAddUser(false)} onCreated={handleCreated} isSuperAdmin={isSuperAdmin} />
+          <AddUserModal open={showAddUser} onClose={() => setShowAddUser(false)} onCreated={handleCreated} />
         )}
       </AnimatePresence>
-
-      <EditUserModal
-        open={!!editUserModal}
-        user={editUserModal}
-        onClose={() => setEditUserModal(null)}
-        onUpdated={(updated) => setUsers(prev => prev.map(u => u.id === updated.id ? { ...u, ...updated } : u))}
-      />
-
-      <RenameIdModal
-        open={!!renameIdModal}
-        user={renameIdModal}
-        onClose={() => setRenameIdModal(null)}
-        onRenamed={(oldEmail, newEmail) => setUsers(prev => prev.map(u => u.email === oldEmail ? { ...u, email: newEmail } : u))}
-      />
-
-      <ChangePasswordModal
-        open={!!changePasswordModal}
-        user={changePasswordModal}
-        onClose={() => setChangePasswordModal(null)}
-      />
-
-      <UserAliasesModal
-        open={!!userAliasesModal}
-        user={userAliasesModal}
-        onClose={() => setUserAliasesModal(null)}
-      />
-
-      <ProductPresentationModal
-        open={showProductPresentation}
-        onClose={() => setShowProductPresentation(false)}
-      />
-
-      <AdminBackupCodesModal
-        open={!!backupCodesModal}
-        user={backupCodesModal}
-        onClose={() => setBackupCodesModal(null)}
-      />
-
-      <AdminDriveTrashModal
-        open={!!driveTrashModal}
-        user={driveTrashModal}
-        onClose={() => setDriveTrashModal(null)}
-      />
-
-      <AdminSendAsModal
-        open={!!sendAsModal}
-        user={sendAsModal}
-        onClose={() => setSendAsModal(null)}
-      />
-
-      <AdminEmailForwardingModal
-        open={!!emailForwardingModal}
-        user={emailForwardingModal}
-        onClose={() => setEmailForwardingModal(null)}
-      />
-
-      <AdminUserSharedDrivesModal
-        open={!!userSharedDrivesModal}
-        user={userSharedDrivesModal}
-        onClose={() => setUserSharedDrivesModal(null)}
-      />
-
-      <AdminUserAuditLogsModal
-        open={!!userAuditLogsModal}
-        user={userAuditLogsModal}
-        onClose={() => setUserAuditLogsModal(null)}
-      />
-
-      <RenewalFollowupModal
-        open={!!renewalUserModal}
-        user={renewalUserModal}
-        onClose={() => setRenewalUserModal(null)}
-        onUpdated={fetchUsers}
-      />
-
-      <MarkRenewedModal
-        open={!!markRenewedUser}
-        user={markRenewedUser}
-        onClose={() => setMarkRenewedUser(null)}
-        onSuccess={fetchUsers}
-      />
-
-      <AdminRightsModal
-        open={!!manageAdminRightsModal}
-        user={manageAdminRightsModal}
-        onClose={() => setManageAdminRightsModal(null)}
-        onSaved={fetchUsers}
-      />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>
         <AlertDialogContent className="bg-card border-border">

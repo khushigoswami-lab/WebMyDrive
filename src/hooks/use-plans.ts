@@ -1,120 +1,131 @@
 import { useQuery } from "@tanstack/react-query";
-import { getApiUrl } from "@/lib/api";
-
-export type BillingPeriod = "monthly" | "quarterly" | "yearly";
 
 export interface Plan {
   id: string;
   name: string;
   storage: string;
   price: string;
-  monthlyPrice: number;
-  quarterlyTotal: number;   // billed every 3 months
-  quarterlyPerMonth: number;
-  yearlyPerMonth: number;   // priceINR / 12
-  yearlyTotal: number;      // priceINR (annual total)
-  yearlyPrice: number;      // kept for Pricing component compat (= yearlyTotal)
+  monthlyPrice?: number;
+  yearlyPrice?: number;
   discount?: string;
-  quarterlyDiscount?: string;
   coupon?: string;
   isBestSeller?: boolean;
-  planFeatures: string[];   // plan-specific features from DB
 }
 
-function formatStorageGB(gb: number): string {
-  if (gb >= 1024) return `${Math.round(gb / 1024)} TB Combined Storage`;
-  return `${gb} GB Combined Storage`;
-}
+import { MONTHLY_BASE_PRICES, roundDiscountedPrice, getShortPlanName } from "@/lib/pricing";
 
-/** Charge amount for the selected billing period (pre-GST). */
-export function planAmountForPeriod(plan: Plan, period: BillingPeriod): number {
-  if (period === "yearly") return plan.yearlyTotal;
-  if (period === "quarterly") return plan.quarterlyTotal;
-  return plan.monthlyPrice;
-}
 
-/** Equivalent monthly rate shown on cards. */
-export function planDisplayPerMonth(plan: Plan, period: BillingPeriod): number {
-  if (period === "yearly") return plan.yearlyPerMonth;
-  if (period === "quarterly") return plan.quarterlyPerMonth;
-  return plan.monthlyPrice;
-}
+
+const basePlans = [
+  { id: "4", name: "Cloud Storage – Basic", storage: "500 GB Combined Storage", discount: "10% OFF", coupon: "tds20" },
+  { id: "5", name: "Cloud Storage – Professional", storage: "5 TB Combined Storage", discount: "20% OFF", coupon: "tds20" },
+  { id: "6", name: "Cloud Storage – Premium", storage: "50 TB Combined Storage", discount: "40% OFF", coupon: "tds40", isBestSeller: true },
+  { id: "7", name: "Cloud Storage – Enterprise", storage: "100 TB Combined Storage", discount: "40% OFF", coupon: "tds40" },
+];
+
+const fallbackPlans: Plan[] = basePlans.map(plan => {
+  const shortName = getShortPlanName(plan.name);
+  const monthly = MONTHLY_BASE_PRICES[shortName] || 330;
+  const discountedMonthly = roundDiscountedPrice(monthly);
+  return {
+    ...plan,
+    price: `₹${monthly}`,
+    monthlyPrice: monthly,
+    yearlyPrice: discountedMonthly * 12
+  };
+});
 
 export function usePlans() {
   return useQuery({
     queryKey: ["plans"],
-    queryFn: async (): Promise<Plan[]> => {
-      const res = await fetch(getApiUrl("/user/plans"));
-      if (!res.ok) throw new Error("fetch failed");
-      const data = await res.json();
-      const raw: any[] = Array.isArray(data) ? data : (data.plans ?? []);
+    queryFn: async () => {
+      try {
+        const isDev = import.meta.env.DEV;
+        let apiUrl = import.meta.env.VITE_API_URL || "";
+        if (!isDev && (apiUrl.includes("localhost") || apiUrl.includes("192.168") || apiUrl.includes("127.0.0.1"))) {
+          apiUrl = "";
+        }
+        if (isDev) apiUrl = "";
 
-      return raw
-        .filter(p => p.isActive !== 0 && p.isActive !== false)
-        .map(plan => {
-          const monthly: number = Number(plan.priceMonthlyINR) || Number(plan.price) || 0;
-          const rawPriceINR = Number(plan.priceINR) || 0;
-          // If priceINR < monthly it was entered as per-month-annually; otherwise it's annual total
-          const annualTotal: number = rawPriceINR > 0
-            ? (rawPriceINR < monthly ? rawPriceINR * 12 : rawPriceINR)
-            : monthly * 12;
-          const yearlyPerMonth = Math.round(annualTotal / 12);
-          const storageGB: number = Number(plan.storageGB) || 0;
+        const res = await fetch(`${apiUrl}/api/user/plans`);
+        if (res.ok) {
+          const data = await res.json();
+          let plansArray = Array.isArray(data.plans) ? data.plans : Array.isArray(data) ? data : [];
 
-          // Quarterly: use DB field if present, else ~10% off 3× monthly (between monthly & annual)
-          const rawQuarterly = Number(plan.priceQuarterlyINR) || 0;
-          const quarterlyTotal = rawQuarterly > 0
-            ? rawQuarterly
-            : Math.round(monthly * 3 * 0.9);
-          const quarterlyPerMonth = Math.round(quarterlyTotal / 3);
-
-          // Parse plan-specific custom features
-          const planFeatures: string[] = [];
-          if (plan.features) {
-            try {
-              const feats = JSON.parse(plan.features);
-              if (Array.isArray(feats)) {
-                feats.forEach((f: any) => {
-                  const label = typeof f === "string" ? f : (f.label ?? "");
-                  if (label) planFeatures.push(label);
-                });
-              }
-            } catch { /* ignore */ }
+          if (plansArray.length > 0) {
+            console.log("Raw API plans:", plansArray.map((p: any) => ({ id: p.id, name: p.name })));
           }
 
-          // Discount % from price difference vs monthly
-          const discountPct = monthly > 0 && yearlyPerMonth < monthly
-            ? Math.round((1 - yearlyPerMonth / monthly) * 100)
-            : 0;
-          const quarterlyDiscountPct = monthly > 0 && quarterlyPerMonth < monthly
-            ? Math.round((1 - quarterlyPerMonth / monthly) * 100)
-            : 0;
+          // Filter to only include Cloud Storage plans (if they exist with that naming)
+          const filteredByName = plansArray.filter(p => p.name?.includes('Cloud Storage'));
 
-          // Coupon from features text
-          let coupon = "";
-          const joined = planFeatures.join(" ");
-          const couponMatch = joined.match(/Coupon:\s*(\w+)/i);
-          if (couponMatch) coupon = couponMatch[1];
-          const isBestSeller = /best\s*seller/i.test(joined);
+          // If we found Cloud Storage plans, use them; otherwise use all plans
+          if (filteredByName.length > 0) {
+            plansArray = filteredByName;
+            console.log("Using Cloud Storage filtered plans:", plansArray.map(p => ({ id: p.id, name: p.name })));
+          } else {
+            console.log("No 'Cloud Storage' named plans found, using all plans:", plansArray.map(p => ({ id: p.id, name: p.name })));
+          }
 
-          return {
-            id: String(plan.id),
-            name: plan.name,
-            storage: formatStorageGB(storageGB),
-            price: `₹${yearlyPerMonth}`,
-            monthlyPrice: monthly,
-            quarterlyTotal,
-            quarterlyPerMonth,
-            yearlyPerMonth,
-            yearlyTotal: annualTotal,
-            yearlyPrice: annualTotal,
-            discount: discountPct > 0 ? `${discountPct}% OFF` : undefined,
-            quarterlyDiscount: quarterlyDiscountPct > 0 ? `${quarterlyDiscountPct}% OFF` : undefined,
-            coupon: coupon || undefined,
-            isBestSeller,
-            planFeatures,
-          };
-        });
+          // If still no plans found, use fallback
+          if (plansArray.length === 0) {
+            console.log("No plans found, using fallback plans");
+            return fallbackPlans;
+          }
+
+          // Transform API response to frontend format
+          const transformed = plansArray.map((plan: any) => {
+            // Parse features array if it exists
+            let discount = "0% OFF";
+            let coupon = "";
+            let isBestSeller = false;
+
+            if (plan.features) {
+              try {
+                const features = JSON.parse(plan.features);
+                const featureStr = features.join(" ");
+
+                // Extract discount from features (e.g., "10% OFF", "20% OFF", "40% OFF")
+                const discountMatch = featureStr.match(/(\d+%\s+OFF)/);
+                if (discountMatch) {
+                  discount = discountMatch[1];
+                }
+
+                // Extract coupon code (e.g., "Coupon: tds20")
+                const couponMatch = featureStr.match(/Coupon:\s*(\w+)/);
+                if (couponMatch) {
+                  coupon = couponMatch[1];
+                }
+
+                // Check for best seller
+                isBestSeller = featureStr.includes("Best Seller");
+              } catch (e) {
+                // Ignore parse errors
+              }
+            }
+
+            return {
+              id: String(plan.id),
+              name: plan.name,
+              storage: `${plan.storageGB || plan.storage || 500} GB Combined Storage`,
+              price: `₹${MONTHLY_BASE_PRICES[getShortPlanName(plan.name)] || 499}`,
+              monthlyPrice: MONTHLY_BASE_PRICES[getShortPlanName(plan.name)] || 499,
+              yearlyPrice: roundDiscountedPrice(MONTHLY_BASE_PRICES[getShortPlanName(plan.name)] || 499) * 12,
+              discount,
+              coupon,
+              isBestSeller,
+            };
+          }) as Plan[];
+
+          console.log("Transformed plans:", transformed.map(p => ({ id: p.id, name: p.name })));
+          return transformed;
+        }
+        throw new Error("fetch failed");
+      } catch (error) {
+        console.error("Plans fetch error:", error);
+        // fallback to static list if backend not available
+        return fallbackPlans;
+      }
     },
   });
 }

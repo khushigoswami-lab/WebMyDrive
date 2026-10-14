@@ -1,12 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Users,
   ScrollText, Settings, ChevronLeft, ChevronRight,
-  LogOut, Menu, X, Shield, CreditCard, Gift, Tag,
-  FileText, ChevronDown, Handshake, Briefcase, ArrowLeftRight, ShieldCheck, Receipt, GitBranch, ClipboardList,
-  UserCheck, CalendarClock,
+  LogOut, Menu, X, Shield, CreditCard, Gift,
+  FileText, ChevronDown, Handshake,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -19,8 +18,6 @@ import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useUser } from "@/contexts/UserContext";
-import { usePermissions, ModuleKey } from "@/contexts/PermissionsContext";
-import { api } from "@/lib/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Navigation structure
@@ -29,42 +26,29 @@ const navGroups = [
   {
     label: "CORE",
     items: [
-      { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" as ModuleKey },
-      { label: "Accounts",              href: "/admin/users",              icon: Users,           module: "users"     as ModuleKey },
-      { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals"  as ModuleKey },
-      { label: "Change Plan",           href: "/admin/change-plan",         icon: ArrowLeftRight,  module: "changePlan" as ModuleKey },
+      { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+      { label: "Accounts", href: "/admin/users", icon: Users },
     ],
   },
   {
     label: "COMMERCIAL",
     items: [
-      { label: "Plans",           href: "/admin/plans",           icon: CreditCard, module: "plans"         as ModuleKey },
-      { label: "Orders",          href: "/admin/orders",          icon: FileText,   module: "orders"        as ModuleKey },
-      { label: "Referral Engine", href: "/admin/referral-engine", icon: Gift,       module: "referralEngine" as ModuleKey },
-      { label: "Vouchers",        href: "/admin/vouchers",        icon: Tag,        module: "vouchers"      as ModuleKey },
-      { label: "Invoices",        href: "/admin/invoices",        icon: Receipt,    module: "invoices"      as ModuleKey },
+      { label: "Plans", href: "/admin/plans", icon: CreditCard },
+      { label: "Orders", href: "/admin/orders", icon: FileText },
+      { label: "Referral Engine", href: "/admin/referral-engine", icon: Gift },
     ],
   },
   {
     label: "OPERATIONS",
     items: [
-      { label: "Import Users",              href: "/admin/import-users",              icon: Users,     module: "importUsers"             as ModuleKey },
-      { label: "Distributors",              href: "/admin/distributors",              icon: Handshake, module: "distributors"            as ModuleKey },
-      { label: "Assign Distributor",        href: "/admin/assign-distributor",        icon: Users,        module: "assignDistributor"       as ModuleKey },
-      { label: "Assign Referral",           href: "/admin/assign-referral",           icon: GitBranch,    module: "assignDistributor"       as ModuleKey },
-      { label: "Payment Audit",             href: "/admin/payment-audit",             icon: ClipboardList, module: "assignDistributor"      as ModuleKey },
-      { label: "Distributor Applications",  href: "/admin/distributor-applications",  icon: Briefcase, module: "distributorApplications" as ModuleKey },
-      { label: "Distributor Payouts",       href: "/admin/distributor-payouts",       icon: Briefcase, module: "distributorPayouts"      as ModuleKey },
-      { label: "Audit Logs",                href: "/admin/audit-logs",                icon: ScrollText, module: "auditLogs"             as ModuleKey },
+      { label: "Distributors", href: "/admin/distributors", icon: Handshake },
+      { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
     ],
   },
   {
     label: "SETTINGS",
     items: [
-      { label: "Settings",         href: "/admin/settings",     icon: Settings,     module: "settings" as ModuleKey },
-      { label: "Portal Users",     href: "/admin/portal-users", icon: Shield,       superAdminOnly: true },
-      { label: "Role Permissions", href: "/admin/permissions",  icon: ShieldCheck,  superAdminOnly: true },
-      { label: "User Rights",      href: "/admin/user-rights",  icon: UserCheck,    superAdminOnly: true },
+      { label: "Settings", href: "/admin/settings", icon: Settings },
     ],
   },
 ];
@@ -78,12 +62,10 @@ function NavItem({
   item,
   collapsed,
   onClick,
-  badgeCount,
 }: {
   item: (typeof allNavItems)[0];
   collapsed: boolean;
   onClick?: () => void;
-  badgeCount?: number;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -122,16 +104,6 @@ function NavItem({
         <span className="flex-1 truncate leading-none">{item.label}</span>
       )}
 
-      {badgeCount != null && badgeCount > 0 && (
-        collapsed ? (
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
-        ) : (
-          <span className="ml-auto shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
-            {badgeCount > 99 ? "99+" : badgeCount}
-          </span>
-        )
-      )}
-
     </button>
   );
 
@@ -141,7 +113,6 @@ function NavItem({
         <TooltipTrigger asChild>{button}</TooltipTrigger>
         <TooltipContent side="right" className="text-xs font-medium">
           {item.label}
-          {badgeCount != null && badgeCount > 0 ? ` (${badgeCount})` : ""}
         </TooltipContent>
       </Tooltip>
     );
@@ -156,52 +127,40 @@ function NavItem({
 function SidebarNav({
   collapsed,
   onClick,
-  pendingPayoutCount,
 }: {
   collapsed: boolean;
   onClick?: () => void;
-  pendingPayoutCount?: number;
 }) {
-  const { user } = useUser();
-  const { can } = usePermissions();
-  const isSuperAdmin = (user.role ?? "").toUpperCase() === "SUPERADMIN";
-
   return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
-      {navGroups.map((group, gi) => {
-        const visibleItems = group.items.filter((item: any) => {
-          if (item.superAdminOnly && !isSuperAdmin) return false;
-          if (item.module && !isSuperAdmin) return can(item.module, "view");
-          return true;
-        });
-        if (visibleItems.length === 0) return null;
-        return (
-          <div key={group.label}>
-            {!collapsed && (
-              <div className="mb-1.5 px-2">
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground select-none">
-                  {group.label}
-                </p>
-                <div className="mt-1 h-px bg-primary/20" />
-              </div>
-            )}
-            {collapsed && gi > 0 && (
-              <div className="my-1 mx-3 h-px bg-primary/20" />
-            )}
-            <div className="space-y-0.5">
-              {visibleItems.map((item) => (
-                <NavItem
-                  key={item.href}
-                  item={item}
-                  collapsed={collapsed}
-                  onClick={onClick}
-                  badgeCount={item.href === "/admin/distributor-payouts" ? pendingPayoutCount : undefined}
-                />
-              ))}
+      {navGroups.map((group, gi) => (
+        <div key={group.label}>
+          {/* Section label */}
+          {!collapsed && (
+            <div className="mb-1.5 px-2">
+              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground select-none">
+                {group.label}
+              </p>
+              {/* divider */}
+              <div className="mt-1 h-px bg-primary/20" />
             </div>
+          )}
+          {/* collapsed: just a small divider between groups */}
+          {collapsed && gi > 0 && (
+            <div className="my-1 mx-3 h-px bg-primary/20" />
+          )}
+          <div className="space-y-0.5">
+            {group.items.map((item) => (
+              <NavItem
+                key={item.href}
+                item={item}
+                collapsed={collapsed}
+                onClick={onClick}
+              />
+            ))}
           </div>
-        );
-      })}
+        </div>
+      ))}
     </nav>
   );
 }
@@ -210,21 +169,15 @@ function SidebarNav({
 // User Footer (Identity & Logout)
 // ─────────────────────────────────────────────────────────────────────────────
 function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; onLogout: () => void; onSettings: () => void }) {
-  const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
   const { user } = useUser();
   const handleThemeChange = (next: boolean) => {
     if (next !== isDark) toggleTheme();
   };
 
-  const initials = (user?.name || user?.email || "AD")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(n => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase() || "AD";
+  const initials = user.name
+    ? user.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
+    : "AD";
 
   return (
     <div className="flex flex-col border-t border-border shrink-0 select-none">
@@ -262,15 +215,8 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
         <DropdownMenuContent side={collapsed ? "right" : "top"} align={collapsed ? "end" : "center"} className="w-56 mb-2">
           <DropdownMenuLabel>My Account</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => navigate("/user/settings")} className="cursor-pointer">
-            <Users className="w-4 h-4 mr-2 text-primary" /> User Portal / Settings
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => navigate("/user/dashboard")} className="cursor-pointer">
-            <LayoutDashboard className="w-4 h-4 mr-2 text-primary" /> User Dashboard
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onSettings} className="cursor-pointer">
-            <Shield className="w-4 h-4 mr-2 text-muted-foreground" /> Admin Settings
+            <Settings className="w-4 h-4 mr-2" /> Settings
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onLogout} className="text-danger cursor-pointer focus:text-red-600 focus:bg-red-50">
@@ -288,26 +234,8 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [pendingPayoutCount, setPendingPayoutCount] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
-
-  useEffect(() => {
-    let active = true;
-    const loadPendingPayouts = () => {
-      api.get("/admin/kpis")
-        .then((d) => {
-          if (active) setPendingPayoutCount(Number(d?.pendingDistributorPayouts ?? 0));
-        })
-        .catch(() => {});
-    };
-    loadPendingPayouts();
-    const interval = window.setInterval(loadPendingPayouts, 60000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [location.pathname]);
 
   const currentPage = allNavItems.find(
     (i) =>
@@ -394,7 +322,7 @@ export default function AdminLayout() {
         </div>
 
         {/* ── Nav ──────────────────────────────────────────────────────────── */}
-        <SidebarNav collapsed={collapsed} pendingPayoutCount={pendingPayoutCount} />
+        <SidebarNav collapsed={collapsed} />
 
         {/* ── Footer: User & Logout ────────────────────────────────────────── */}
         <UserFooter collapsed={collapsed} onLogout={handleLogout} onSettings={handleSettings} />
@@ -438,7 +366,7 @@ export default function AdminLayout() {
                 </button>
               </div>
 
-              <SidebarNav collapsed={false} onClick={() => setMobileOpen(false)} pendingPayoutCount={pendingPayoutCount} />
+              <SidebarNav collapsed={false} onClick={() => setMobileOpen(false)} />
 
               <UserFooter collapsed={false} onLogout={handleLogout} onSettings={handleSettings} />
 
@@ -469,15 +397,8 @@ export default function AdminLayout() {
             </h2>
           </div>
 
-          {/* RIGHT: User Portal & Tools */}
+          {/* RIGHT: Time Range & Notifications only */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => navigate("/user/settings")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>User Portal View</span>
-            </button>
           </div>
         </header>
 

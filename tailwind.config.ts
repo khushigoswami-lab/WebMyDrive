@@ -152,17 +152,10 @@ export default {
         "spin-slow": "spin-slow 8s linear infinite",
         shake: "shake 0.5s cubic-bezier(.36,.07,.19,.97) both",
       },
-      fontFamily: {
-        sans: ["'Plus Jakarta Sans'", "Inter", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
-        display: ["'Plus Jakarta Sans'", "Inter", "sans-serif"],
-        mono: ["'JetBrains Mono'", "monospace"],
-      },
       backgroundImage: {
         "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
         "gradient-conic": "conic-gradient(from 180deg at 50% 50%, var(--tw-gradient-stops))",
         shimmer: "linear-gradient(90deg, transparent 0%, hsl(var(--muted-foreground) / 0.1) 50%, transparent 100%)",
-        "dot-pattern": "radial-gradient(#94a3b8 1px, transparent 1px)",
-        "dot-pattern-dark": "radial-gradient(#334155 1px, transparent 1px)",
       },
     },
   },

@@ -2,41 +2,21 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams, useLocation } from "react-router-dom";
-import { useEffect } from "react";
-import { toast } from "sonner";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Index from "./pages/Index";
 import AdminLogin from "./pages/admin/Login";
 import ProtectedLayout from "./pages/admin/ProtectedLayout";
 import Dashboard from "./pages/admin/Dashboard";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Users from "./pages/admin/Users";
-import RenewalsFollowups from "./pages/admin/RenewalsFollowups";
 import Plans from "./pages/admin/Plans";
 import Alerts from "./pages/admin/Alerts";
 import Billing from "./pages/admin/Billing";
 import Distributors from "./pages/admin/Distributors";
 import ReferralEngine from "./pages/admin/ReferralEngine";
-import Vouchers from "./pages/admin/Vouchers";
 import Settings from "./pages/admin/Settings";
 import PricingPage from "./pages/PricingPage";
 import Subscribe from "./pages/Subscribe";
-import SubscribeUsername from "./pages/SubscribeUsername";
-import PaymentSuccess from "./pages/PaymentSuccess";
-import Resell from "./pages/Resell";
-import DistributorApplications from "./pages/admin/DistributorApplications";
-import DistributorPayoutsAdmin from "./pages/admin/DistributorPayoutsAdmin";
-import ChangePlan from "./pages/admin/ChangePlan";
-import AssignDistributor from "./pages/admin/AssignDistributor";
-import AssignReferral from "./pages/admin/AssignReferral";
-import PaymentAudit from "./pages/admin/PaymentAudit";
-import ImportUsers from "./pages/admin/ImportUsers";
-import RolePermissions from "./pages/admin/RolePermissions";
-import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
-import PortalUsers from "./pages/admin/PortalUsers";
-import AdminInvoices from "./pages/admin/AdminInvoices";
-import ReactivateAccount from "./pages/ReactivateAccount";
-import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
 import UserFiles from "./pages/user/UserFiles";
@@ -44,8 +24,6 @@ import UserBilling from "./pages/user/UserBilling";
 import UserPlans from "./pages/user/UserPlans";
 import UserReferrals from "./pages/user/UserReferrals";
 import UserSettings from "./pages/user/UserSettings";
-import UserAuditLogs from "./pages/user/UserAuditLogs";
-import UserManagement from "./pages/user/UserManagement";
 import DistributorDashboard from "./pages/distributor/DistributorDashboard";
 import DistributorReferrals from "./pages/distributor/DistributorReferrals";
 import DistributorEarnings from "./pages/distributor/DistributorEarnings";
@@ -53,15 +31,11 @@ import DistributorWallet from "./pages/distributor/DistributorWallet";
 import DistributorCustomers from "./pages/distributor/DistributorCustomers";
 import DistributorPayouts from "./pages/distributor/DistributorPayouts";
 import DistributorMarketing from "./pages/distributor/DistributorMarketing";
-import DistributorSettings from "./pages/distributor/DistributorSettings";
 import { UserProvider } from "@/contexts/UserContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AuthGuard } from "@/components/AuthGuard";
 import ReferralRedirect from "./pages/ref/ReferralRedirect";
 import AccountActivate from "./pages/AccountActivate";
-import ResetPassword from "./pages/ResetPassword";
-import NotFound from "./pages/NotFound";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
 const queryClient = new QueryClient({
@@ -72,22 +46,6 @@ const queryClient = new QueryClient({
     },
   },
 });
-
-function RefCapture() {
-  const [searchParams] = useSearchParams();
-  const location = useLocation();
-  useEffect(() => {
-    const ref = searchParams.get("ref");
-    if (ref && !location.pathname.includes("/payment/success")) {
-      const code = ref.toUpperCase();
-      localStorage.setItem("wmd_pending_ref", code);
-      toast(`🎉 Referral code ${code} applied! You'll get your discount at checkout.`, {
-        duration: 5000,
-      });
-    }
-  }, [searchParams, location.pathname]);
-  return null;
-}
 
 function ComingSoon({ label }: { label: string }) {
   return (
@@ -100,30 +58,22 @@ function ComingSoon({ label }: { label: string }) {
 }
 
 const App = () => (
-  <ErrorBoundary>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <Toaster />
       <Sonner richColors position="top-right" />
       <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || "337424619711-d1c8p7gkvn2d61h72o91l24t12j6v2n7.apps.googleusercontent.com"}>
-        <BrowserRouter basename="/">
-          <RefCapture />
+        <BrowserRouter basename="/WebMyDrive/demo/1">
           <ThemeProvider>
             <UserProvider>
               <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
-                <Route path="/features" element={<Navigate to="/#features" replace />} />
-                <Route path="/how-it-works" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="/faq" element={<Navigate to="/#faq" replace />} />
-                <Route path="/contact" element={<Navigate to="/#contact" replace />} />
+                <Route path="/pricing" element={<Navigate to="/" replace />} />
+                <Route path="/features" element={<Navigate to="/" replace />} />
+                <Route path="/faq" element={<Navigate to="/" replace />} />
+                <Route path="/contact" element={<Navigate to="/" replace />} />
                 <Route path="/subscribe/:planSlug" element={<Subscribe />} />
-                <Route path="/subscribe/:planSlug/username" element={<SubscribeUsername />} />
-                <Route path="/payment/success" element={<PaymentSuccess />} />
-                <Route path="/resell" element={<Resell />} />
                 <Route path="/activate" element={<AccountActivate />} />
-                <Route path="/reactivate" element={<ReactivateAccount />} />
-                <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
 
@@ -170,12 +120,6 @@ const App = () => (
                     <UserSettings />
                   </AuthGuard>
                 } />
-                <Route path="/user/audit-logs" element={
-                  <AuthGuard requiredRole="user" redirectTo="/login">
-                    <UserAuditLogs />
-                  </AuthGuard>
-                } />
-                <Route path="/user/management" element={<Navigate to="/user/settings" replace />} />
                 {/* Catch-all for unknown /user/* paths */}
                 <Route path="/user/*" element={<Navigate to="/login" replace />} />
 
@@ -221,40 +165,22 @@ const App = () => (
                     <DistributorMarketing />
                   </AuthGuard>
                 } />
-                <Route path="/distributor/settings" element={
-                  <AuthGuard requiredRole="distributor" redirectTo="/login">
-                    <DistributorSettings />
-                  </AuthGuard>
-                } />
                 {/* Catch-all for unknown /distributor/* paths */}
                 <Route path="/distributor/*" element={<Navigate to="/login" replace />} />
 
                 {/* ── ADMIN Console — JWT-guarded via ProtectedLayout ───────────── */}
                 <Route path="/admin/login" element={<AdminLogin />} />
-                <Route path="/admin" element={<PermissionsProvider><ProtectedLayout /></PermissionsProvider>}>
+                <Route path="/admin" element={<ProtectedLayout />}>
                   <Route index element={<Navigate to="/admin/dashboard" replace />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="users" element={<Users />} />
-                  <Route path="renewals-followups" element={<RenewalsFollowups />} />
                   <Route path="plans" element={<Plans />} />
                   <Route path="orders" element={<Billing />} />
                   <Route path="referral-engine" element={<ReferralEngine />} />
-                  <Route path="vouchers" element={<Vouchers />} />
                   <Route path="distributors" element={<Distributors />} />
-                  <Route path="distributor-applications" element={<DistributorApplications />} />
-                  <Route path="distributor-payouts" element={<DistributorPayoutsAdmin />} />
-                  <Route path="change-plan" element={<ChangePlan />} />
-                  <Route path="assign-distributor" element={<AssignDistributor />} />
-                  <Route path="assign-referral" element={<AssignReferral />} />
-                  <Route path="payment-audit" element={<PaymentAudit />} />
-                  <Route path="import-users" element={<ImportUsers />} />
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="alerts" element={<Alerts />} />
                   <Route path="settings" element={<Settings />} />
-                  <Route path="permissions" element={<RolePermissions />} />
-                  <Route path="user-rights" element={<UserRightsPermissions />} />
-                  <Route path="portal-users" element={<PortalUsers />} />
-                  <Route path="invoices" element={<AdminInvoices />} />
                   {/* Legacy redirects */}
                   <Route path="promo" element={<Navigate to="/admin/referral-engine" replace />} />
                   <Route path="referrals-engine" element={<Navigate to="/admin/referral-engine" replace />} />
@@ -263,7 +189,7 @@ const App = () => (
                 </Route>
 
                 {/* Global catch-all */}
-                <Route path="*" element={<NotFound />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </UserProvider>
           </ThemeProvider>
@@ -271,7 +197,6 @@ const App = () => (
       </GoogleOAuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
-  </ErrorBoundary>
 );
 
 export default App;

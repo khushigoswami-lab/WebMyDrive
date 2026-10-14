@@ -15,7 +15,6 @@ import {
     ChevronRight,
     Menu,
     Package,
-    History,
 } from "lucide-react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -24,7 +23,6 @@ import { cn } from "@/lib/utils";
 import { useUser } from "@/contexts/UserContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
-import { PanelSwitcher } from "@/components/PanelSwitcher";
 
 interface UserLayoutProps {
     children: React.ReactNode;
@@ -35,7 +33,6 @@ const navItems = [
     { label: "Plans", href: "/user/plans", icon: Package },
     { label: "Referrals", href: "/user/referrals", icon: Users },
     { label: "Billing", href: "/user/billing", icon: CreditCard },
-    { label: "Audit Logs", href: "/user/audit-logs", icon: History },
     { label: "Settings", href: "/user/settings", icon: Settings },
 ];
 
@@ -48,6 +45,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
 
     // Declarative auth guard
     const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    console.log("Auth Check Token:", token);
 
     if (!token || token === "undefined" || token === "null") {
         return <Navigate to="/login" replace />;
@@ -57,18 +55,12 @@ export default function UserLayout({ children }: UserLayoutProps) {
         sessionStorage.removeItem("wmd_user_auth");
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
-        localStorage.removeItem("wmd_pending_ref");
         window.location.href = `${import.meta.env.BASE_URL}login`;
     };
 
-    const initials = (user?.name || user?.email || "U")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map(n => n[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase() || "U";
+    const initials = user.name
+        ? user.name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()
+        : user.email[0].toUpperCase();
 
     function NavItem({ item, mobile = false }: { item: typeof navItems[0]; mobile?: boolean }) {
         const isActive = location.pathname === item.href;
@@ -165,12 +157,11 @@ export default function UserLayout({ children }: UserLayoutProps) {
                         </div>
                         {(!collapsed || mobile) && (
                             <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-foreground truncate">{user?.name || user?.email || "User"}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">{user?.plan || "Standard"} Plan</p>
+                                <p className="text-xs font-semibold text-foreground truncate">{user.name || user.email}</p>
+                                <p className="text-[10px] text-muted-foreground truncate">{user.plan} Plan</p>
                             </div>
                         )}
                     </div>
-
                     {collapsed && !mobile ? (
                         <Tooltip>
                             <TooltipTrigger asChild>
@@ -190,7 +181,6 @@ export default function UserLayout({ children }: UserLayoutProps) {
         );
     }
 
-
     return (
         <div className="flex bg-surface-2 min-h-screen font-sans text-foreground">
 
@@ -206,17 +196,15 @@ export default function UserLayout({ children }: UserLayoutProps) {
             {/* Main */}
             <main className="flex-1 flex flex-col min-h-screen min-w-0">
 
-                {/* Desktop Top Bar */}
+                {/* Desktop Top Bar — SINGLE theme toggle lives here */}
                 <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card sticky top-0 z-20 gap-3">
-
-
-
-                    <PanelSwitcher currentPanel="user" />
 
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
                         <Bell className="w-5 h-5" />
                     </Button>
-
+                    <Button className="bg-primary hover:bg-primary/90 text-white rounded-full px-5 h-9 text-xs font-semibold shadow-md">
+                        Upload New File
+                    </Button>
                 </header>
 
                 {/* Mobile Top Bar — SINGLE theme toggle lives here */}
@@ -226,7 +214,6 @@ export default function UserLayout({ children }: UserLayoutProps) {
                         <span className="text-sm">WebMyDrive</span>
                     </div>
                     <div className="flex items-center gap-1">
-
 
                         <Button variant="ghost" size="icon" onClick={() => setMobileOpen(true)}>
                             <Menu className="w-5 h-5" />

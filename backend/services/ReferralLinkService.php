@@ -43,28 +43,8 @@ class ReferralLinkService
             $userRow = Database::queryOne('SELECT referralCode FROM "Distributor" WHERE id = :id', [':id' => $referrerId]);
         }
 
-        $fallbackCode = ($role === 'USER')
-            ? strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))
-            : strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
-        $code = ($userRow && !empty($userRow['referralCode'])) ? $userRow['referralCode'] : $fallbackCode;
+        $code = ($userRow && $userRow['referralCode']) ? $userRow['referralCode'] : strtoupper(bin2hex(random_bytes(8)));
         $now = date('Y-m-d H:i:s');
-
-        // Check if code already exists in ReferralLink to avoid unique constraint violation
-        $existingByCode = Database::queryOne('SELECT * FROM "ReferralLink" WHERE code = :code', [':code' => $code]);
-        if ($existingByCode) {
-            Database::execute(
-                'UPDATE "ReferralLink" SET referrerId = :rid, role = :role, status = \'ACTIVE\' WHERE id = :id',
-                [':rid' => $referrerId, ':role' => $role, ':id' => $existingByCode['id']]
-            );
-            return [
-                'id' => $existingByCode['id'],
-                'code' => $code,
-                'referrerId' => $referrerId,
-                'role' => $role,
-                'status' => 'ACTIVE',
-                'createdAt' => $existingByCode['createdAt'] ?? $now,
-            ];
-        }
 
         $id = Database::insert(
             'INSERT INTO "ReferralLink" (code, referrerId, role, status, createdAt)
@@ -88,7 +68,7 @@ class ReferralLinkService
     public static function markUsed(string $code): void
     {
         Database::execute(
-            'UPDATE "ReferralLink" SET status = \'USED\', usedAt = NOW() WHERE code = :code',
+            'UPDATE "ReferralLink" SET status = \'USED\', usedAt = datetime(\'now\') WHERE code = :code',
             [':code' => $code]
         );
     }

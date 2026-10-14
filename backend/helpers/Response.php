@@ -58,15 +58,10 @@ class Response
             explode(',', ALLOWED_ORIGINS)
         ));
 
-        $isSameOrigin = false;
-        if (!empty($origin) && !empty($_SERVER['HTTP_HOST'])) {
-            $originHost = parse_url($origin, PHP_URL_HOST);
-            if ($originHost && strcasecmp($originHost, $_SERVER['HTTP_HOST']) === 0) {
-                $isSameOrigin = true;
-            }
-        }
-
-        if (APP_ENV !== 'production' || $isSameOrigin || empty($allowedOrigins) || in_array($origin, $allowedOrigins, true)) {
+        if (APP_ENV !== 'production') {
+            // Development: allow all origins
+            $allowed = $origin ?: '*';
+        } elseif (empty($allowedOrigins) || in_array($origin, $allowedOrigins, true)) {
             $allowed = $origin ?: '*';
         } else {
             // Not in allowed list — don't set the header (browser will block)

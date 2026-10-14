@@ -87,33 +87,4 @@ class AuthMiddleware
             self::authorize($roles),
         ];
     }
-
-    /**
-     * Authorize either ADMIN/SUPERADMIN, or a USER with hasAdminAccess = 1.
-     */
-    public static function authorizeManagement(): callable
-    {
-        return function (Request $request): void {
-            $user = $request->user;
-            if ($user === null) {
-                Response::error('Unauthorized', 401);
-            }
-            if (in_array($user['role'], ['ADMIN', 'SUPERADMIN'], true)) {
-                return;
-            }
-            $dbUser = Database::queryOne('SELECT hasAdminAccess FROM `User` WHERE id = :id', [':id' => $user['userId']]);
-            if ($dbUser && !empty($dbUser['hasAdminAccess'])) {
-                return;
-            }
-            Response::error('Forbidden: Management access required', 403);
-        };
-    }
-
-    public static function managementOnly(): array
-    {
-        return [
-            [self::class, 'authenticate'],
-            self::authorizeManagement(),
-        ];
-    }
 }

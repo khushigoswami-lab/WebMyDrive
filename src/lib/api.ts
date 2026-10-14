@@ -77,13 +77,10 @@ export const api = {
         return handleResponse(res);
     },
 
-    async delete(endpoint: string, optionsOrData?: any) {
-        const hasBody = optionsOrData?.data !== undefined || (optionsOrData && typeof optionsOrData === "object" && !optionsOrData.headers);
-        const bodyData = optionsOrData?.data !== undefined ? optionsOrData.data : optionsOrData;
+    async delete(endpoint: string) {
         const res = await fetch(getApiUrl(endpoint), {
             method: "DELETE",
             headers: getHeaders(),
-            ...(hasBody && bodyData !== undefined ? { body: JSON.stringify(bodyData) } : {}),
         });
         return handleResponse(res);
     },

@@ -2,18 +2,14 @@
  * WmdLogo — Accurate SVG replica of the WebMyDrive logo
  */
 export function WmdLogo({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
-    const iconHeights = { sm: 38, md: 50, lg: 68 };
-    const textSizes = { sm: "text-xl sm:text-2xl", md: "text-2xl sm:text-3xl", lg: "text-4xl sm:text-5xl" };
+    const iconHeights = { sm: 44, md: 54, lg: 72 };
+    const textSizes = { sm: "text-2xl", md: "text-3xl", lg: "text-5xl" };
     const h = iconHeights[size];
+    const w = h * 2.3; // Proportion
 
     return (
-        <div className="flex items-center gap-2 select-none shrink-0">
-            <img
-                src={`${import.meta.env.BASE_URL}Logo-2.png`}
-                alt="WebMyDrive"
-                style={{ height: h }}
-                className="w-auto object-contain shrink-0 py-0.5"
-            />
+        <div className="flex items-center gap-2 select-none">
+            <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" style={{ height: h }} />
 
             {/* "WebMyDrive" brand name beside the icon */}
             <span

@@ -22,16 +22,13 @@
 declare(strict_types=1);
 
 header("Content-Type: application/json");
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type");
 
-// CORS is handled by Response::sendCorsHeaders() after bootstrap.
-// Handle preflight early but with proper origin checking.
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    // Bootstrap must load first so CORS config is available
-    define('BASE_PATH', dirname(__DIR__));
-    require BASE_PATH . '/helpers/Logger.php';
-    require BASE_PATH . '/config/env.php';
-    require BASE_PATH . '/helpers/Response.php';
-    Response::handleOptions();
+    http_response_code(200);
+    exit();
 }
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
 define('BASE_PATH', dirname(__DIR__));
@@ -44,7 +41,6 @@ require BASE_PATH . '/helpers/JwtHelper.php';
 require BASE_PATH . '/helpers/Request.php';
 require BASE_PATH . '/helpers/Response.php';
 require BASE_PATH . '/helpers/Router.php';
-require BASE_PATH . '/helpers/InvoicePdfGenerator.php';
 
 // Services
 require BASE_PATH . '/services/AuditService.php';
@@ -52,20 +48,13 @@ require BASE_PATH . '/services/ConfigService.php';
 require BASE_PATH . '/services/ReferralLinkService.php';
 require BASE_PATH . '/services/ReferralService.php';
 require BASE_PATH . '/services/DistributorService.php';
-require BASE_PATH . '/services/ZohoPaymentService.php';
-require BASE_PATH . '/services/ZohoBooksService.php';
-require BASE_PATH . '/services/ZohoCreatorService.php';
-require BASE_PATH . '/services/SalesEntryService.php';
-require BASE_PATH . '/services/ZohoMandateService.php';
+require BASE_PATH . '/services/RazorpayService.php';
 require BASE_PATH . '/services/SubscriptionService.php';
-require BASE_PATH . '/services/GoogleWorkspaceService.php';
-require BASE_PATH . '/services/PayoutActionService.php';
-require BASE_PATH . '/services/EmailService.php';
+require BASE_PATH . '/services/PaymentHandler.php';
 
 // Middleware
 require BASE_PATH . '/middleware/AuthMiddleware.php';
 require BASE_PATH . '/middleware/SubscriptionMiddleware.php';
-require BASE_PATH . '/middleware/RateLimiter.php';
 
 // Controllers
 require BASE_PATH . '/controllers/AuthController.php';
@@ -74,10 +63,7 @@ require BASE_PATH . '/controllers/UserController.php';
 require BASE_PATH . '/controllers/ReferralController.php';
 require BASE_PATH . '/controllers/DistributorController.php';
 require BASE_PATH . '/controllers/SubscriptionController.php';
-require BASE_PATH . '/controllers/DistributorApplicationController.php';
-require BASE_PATH . '/controllers/PaymentController.php';
-require BASE_PATH . '/controllers/InternalController.php';
-require BASE_PATH . '/controllers/InvoiceController.php';
+require BASE_PATH . '/controllers/CheckoutController.php';
 
 // ── Global error handler ──────────────────────────────────────────────────────
 set_exception_handler(function (Throwable $e) {
@@ -102,11 +88,6 @@ $adminOnly = [
     [AuthMiddleware::class, 'authenticate'],
     AuthMiddleware::authorize(['ADMIN', 'SUPERADMIN']),
 ];
-$superAdminOnly = [
-    [AuthMiddleware::class, 'authenticate'],
-    AuthMiddleware::authorize(['SUPERADMIN']),
-];
-$managementAccess = AuthMiddleware::managementOnly();
 
 // ── Health ────────────────────────────────────────────────────────────────────
 $router->get('/api/health', function (Request $req) {
@@ -114,15 +95,12 @@ $router->get('/api/health', function (Request $req) {
 });
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-$router->post('/api/auth/register', [AuthController::class, 'register'], [RateLimiter::limit('REGISTER', 5, 900)]);
-$router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter::limit('LOGIN_ATTEMPT', 10, 900)]);
+$router->post('/api/auth/register', [AuthController::class, 'register']);
+$router->post('/api/auth/login', [AuthController::class, 'login']);
 $router->post('/api/auth/google-login', [AuthController::class, 'googleLogin']);
 $router->post('/api/auth/temp-login', [AuthController::class, 'tempLogin']);
 $router->get('/api/auth/me', [AuthController::class, 'me'], $auth);
-$router->get('/api/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
-$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 900)]);
-$router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 5, 900)]);
-$router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 10, 900)]);
+$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword']);
 $router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], $auth);
 $router->post('/api/auth/setup-workspace-password', [AuthController::class, 'setupWorkspacePassword'], $auth);
 $router->post('/api/auth/setup-credentials', [AuthController::class, 'setupCredentials']);
@@ -133,112 +111,26 @@ $router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLook
 $router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
 $router->post('/api/admin/config', [AdminController::class, 'updateConfig'], $adminOnly);
 $router->get('/api/admin/kpis', [AdminController::class, 'getKpis'], $adminOnly);
-$router->get('/api/admin/revenue-timeline', [AdminController::class, 'getRevenueTimeline'], $adminOnly);
-$router->get('/api/admin/users', [AdminController::class, 'getUsers'], $managementAccess);
-$router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
+$router->get('/api/admin/users', [AdminController::class, 'getUsers'], $adminOnly);
+$router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $adminOnly);
 $router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
 $router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'resetUserPassword'], $adminOnly);
 $router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
-$router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
-$router->get('/api/admin/users/:id/rights',                    [AdminController::class, 'getUserRights'],          $adminOnly);
-$router->post('/api/admin/users/:id/rights',                   [AdminController::class, 'updateUserRights'],       $superAdminOnly);
-$router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $managementAccess);
-$router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
-$router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
-$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
-$router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
-$router->post('/api/admin/users/:id/force-logout',       [AdminController::class, 'forceLogoutUser'],          $managementAccess);
-$router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);
-$router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $managementAccess);
-$router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $managementAccess);
-$router->delete('/api/admin/users/:id/aliases/:aliasId',[AdminController::class, 'deleteUserAlias'],          $managementAccess);
-$router->get('/api/admin/users/:id/aliases/export',     [AdminController::class, 'exportUserAliases'],        $managementAccess);
-$router->post('/api/admin/users/:id/reactivate',              [AdminController::class, 'reactivateUser'],           $adminOnly);
-$router->post('/api/admin/users/:id/send-reactivation-link', [AdminController::class, 'sendReactivationLink'],   $adminOnly);
-// Public reactivation endpoints (no auth)
-$router->get('/api/public/reactivate',       [PaymentController::class, 'getReactivationInfo'],        []);
-$router->post('/api/public/reactivate/pay',  [PaymentController::class, 'createReactivationSession'],  []);
 $router->get('/api/admin/orders', [AdminController::class, 'getOrders'], $adminOnly);
 $router->get('/api/admin/distributors', [AdminController::class, 'getDistributors'], $adminOnly);
-$router->get('/api/admin/distributors/:id/detail', [AdminController::class, 'getDistributorDetail'], $adminOnly);
-$router->get('/api/admin/distributors/:id/portal', [AdminController::class, 'getDistributorPortal'], $adminOnly);
 $router->post('/api/admin/distributors', [AdminController::class, 'createDistributor'], $adminOnly);
 $router->post('/api/admin/distributors/:id/reset-password', [AdminController::class, 'resetDistributorPassword'], $adminOnly);
 $router->post('/api/admin/distributors/:id/adjust-wallet', [AdminController::class, 'adjustDistributorWallet'], $adminOnly);
 $router->get('/api/admin/referrals', [AdminController::class, 'getAllReferrals'], $adminOnly);
 $router->patch('/api/admin/referrals/:id/override-commission', [AdminController::class, 'overrideCommission'], $adminOnly);
 $router->get('/api/admin/audit-logs', [AdminController::class, 'getAuditLogs'], $adminOnly);
-$router->get('/api/admin/users/:id/audit-logs', [AdminController::class, 'getUserAuditLogs'], $adminOnly);
 $router->get('/api/admin/referral-analytics', [AdminController::class, 'getReferralAnalytics'], $adminOnly);
 $router->get('/api/admin/plans', [AdminController::class, 'getPlans'], $adminOnly);
 $router->post('/api/admin/plans', [AdminController::class, 'upsertPlan'], $adminOnly);
 $router->delete('/api/admin/plans/:id', [AdminController::class, 'deletePlan'], $adminOnly);
 $router->patch('/api/admin/plans/:id/toggle', [AdminController::class, 'togglePlan'], $adminOnly);
-$router->get('/api/admin/promo-codes', [AdminController::class, 'getPromoCodes'], $adminOnly);
-$router->post('/api/admin/promo-codes', [AdminController::class, 'upsertPromoCode'], $adminOnly);
-$router->delete('/api/admin/promo-codes/:id', [AdminController::class, 'deletePromoCode'], $adminOnly);
-$router->get('/api/admin/distributor-codes', [AdminController::class, 'getDistributorCodesAll'], $adminOnly);
-$router->get('/api/admin/user-codes', [AdminController::class, 'getUserCodesAll'], $adminOnly);
-$router->get('/api/admin/distributors/:id/promo-codes', [AdminController::class, 'getDistributorPromoCodes'], $adminOnly);
-$router->post('/api/admin/distributors/:id/promo-code', [AdminController::class, 'assignDistributorPromoCode'], $adminOnly);
-$router->delete('/api/admin/distributors/:id/promo-code/:dpcId', [AdminController::class, 'revokeDistributorPromoCode'], $adminOnly);
-$router->get('/api/admin/validate-ou-path', [AdminController::class, 'validateOuPath'], $adminOnly);
-$router->post('/api/admin/users/:id/assign-distributor', [AdminController::class, 'assignUserToDistributor'], $adminOnly);
-$router->post('/api/admin/users/:id/assign-referrer', [AdminController::class, 'assignReferrer'], $adminOnly);
-$router->get('/api/admin/referral-assignments', [AdminController::class, 'getReferralAssignments'], $adminOnly);
-$router->post('/api/admin/users/:id/provision-google', [AdminController::class, 'provisionGoogleAccount'], $adminOnly);
-$router->post('/api/admin/users/:id/reassign-attribution', [AdminController::class, 'reassignAttribution'], $adminOnly);
-$router->post('/api/admin/distributors/:id/reprocess-sale', [AdminController::class, 'reprocessDistributorSale'], $adminOnly);
-$router->post('/api/admin/users/:id/promote-distributor', [AdminController::class, 'promoteUserToDistributor'], $adminOnly);
-$router->post('/api/admin/existing-users/sync-google', [AdminController::class, 'syncFromGoogle'], $adminOnly);
-$router->get('/api/admin/existing-users', [AdminController::class, 'getExistingUsers'], $adminOnly);
-$router->post('/api/admin/existing-users/:id/import', [AdminController::class, 'importExistingUser'], $adminOnly);
-$router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
-$router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
-$router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
-$router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
-$router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);
-$router->get('/api/admin/price-revision',      [AdminController::class, 'getPriceRevision'],  $adminOnly);
-$router->post('/api/admin/price-revision',     [AdminController::class, 'setPriceRevision'],  $adminOnly);
-$router->get('/api/admin/payment-audit',              [AdminController::class, 'getPaymentAudit'],  $adminOnly);
-$router->post('/api/admin/orders/:id/create-sales-entry', [AdminController::class, 'createSalesEntry'], $adminOnly);
-$router->post('/api/admin/orders/:id/send-bill',      [AdminController::class, 'resendInvoice'],   $adminOnly);
-$router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, 'previewInvoice'],  $adminOnly);
-$router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
-$router->post('/api/admin/invoices/:id/void-draft',   [AdminController::class, 'voidInvoice'],     $adminOnly);
-$router->post('/api/admin/users/:id/backup-codes',    [AdminController::class, 'generateUserBackupCodes'], $adminOnly);
-$router->get('/api/admin/users/:id/backup-codes',     [AdminController::class, 'getUserBackupCodes'],      $adminOnly);
-$router->get('/api/admin/users/:id/drive-trash',      [AdminController::class, 'getUserDriveTrash'],       $adminOnly);
-$router->post('/api/admin/users/:id/drive-trash/restore', [AdminController::class, 'restoreUserDriveTrashFile'], $adminOnly);
-$router->get('/api/admin/users/:id/send-as',              [AdminController::class, 'getUserSendAs'],            $adminOnly);
-$router->post('/api/admin/users/:id/send-as',             [AdminController::class, 'addUserSendAs'],            $adminOnly);
-$router->delete('/api/admin/users/:id/send-as',           [AdminController::class, 'deleteUserSendAs'],         $adminOnly);
-$router->get('/api/admin/users/:id/storage',              [AdminController::class, 'getUserStorage'],           $adminOnly);
-$router->get('/api/admin/users/:id/shared-drives',        [AdminController::class, 'getUserSharedDrives'],      $adminOnly);
-$router->post('/api/admin/users/:id/shared-drives',       [AdminController::class, 'createUserSharedDrive'],     $adminOnly);
-$router->get('/api/admin/renewals-followups',               [AdminController::class, 'getRenewalsFollowups'],    $adminOnly);
-$router->get('/api/admin/users/:id/followups',              [AdminController::class, 'getUserFollowups'],        $adminOnly);
-$router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
-$router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
-$router->post('/api/admin/users/:id/mark-renewed',          [AdminController::class, 'markUserRenewed'],         $adminOnly);
-$router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
-
-// ── Super-admin only ──────────────────────────────────────────────────────────
-$superAdminOnly = [
-    [AuthMiddleware::class, 'authenticate'],
-    AuthMiddleware::authorize(['SUPERADMIN']),
-];
-$router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $superAdminOnly);
-$router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $superAdminOnly);
-$router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $superAdminOnly);
-$router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $superAdminOnly);
-$router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $superAdminOnly);
-$router->delete('/api/admin/users/:id/email/forwarding',           [AdminController::class, 'deleteUserEmailForwarding'],      $superAdminOnly);
-$router->put('/api/admin/users/:id/email/default-recipients',      [AdminController::class, 'updateUserDefaultRecipients'],      $superAdminOnly);
-$router->post('/api/admin/users/:id/email/default-recipients',    [AdminController::class, 'addUserDefaultRecipient'],        $superAdminOnly);
-$router->delete('/api/admin/users/:id/email/default-recipients',   [AdminController::class, 'deleteUserDefaultRecipient'],       $superAdminOnly);
 
 // ── User ──────────────────────────────────────────────────────────────────────
 $router->get('/api/user/workspace', [UserController::class, 'getWorkspace'], $auth);
@@ -247,58 +139,11 @@ $router->get('/api/user/plans', [UserController::class, 'getPlans']);
 $router->post('/api/user/plans/:id/purchase', [UserController::class, 'purchasePlan'], $auth);
 $router->get('/api/user/orders', [UserController::class, 'getOrders'], $auth);
 $router->put('/api/user/profile', [UserController::class, 'updateProfile'], $auth);
-$router->put('/api/user/profile/name', [UserController::class, 'updateName'], $auth);
-$router->put('/api/user/profile/contact', [UserController::class, 'updateContact'], $auth);
-$router->put('/api/user/profile/recovery', [UserController::class, 'updateRecovery'], $auth);
-$router->get('/api/user/storage', [UserController::class, 'getStorage'], $auth);
-$router->get('/api/user/login-history', [UserController::class, 'getLoginHistory'], $auth);
-$router->get('/api/user/sessions', [UserController::class, 'getSessions'], $auth);
-$router->delete('/api/user/sessions/:id', [UserController::class, 'revokeSession'], $auth);
-$router->get('/api/user/shared-drives', [UserController::class, 'getSharedDrives'], $auth);
-$router->post('/api/user/shared-drives', [UserController::class, 'createSharedDrive'], $auth);
-$router->post('/api/user/refresh-workspace-data', [UserController::class, 'refreshWorkspaceData'], $auth);
-$router->get('/api/user/workspace-security', [UserController::class, 'getWorkspaceSecurity'], $auth);
-$router->get('/api/user/current-plan',     [UserController::class, 'getCurrentPlan'],    $auth);
-$router->get('/api/user/upgrade-preview',  [UserController::class, 'getUpgradePreview'], $auth);
-$router->post('/api/user/initiate-upgrade',   [UserController::class, 'initiateUpgrade'],   $auth);
-$router->post('/api/user/confirm-upgrade',    [UserController::class, 'confirmUpgrade'],    $auth);
-$router->post('/api/user/schedule-downgrade',    [UserController::class, 'scheduleDowngrade'],    $auth);
-$router->delete('/api/user/cancel-downgrade',    [UserController::class, 'cancelDowngrade'],      $auth);
-$router->get('/api/user/autorenewal-status',     [UserController::class, 'getAutoRenewalStatus'], $auth);
-$router->post('/api/user/enable-autorenewal',    [UserController::class, 'enableAutoRenewal'],    $auth);
-$router->post('/api/user/confirm-mandate',       [UserController::class, 'confirmMandate'],       $auth);
-$router->post('/api/user/disable-autorenewal',   [UserController::class, 'disableAutoRenewal'],   $auth);
-$router->patch('/api/user/referral-code',        [UserController::class, 'updateReferralCode'],   $auth);
-$router->post('/api/user/redeem-voucher',        [UserController::class, 'redeemVoucher'],         $auth);
-$router->get('/api/user/wallet-transactions',    [UserController::class, 'getWalletTransactions'], $auth);
-$router->patch('/api/user/rename',               [UserController::class, 'renameAccount'],         $auth);
-$router->delete('/api/user/account',             [UserController::class, 'deleteAccount'],         $auth);
-$router->get('/api/user/aliases',                [UserController::class, 'getAliases'],            $auth);
-$router->post('/api/user/aliases',               [UserController::class, 'createAlias'],           $auth);
-$router->delete('/api/user/aliases/:id',         [UserController::class, 'deleteAlias'],           $auth);
-
-// Automation extensions: Backup codes, Drive Trash, Gmail
-$router->get('/api/user/backup-codes',           [UserController::class, 'getBackupCodes'],         $auth);
-$router->post('/api/user/backup-codes/generate', [UserController::class, 'generateBackupCodes'],   $auth);
-$router->get('/api/user/drive/trash',            [UserController::class, 'getDriveTrash'],          $auth);
-$router->post('/api/user/drive/trash/restore',   [UserController::class, 'restoreDriveTrashFile'],  $auth);
-$router->get('/api/user/email/signature',        [UserController::class, 'getGmailSignature'],      $auth);
-$router->put('/api/user/email/signature',        [UserController::class, 'updateGmailSignature'],   $auth);
-$router->get('/api/user/email/forwarding',       [UserController::class, 'getEmailForwarding'],     $auth);
-$router->post('/api/user/email/forwarding',      [UserController::class, 'addEmailForwarding'],     $auth);
-$router->put('/api/user/email/forwarding/auto',  [UserController::class, 'updateAutoForwarding'],   $auth);
-$router->delete('/api/user/email/forwarding',    [UserController::class, 'deleteEmailForwarding'],  $auth);
-$router->get('/api/user/email/send-as',          [UserController::class, 'listSendAs'],             $auth);
-$router->post('/api/user/email/send-as',         [UserController::class, 'createSendAs'],           $auth);
-$router->delete('/api/user/email/send-as',       [UserController::class, 'deleteSendAs'],           $auth);
-$router->put('/api/user/email/send-as/default',  [UserController::class, 'setDefaultSendAs'],       $auth);
-$router->get('/api/user/audit-logs',             [UserController::class, 'getAuditLogs'],           $auth);
 
 // ── Referral ──────────────────────────────────────────────────────────────────
 $router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);
 $router->get('/api/referral/history', [ReferralController::class, 'getHistory'], $auth);
 $router->get('/api/referral/my-orders', [ReferralController::class, 'getMyOrders'], $auth);
-$router->get('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
 $router->post('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
 $router->get('/api/referral/resolve', [ReferralController::class, 'resolveReferral']);
 $router->post('/api/referral/create-checkout', [ReferralController::class, 'createCheckoutSession'], $auth);
@@ -306,19 +151,16 @@ $router->post('/api/referral/verify-payment', [ReferralController::class, 'verif
 $router->post('/api/referral/process-purchase', [ReferralController::class, 'processPurchase'], $auth);
 
 // ── Subscription ──────────────────────────────────────────────────────────────
+$router->post('/api/subscription/payment-success', [SubscriptionController::class, 'handlePaymentSuccess']);
+$router->post('/api/subscription/verify-payment', [SubscriptionController::class, 'verifyPayment'], $auth);
 $router->get('/api/subscription/status', [SubscriptionController::class, 'getSubscriptionStatus'], $auth);
 $router->get('/api/subscription/details', [SubscriptionController::class, 'getSubscriptionDetails'], $auth);
 $router->post('/api/subscription/renew', [SubscriptionController::class, 'renewSubscription'], $auth);
 $router->get('/api/subscription/all', [SubscriptionController::class, 'getAllSubscriptions'], $adminOnly);
 $router->get('/api/subscription/stats', [SubscriptionController::class, 'getStats'], $adminOnly);
-// ── Distributor Applications (public gate + admin review) ──────────────────
-$router->get('/api/distributor/check-eligibility', [DistributorApplicationController::class, 'checkEligibility']);
-$router->post('/api/distributor/apply', [DistributorApplicationController::class, 'apply']);
-$router->get('/api/admin/distributor-applications', [DistributorApplicationController::class, 'adminList'], $adminOnly);
-$router->get('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminDetail'], $adminOnly);
-$router->patch('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminUpdate'], $adminOnly);
-$router->get('/api/admin/distributor-applications/:id/files/:type', [DistributorApplicationController::class, 'adminDownload'], $adminOnly);
-
+// ── Checkout (Public - unauthenticated) ───────────────────────────────────
+$router->post('/api/checkout/create-session', [CheckoutController::class, 'createSession']);
+$router->post('/api/checkout/process-payment', [CheckoutController::class, 'processPayment']);
 // ── Distributor ───────────────────────────────────────────────────────────────
 $router->post('/api/distributor/onboard', [DistributorController::class, 'onboard'], $auth);
 $router->get('/api/distributor/dashboard', [DistributorController::class, 'getDashboard'], $auth);
@@ -329,41 +171,52 @@ $router->get('/api/distributor/payouts', [DistributorController::class, 'getPayo
 $router->get('/api/distributor/wallet', [DistributorController::class, 'getWallet'], $auth);
 $router->get('/api/distributor/customers', [DistributorController::class, 'getCustomers'], $auth);
 $router->get('/api/distributor/earnings', [DistributorController::class, 'getEarningsStats'], $auth);
-$router->get('/api/distributor/promo-codes', [DistributorController::class, 'getPromoCodeHistory'], $auth);
-$router->get('/api/distributor/settings', [DistributorController::class, 'getSettings'], $auth);
-$router->patch('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
 
-// ── Payout email actions (signed links — no login) ──────────────────────────
-$router->get('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
-$router->post('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
+// ── Payment webhooks ──────────────────────────────────────────────────────────
+// Raw body available via $request->rawBody
+$router->post('/api/payment/webhook/stripe', function (Request $req) {
+    // Stripe webhook (basic stub — extend with real Stripe SDK if needed)
+    $sig = $req->header('stripe_signature') ?? '';
+    $secret = STRIPE_WEBHOOK_SECRET;
+    $payload = $req->rawBody;
 
-// ── Admin: Distributor payouts ────────────────────────────────────────────────
-$router->get('/api/admin/distributor-payouts', [DistributorController::class, 'adminListPayouts'], $adminOnly);
-$router->patch('/api/admin/distributor-payouts/:id', [DistributorController::class, 'adminUpdatePayout'], $adminOnly);
-$router->get('/api/admin/distributor-payouts/:id/invoice', [DistributorController::class, 'adminDownloadInvoice'], $adminOnly);
+    if ($secret && $sig) {
+        // Simple timestamp+hash verification
+        $parts = [];
+        foreach (explode(',', $sig) as $part) {
+            [$key, $val] = explode('=', $part, 2);
+            $parts[$key] = $val;
+        }
+        $ts = $parts['t'] ?? '';
+        $v1 = $parts['v1'] ?? '';
+        $expected = hash_hmac('sha256', "$ts.$payload", $secret);
+        if (!hash_equals($expected, $v1)) {
+            Response::error('Invalid Stripe webhook signature', 400);
+        }
+    }
 
-// ── Internal (called by GitHub Actions cron — token-authenticated, no JWT) ────
-$router->get('/api/cron/run-migration', [InternalController::class, 'runMigration']);
-$router->get('/api/cron/run-renewals',  [InternalController::class, 'runRenewals']);
+    $event = json_decode($payload, true);
+    Logger::info('[Stripe Webhook] Received event: ' . ($event['type'] ?? 'unknown'));
+    Response::json(['received' => true]);
+});
 
-// ── Invoices ──────────────────────────────────────────────────────────────────
-$router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);
-$router->get('/api/invoices/download/:id',              [InvoiceController::class, 'downloadPdf'],      $auth);
-$router->get('/api/admin/invoices',                     [InvoiceController::class, 'adminListAll'],      $adminOnly);
-$router->get('/api/admin/invoices/user/:userId',        [InvoiceController::class, 'adminListForUser'], $adminOnly);
-$router->post('/api/admin/invoices',                    [InvoiceController::class, 'adminCreate'],      $adminOnly);
-$router->put('/api/admin/invoices/:id',                 [InvoiceController::class, 'adminUpdate'],      $adminOnly);
-$router->delete('/api/admin/invoices/:id',              [InvoiceController::class, 'adminDelete'],      $adminOnly);
+$router->post('/api/payment/webhook/razorpay', function (Request $req) {
+    // Razorpay webhook signature verification
+    $sig = $req->header('x_razorpay_signature') ?? '';
+    $secret = RAZORPAY_KEY_SECRET;
+    $payload = $req->rawBody;
 
-// ── Zoho Payments ─────────────────────────────────────────────────────────────
-$router->post('/api/payment/create-session', [PaymentController::class, 'createSession']);
-$router->get('/api/payment/status',          [PaymentController::class, 'getStatus']);
-$router->post('/api/webhook/zoho-payment',   [PaymentController::class, 'zohoWebhook']);
+    if ($secret && $sig) {
+        $expected = hash_hmac('sha256', $payload, $secret);
+        if (!hash_equals($expected, $sig)) {
+            Response::error('Invalid Razorpay webhook signature', 400);
+        }
+    }
+
+    $event = json_decode($payload, true);
+    Logger::info('[Razorpay Webhook] Received event: ' . ($event['event'] ?? 'unknown'));
+    Response::json(['received' => true]);
+});
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
-try {
-    $router->dispatch();
-} catch (Throwable $e) {
-    Logger::error('[Fatal] Unhandled exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-    Response::error($e->getMessage() ?: 'Internal Server Error', 500);
-}
+$router->dispatch();

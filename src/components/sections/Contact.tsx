@@ -1,169 +1,84 @@
-import { Mail, MapPin, Phone, MessageSquare, Clock, ArrowRight, Sparkles } from "lucide-react";
+import { Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function Contact() {
   return (
     <section
       id="contact"
-      className="py-24 bg-gradient-to-b from-white via-slate-50/60 to-white relative overflow-hidden scroll-mt-20"
+      className="py-24 bg-gradient-to-b from-blue-50/30 to-white relative overflow-hidden scroll-mt-24"
     >
-      {/* Ambient background glows */}
-      <div className="absolute top-10 left-1/4 w-[500px] h-[500px] bg-gradient-to-br from-blue-100/40 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute bottom-10 right-1/4 w-[500px] h-[500px] bg-gradient-to-tl from-indigo-100/30 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute -top-20 -right-20 w-96 h-96 bg-gradient-to-b from-blue-100/40 to-transparent rounded-full blur-3xl -z-10" />
+      <div className="absolute bottom-0 right-0 w-80 h-80 bg-gradient-to-tl from-sky-300/20 to-transparent rounded-full blur-3xl -z-10" />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
-            <span>Direct Human Support</span>
-          </div>
-
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-5">
-            We're here to accelerate{" "}
-            <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
-              your workflow
-            </span>
+        <div className="text-center max-w-3xl mx-auto mb-14">
+          <h2 className="font-semibold tracking-wider uppercase text-sm mb-3"
+            style={{ background: "linear-gradient(90deg,#2563eb,#4f46e5)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>
+            Support
           </h2>
-          <p className="text-lg text-slate-600 leading-relaxed">
-            Fast onboarding guidance, bulk quota requests, distributor partnerships, and priority migration assistance.
+          <h3 className="text-3xl md:text-5xl font-bold mb-6 leading-tight" style={{ color: "#0f172a" }}>
+            Need help? Reach us directly.
+          </h3>
+          <p className="text-lg" style={{ color: "#475569" }}>
+            Fast onboarding support and guidance for plan setup, migration, and account assistance.
           </p>
         </div>
 
-        {/* 3 Contact Channels Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-          {/* Email Support Card */}
-          <div className="rounded-3xl bg-white/90 backdrop-blur-sm border border-slate-200/90 p-7 sm:p-8 shadow-lg shadow-slate-200/50 hover:shadow-xl hover:border-blue-400 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between group">
-            <div>
-              <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-600 mb-6 group-hover:scale-110 transition-transform">
-                <Mail className="h-6 w-6" />
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
-                Email Desk
-              </span>
-              <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Technical & Sales Email</h3>
-              <p className="text-slate-500 text-xs mb-4">Average response in under 15 minutes during working hours.</p>
-              <a
-                href="mailto:support@technodoc.in"
-                className="text-base font-semibold text-blue-600 hover:text-blue-800 break-all transition-colors flex items-center gap-1.5"
-              >
-                <span>support@technodoc.in</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </a>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+          <div className="bg-gradient-to-br from-blue-100 to-indigo-100 p-7 rounded-3xl border border-blue-200/50 shadow-lg">
+            <div className="bg-gradient-to-br from-blue-600 to-indigo-600 p-3 rounded-full text-white w-fit mb-5 shadow-lg">
+              <Mail className="h-5 w-5" />
             </div>
-
-            <div className="mt-8 pt-4 border-t border-slate-100">
-              <Button
-                variant="outline"
-                className="w-full rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200"
-                onClick={() => (window.location.href = "mailto:support@technodoc.in")}
-              >
-                Send Direct Email
-              </Button>
-            </div>
+            <h4 className="font-bold text-slate-900 mb-2 text-lg">Email</h4>
+            <a
+              href="mailto:support@technodoc.in"
+              className="text-blue-700 font-semibold hover:text-blue-900 hover:underline break-all"
+            >
+              support@technodoc.in
+            </a>
           </div>
 
-          {/* Phone & WhatsApp Card */}
-          <div className="rounded-3xl bg-white/90 backdrop-blur-sm border border-slate-200/90 p-7 sm:p-8 shadow-lg shadow-slate-200/50 hover:shadow-xl hover:border-emerald-400 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between group">
-            <div>
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 mb-6 group-hover:scale-110 transition-transform">
-                <Phone className="h-6 w-6" />
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100">
-                Voice & WhatsApp
-              </span>
-              <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Direct Phone Line</h3>
-              <p className="text-slate-500 text-xs mb-4">Monday through Saturday, 9:30 AM to 6:30 PM IST.</p>
-              <a
-                href="tel:+919825027360"
-                className="text-base font-semibold text-emerald-700 hover:text-emerald-900 transition-colors flex items-center gap-1.5"
-              >
-                <span>+91 98250 27360</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </a>
+          <div className="bg-gradient-to-br from-sky-100 to-blue-100 p-7 rounded-3xl border border-sky-200/50 shadow-lg">
+            <div className="bg-gradient-to-br from-sky-600 to-blue-600 p-3 rounded-full text-white w-fit mb-5 shadow-lg">
+              <Phone className="h-5 w-5" />
             </div>
-
-            <div className="mt-8 pt-4 border-t border-slate-100 flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 hover:border-emerald-200"
-                onClick={() => (window.location.href = "tel:+919825027360")}
-              >
-                Call Line
-              </Button>
-              <Button
-                className="flex-1 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-                onClick={() => window.open("https://wa.me/919825027360", "_blank")}
-              >
-                WhatsApp
-              </Button>
-            </div>
+            <h4 className="font-bold text-slate-900 mb-2 text-lg">Phone</h4>
+            <a
+              href="tel:+919825027360"
+              className="text-sky-700 font-semibold hover:text-sky-900 hover:underline"
+            >
+              +91-9825027360
+            </a>
           </div>
 
-          {/* Headquarters Location Card */}
-          <div className="rounded-3xl bg-white/90 backdrop-blur-sm border border-slate-200/90 p-7 sm:p-8 shadow-lg shadow-slate-200/50 hover:shadow-xl hover:border-indigo-400 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between group">
-            <div>
-              <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200/80 flex items-center justify-center text-indigo-600 mb-6 group-hover:scale-110 transition-transform">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-100">
-                Data & Operations
-              </span>
-              <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Corporate Office</h3>
-              <p className="text-slate-500 text-xs mb-4">Technodoc Solutions • Registered Indian Entity.</p>
-              <p className="text-base font-semibold text-slate-800">
-                Technodoc Solutions
-              </p>
-              <p className="text-sm text-slate-500 mt-1">
-                Ahmedabad, Gujarat, India
-              </p>
+          <div className="bg-gradient-to-br from-indigo-100 to-slate-100 p-7 rounded-3xl border border-indigo-200/50 shadow-lg">
+            <div className="bg-gradient-to-br from-indigo-600 to-slate-600 p-3 rounded-full text-white w-fit mb-5 shadow-lg">
+              <MapPin className="h-5 w-5" />
             </div>
-
-            <div className="mt-8 pt-4 border-t border-slate-100">
-              <Button
-                variant="outline"
-                className="w-full rounded-xl text-xs font-semibold text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 hover:border-indigo-200"
-                onClick={() => window.open("https://www.google.com/maps/search/?api=1&query=Technodoc+Solutions+Ahmedabad", "_blank")}
-              >
-                Open in Maps
-              </Button>
-            </div>
+            <h4 className="font-bold text-slate-900 mb-2 text-lg">Location</h4>
+            <p className="text-indigo-800 font-medium">Ahmedabad, Gujarat, India</p>
           </div>
         </div>
 
-        {/* Enterprise Operations & SLA Panel */}
-        <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-8 sm:p-10 border border-slate-800 shadow-2xl relative overflow-hidden">
-          <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-            <div className="max-w-xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Support Desk Live & Operational
-                </span>
-              </div>
-              <h3 className="text-2xl font-bold tracking-tight text-white mb-2">
-                Business & High-Capacity Workflows
-              </h3>
-              <p className="text-slate-300 text-sm leading-relaxed mb-4">
-                Need customized multi-terabyte plans, automated Google Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-cyan-400" />
-                  Mon–Fri: 9:30 AM – 6:30 PM IST
-                </span>
-              </div>
+        <div className="rounded-3xl bg-white/80 backdrop-blur-sm border border-blue-200/50 p-8 md:p-10 shadow-xl">
+          <h4 className="font-display font-bold text-2xl text-slate-900 mb-5">Business Hours</h4>
+          <div className="space-y-3 text-slate-700 mb-8">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+              <span className="font-semibold text-slate-800">Monday - Friday</span>
+              <span>9:30 AM - 6:30 PM</span>
             </div>
-
-            <div className="shrink-0 flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
-              <Button
-                className="w-full sm:w-auto h-12 px-8 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 hover:shadow-xl transition-all"
-                onClick={() => (window.location.href = "mailto:support@technodoc.in?subject=Enterprise%20Storage%20Inquiry")}
-              >
-                Inquire for Enterprise Plan
-              </Button>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+              <span className="font-semibold text-slate-800">Saturday & Sunday</span>
+              <span className="text-slate-500 italic">Closed</span>
             </div>
           </div>
+
+          <Button
+            className="h-11 px-8 rounded-xl text-base font-semibold"
+            onClick={() => window.location.href = "mailto:support@technodoc.in"}
+          >
+            Contact Support
+          </Button>
         </div>
       </div>
     </section>

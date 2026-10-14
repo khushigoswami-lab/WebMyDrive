@@ -1,69 +1,25 @@
 import { useState, useRef, useEffect } from "react";
 import { toast } from "sonner";
-import { Users, Copy, Check, Loader2, ShieldCheck, Wallet, TrendingUp, UserPlus, RefreshCw, AlertTriangle, Sparkles, EyeOff, ArrowRightLeft } from "lucide-react";
+import { Users, Copy, Check, Lock, Save, Loader2, ShieldCheck, DollarSign, TrendingUp, UserPlus, RefreshCw } from "lucide-react";
 import UserLayout from "@/components/user/UserLayout";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { useUser } from "@/contexts/UserContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 
-const MAX_CHANGES = 2;
-
-function randomCode(): string {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-}
-
 export default function UserReferrals() {
     const { user } = useUser();
-
-    const isAlsoDistributor = !!localStorage.getItem("wmd_dist_token");
-
-    const switchToDistributor = (destination: string) => {
-        const distToken = localStorage.getItem("wmd_dist_token");
-        if (!distToken) return;
-        localStorage.setItem("wmd_user_token", localStorage.getItem("token") || "");
-        localStorage.setItem("token", distToken);
-        sessionStorage.setItem("wmd_user_role", "distributor");
-        window.location.href = import.meta.env.BASE_URL.replace(/\/$/, "") + destination;
-    };
-
-    if (isAlsoDistributor) {
-        return (
-            <UserLayout>
-                <div className="max-w-xl mx-auto py-16 px-4 flex flex-col items-center text-center gap-6">
-                    <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-                        <Users className="w-8 h-8 text-primary" />
-                    </div>
-                    <div>
-                        <h2 className="text-xl font-bold text-foreground mb-2">You're a Distributor</h2>
-                        <p className="text-sm text-muted-foreground max-w-sm">
-                            Your referral network, commission history, and referral link are managed in your Distributor panel — not here.
-                        </p>
-                    </div>
-                    <Button onClick={() => switchToDistributor("/distributor/referrals")} className="gap-2">
-                        <ArrowRightLeft className="w-4 h-4" />
-                        Switch to Distributor Panel
-                    </Button>
-                </div>
-            </UserLayout>
-        );
-    }
+    const [savingPassword, setSavingPassword] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [referralPassword, setReferralPassword] = useState("");
     const linkRef = useRef<HTMLInputElement>(null);
 
     const [referralData, setReferralData] = useState<any>(null);
     const [recentReferrals, setRecentReferrals] = useState<any[]>([]);
     const [refreshing, setRefreshing] = useState(false);
-
-    // Custom code state
-    const [vibe, setVibe] = useState<"showoff" | "secret" | null>(null);
-    const [customCode, setCustomCode] = useState("");
-    const [previewRandom, setPreviewRandom] = useState("");
-    const [savingCode, setSavingCode] = useState(false);
-    const [showWarning, setShowWarning] = useState(false);
 
     const fetchData = async () => {
         setRefreshing(true);
@@ -88,12 +44,13 @@ export default function UserReferrals() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Referral code — always from DB, never generated client-side
     const referralCode: string | null = referralData?.promoCode || null;
-    const changesUsed: number = referralData?.changesUsed ?? 0;
-    const changesRemaining: number = referralData?.changesRemaining ?? MAX_CHANGES;
 
+    // ← IMPORTANT: link goes to /login so unauthenticated buyers
+    //   sign in first; the ref param is preserved & auto-applied after login
     const referralLink = referralCode
-        ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${referralCode}`
+        ? `${window.location.origin}/ref/${referralCode}`
         : "";
 
     const markCopied = () => {
@@ -123,30 +80,14 @@ export default function UserReferrals() {
         }
     };
 
-    const handleSaveCode = async () => {
-        const code = customCode.toUpperCase().trim();
-        if (!code || !/^[A-Z0-9]{8}$/.test(code)) {
-            toast.error("Code must be exactly 8 alphanumeric characters.");
-            return;
-        }
-        if (changesRemaining <= 0) {
-            toast.error("You've used all your code changes.");
-            return;
-        }
-        setSavingCode(true);
-        setShowWarning(false);
-        try {
-            const result = await api.patch('/user/referral-code', { code });
-            toast.success(`Referral code updated to ${result.newCode}`);
-            setCustomCode("");
-            setVibe(null);
-            setPreviewRandom("");
-            await fetchData();
-        } catch (e: any) {
-            toast.error(e.message || "Failed to update code.");
-        } finally {
-            setSavingCode(false);
-        }
+    const handleUpdatePassword = () => {
+        if (!referralPassword) { toast.error("Please enter a new password"); return; }
+        setSavingPassword(true);
+        setTimeout(() => {
+            setSavingPassword(false);
+            setReferralPassword("");
+            toast.success("Referral password updated");
+        }, 1000);
     };
 
     const walletBalance = referralData?.creditBalance ?? 0;
@@ -180,7 +121,7 @@ export default function UserReferrals() {
                 {/* Stats */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {[
-                        { label: "Total Wallet Credits", value: `₹${walletBalance.toFixed(2)}`, icon: Wallet, color: "text-green-600", bg: "bg-green-100 dark:bg-green-900/30" },
+                        { label: "Total Wallet Credits", value: `₹${walletBalance.toFixed(2)}`, icon: DollarSign, color: "text-green-600", bg: "bg-green-100 dark:bg-green-900/30" },
                         { label: "Successful Referrals", value: `${totalReferrals}`, icon: Users, color: "text-primary", bg: "bg-primary/10" },
                         { label: "Credit Rate", value: "5%", icon: TrendingUp, color: "text-indigo-500", bg: "bg-indigo-100 dark:bg-indigo-900/30" }
                     ].map((stat, i) => (
@@ -198,9 +139,8 @@ export default function UserReferrals() {
                     ))}
                 </div>
 
-                {/* Referral Code + Customize */}
+                {/* Referral Code + Security */}
                 <div className="grid gap-6 md:grid-cols-2">
-                    {/* My Referral Code */}
                     <Card className="border-border shadow-sm relative overflow-hidden h-full">
                         <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
                             <Users className="w-32 h-32 text-primary" />
@@ -214,6 +154,7 @@ export default function UserReferrals() {
                         <CardContent>
                             {referralCode ? (
                                 <>
+                                    {/* ── Big code badge ── */}
                                     <div className="flex items-center gap-3 mb-4">
                                         <div className="flex-1 bg-primary/5 border-2 border-primary/20 rounded-xl px-5 py-4 flex items-center justify-between group hover:border-primary/40 transition-colors">
                                             <span className="font-mono text-2xl font-extrabold tracking-widest text-primary select-all">
@@ -227,7 +168,8 @@ export default function UserReferrals() {
                                                         .then(() => { setCopied(true); toast.success("Code copied!"); setTimeout(() => setCopied(false), 2500); })
                                                         .catch(() => { toast.info("Select & copy: " + referralCode); });
                                                 }}
-                                                className={`shrink-0 transition-all ${copied ? "text-green-600" : "text-muted-foreground hover:text-primary"}`}
+                                                className={`shrink-0 transition-all ${copied ? "text-green-600" : "text-muted-foreground hover:text-primary"
+                                                    }`}
                                                 title="Copy code"
                                             >
                                                 {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
@@ -235,11 +177,13 @@ export default function UserReferrals() {
                                         </div>
                                     </div>
 
+                                    {/* ── Active badge ── */}
                                     <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 dark:bg-green-950/30 px-3 py-2 rounded-md border border-green-200 dark:border-green-800 w-fit mb-4">
                                         <ShieldCheck className="w-4 h-4" />
                                         <span>Active</span>
                                     </div>
 
+                                    {/* ── Full link (secondary, small) ── */}
                                     <div className="space-y-1">
                                         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Or share the full link</p>
                                         <div className="flex items-center gap-2">
@@ -274,179 +218,34 @@ export default function UserReferrals() {
                         </CardContent>
                     </Card>
 
-                    {/* Your Referral Style */}
                     <Card className="border-border shadow-sm h-full">
                         <CardHeader>
-                            <CardTitle>Your Referral Style</CardTitle>
-                            <CardDescription>
-                                How do you want to share your link?
-                            </CardDescription>
+                            <CardTitle>Referral Security</CardTitle>
+                            <CardDescription>Update the password for your referral code.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            {/* Change counter */}
-                            <div className="flex items-center gap-2">
-                                {Array.from({ length: MAX_CHANGES }).map((_, i) => (
-                                    <div
-                                        key={i}
-                                        className={`h-1.5 flex-1 rounded-full ${i < changesUsed ? "bg-primary" : "bg-border"}`}
+                            <div className="space-y-2">
+                                <Label htmlFor="ref-pass">New Referral Password</Label>
+                                <div className="relative">
+                                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <input
+                                        id="ref-pass"
+                                        type="password"
+                                        value={referralPassword}
+                                        onChange={e => setReferralPassword(e.target.value)}
+                                        placeholder="Enter new password"
+                                        className="w-full pl-9 pr-3 h-10 rounded-md border border-border bg-card text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                                     />
-                                ))}
-                                <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                    {changesRemaining > 0
-                                        ? `${changesRemaining} change${changesRemaining !== 1 ? "s" : ""} remaining`
-                                        : "No changes left"}
-                                </span>
-                            </div>
-
-                            {changesRemaining <= 0 ? (
-                                <div className="flex flex-col items-center gap-2 py-6 text-center text-muted-foreground">
-                                    <ShieldCheck className="w-8 h-8" />
-                                    <p className="text-sm font-medium">Change limit reached</p>
-                                    <p className="text-xs">You've used both of your code changes. Your current code is locked in.</p>
                                 </div>
-                            ) : (
-                                <>
-                                    {/* Vibe picker */}
-                                    {!vibe && (
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <button
-                                                onClick={() => {
-                                                    setVibe("showoff");
-                                                    setCustomCode("");
-                                                    setShowWarning(false);
-                                                }}
-                                                className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all text-center group"
-                                            >
-                                                <span className="text-2xl">🎉</span>
-                                                <p className="text-sm font-semibold text-foreground group-hover:text-primary">Show off your brand</p>
-                                                <p className="text-xs text-muted-foreground">Let everyone know it's you</p>
-                                            </button>
-                                            <button
-                                                onClick={() => {
-                                                    const r = randomCode();
-                                                    setVibe("secret");
-                                                    setPreviewRandom(r);
-                                                    setCustomCode(r);
-                                                    setShowWarning(false);
-                                                }}
-                                                className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all text-center group"
-                                            >
-                                                <span className="text-2xl">🤫</span>
-                                                <p className="text-sm font-semibold text-foreground group-hover:text-primary">Keep it secret</p>
-                                                <p className="text-xs text-muted-foreground">Share anonymously</p>
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {/* Show off — custom input */}
-                                    {vibe === "showoff" && (
-                                        <div className="space-y-3">
-                                            <div className="flex items-center gap-2 text-xs text-primary font-medium">
-                                                <Sparkles className="w-3.5 h-3.5" />
-                                                Make it yours
-                                            </div>
-                                            <input
-                                                type="text"
-                                                value={customCode}
-                                                autoFocus
-                                                onChange={e => {
-                                                    setCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
-                                                    setShowWarning(false);
-                                                }}
-                                                placeholder="E.g. USER2026"
-                                                maxLength={8}
-                                                disabled={savingCode}
-                                                className="w-full font-mono font-bold tracking-widest text-lg h-12 px-4 rounded-xl border-2 border-primary/30 bg-primary/5 text-primary focus:outline-none focus:border-primary disabled:opacity-50"
-                                            />
-                                            <p className="text-xs text-muted-foreground">Exactly 8 characters, letters and numbers only.</p>
-                                        </div>
-                                    )}
-
-                                    {/* Keep it secret — random preview */}
-                                    {vibe === "secret" && (
-                                        <div className="space-y-3">
-                                            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-                                                <EyeOff className="w-3.5 h-3.5" />
-                                                Your anonymous code
-                                            </div>
-                                            <div className="flex items-center gap-2 p-3 rounded-xl border-2 border-border bg-muted/30">
-                                                <span className="flex-1 font-mono font-bold tracking-widest text-lg text-foreground">{previewRandom}</span>
-                                                <button
-                                                    onClick={() => {
-                                                        const r = randomCode();
-                                                        setPreviewRandom(r);
-                                                        setCustomCode(r);
-                                                        setShowWarning(false);
-                                                    }}
-                                                    className="text-xs text-muted-foreground hover:text-primary transition-colors px-2 py-1 rounded"
-                                                    disabled={savingCode}
-                                                >
-                                                    regenerate
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Warning */}
-                                    {showWarning && vibe && (
-                                        <div className="flex items-start gap-2 p-3 rounded-md bg-warning/10 border border-warning/30 text-xs text-foreground">
-                                            <AlertTriangle className="w-4 h-4 shrink-0 text-warning mt-0.5" />
-                                            <span>
-                                                <strong>Heads up:</strong> Your old referral link will stop working. Anyone with the old link won't be credited. Sure?
-                                            </span>
-                                        </div>
-                                    )}
-
-                                    {/* Action buttons */}
-                                    {vibe && !showWarning && (
-                                        <div className="flex gap-2">
-                                            <Button
-                                                variant="outline"
-                                                className="flex-1"
-                                                onClick={() => { setVibe(null); setCustomCode(""); setShowWarning(false); }}
-                                                disabled={savingCode}
-                                            >
-                                                Back
-                                            </Button>
-                                            <Button
-                                                className="flex-1 bg-primary text-white hover:bg-primary/90"
-                                                onClick={() => {
-                                                    const code = customCode.trim();
-                                                    if (!code || !/^[A-Z0-9]{6,16}$/.test(code)) {
-                                                        toast.error("Code must be 6–16 alphanumeric characters.");
-                                                        return;
-                                                    }
-                                                    setShowWarning(true);
-                                                }}
-                                                disabled={savingCode}
-                                            >
-                                                {vibe === "secret" ? "Use This Code" : "Save Code"}
-                                            </Button>
-                                        </div>
-                                    )}
-
-                                    {vibe && showWarning && (
-                                        <div className="flex gap-2">
-                                            <Button
-                                                variant="outline"
-                                                className="flex-1"
-                                                onClick={() => setShowWarning(false)}
-                                                disabled={savingCode}
-                                            >
-                                                Cancel
-                                            </Button>
-                                            <Button
-                                                className="flex-1 bg-primary text-white hover:bg-primary/90"
-                                                onClick={handleSaveCode}
-                                                disabled={savingCode}
-                                            >
-                                                {savingCode && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-                                                Yes, Change It
-                                            </Button>
-                                        </div>
-                                    )}
-                                </>
-                            )}
+                            </div>
+                            <Button
+                                onClick={handleUpdatePassword}
+                                className="w-full bg-primary hover:bg-primary/90 text-white"
+                                disabled={savingPassword}
+                            >
+                                {savingPassword ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+                                Update Password
+                            </Button>
                         </CardContent>
                     </Card>
                 </div>
@@ -455,7 +254,7 @@ export default function UserReferrals() {
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle>Referral History</CardTitle>
-                        <CardDescription>Direct (L1) and upline (L2) commissions from your referral network.</CardDescription>
+                        <CardDescription>Recent purchases made using your referral link.</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {recentReferrals.length > 0 ? (
@@ -463,7 +262,6 @@ export default function UserReferrals() {
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Referred User</TableHead>
-                                        <TableHead>Level</TableHead>
                                         <TableHead>Amount</TableHead>
                                         <TableHead>Date</TableHead>
                                         <TableHead>Commission</TableHead>
@@ -474,17 +272,6 @@ export default function UserReferrals() {
                                     {recentReferrals.map((ref, i) => (
                                         <TableRow key={i}>
                                             <TableCell className="font-medium text-foreground">{ref.user}</TableCell>
-                                            <TableCell>
-                                                <Badge
-                                                    variant="outline"
-                                                    className={ref.level === 2
-                                                        ? "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/30 dark:text-violet-300"
-                                                        : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-300"
-                                                    }
-                                                >
-                                                    {ref.levelLabel || (ref.level === 2 ? "Upline (L2)" : "Direct (L1)")}
-                                                </Badge>
-                                            </TableCell>
                                             <TableCell>{ref.plan}</TableCell>
                                             <TableCell className="text-muted-foreground">{ref.date}</TableCell>
                                             <TableCell className="font-semibold text-green-600">{ref.commission}</TableCell>

@@ -22,36 +22,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# Test outputs
-playwright-report/
-test-results/
-test_output*.txt
-test-out*.txt
-checkout-test-output.txt
-
-# Build artifacts
-backend.zip
-*.zip
-unzip2.php
-
-# IDE metadata
-.lovable/
-
-# Backend
-backend/logs/
-backend/.env.production
-backend/database/dev.db
-
-# Environment
-.env
-.env.production
-.env.local
-!.env.example
-.env.deploy
-
-# Google API Credentials & Service Account Secrets
-backend/google_api/
-credentials.json
-*.pem
-*.key
