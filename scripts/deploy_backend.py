@@ -15,6 +15,11 @@ backend_files = [
     ('backend/controllers/PaymentController.php', 'public_html/backend/controllers/PaymentController.php'),
     ('backend/controllers/InvoiceController.php', 'public_html/backend/controllers/InvoiceController.php'),
     ('backend/cron/delayed_alias_worker.php', 'public_html/backend/cron/delayed_alias_worker.php'),
+    ('backend/helpers/Response.php', 'public_html/backend/helpers/Response.php'),
+    ('backend/config/database.php', 'public_html/backend/config/database.php'),
+    ('backend/public/migrate_v7.php', 'public_html/backend/public/migrate_v7.php'),
+    ('backend/public/migrate_v8.php', 'public_html/backend/public/migrate_v8.php'),
+    ('backend/public/migrate_production_complete.php', 'public_html/backend/public/migrate_production_complete.php'),
     ('backend/public/index.php', 'public_html/backend/public/index.php'),
 ]
 

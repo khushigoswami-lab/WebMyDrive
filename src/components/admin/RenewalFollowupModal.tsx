@@ -16,6 +16,7 @@ import {
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { formatBytes, safeDistanceToNow } from "@/lib/utils";
+import { MarkRenewedModal } from "./MarkRenewedModal";
 
 export interface RenewalFollowupUser {
   id: number;
@@ -70,6 +71,16 @@ export function RenewalFollowupModal({
   const [saving, setSaving] = useState(false);
   const [syncingStorage, setSyncingStorage] = useState(false);
   const [sendingReminder, setSendingReminder] = useState(false);
+  const [markRenewedOpen, setMarkRenewedOpen] = useState(false);
+
+  const handleRenewedSuccess = async () => {
+    setStatus("RENEWED");
+    try {
+      const fresh: any = await api.get(`/admin/users/${user?.id}/followups`);
+      if (Array.isArray(fresh.notes)) setNotesHistory(fresh.notes);
+    } catch (e) {}
+    onUpdated?.();
+  };
 
   // Form states
   const [phone, setPhone] = useState("");
@@ -159,7 +170,8 @@ export function RenewalFollowupModal({
       ? (user.daysUntilRenewal < 0 ? `${Math.abs(user.daysUntilRenewal)} days overdue` : `in ${user.daysUntilRenewal} days`)
       : "";
 
-    const message = `Hello ${user.name || "there"}! 👋\nThis is from WebMyDrive Support.\n\nYour WebMyDrive plan (${user.plan || "Cloud Storage"}) is scheduled for renewal on *${renewalStr}* ${daysStr ? `(${daysStr})` : ""}.\n\n📊 Storage Usage: ${formatBytes(storageUsed)} / ${formatBytes(storageLimit)} (${storagePct.toFixed(1)}%)\n📁 Shared Drives: ${sharedDrivesCount} Active\n\nTo renew or upgrade your storage plan, please visit:\nhttps://test.webmydrive.com/user/plans\n\nPlease let us know if you need any assistance!`;
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
+    const message = `Hello ${user.name || "there"}! 👋\nThis is from WebMyDrive Support.\n\nYour WebMyDrive plan (${user.plan || "Cloud Storage"}) is scheduled for renewal on *${renewalStr}* ${daysStr ? `(${daysStr})` : ""}.\n\n📊 Storage Usage: ${formatBytes(storageUsed)} / ${formatBytes(storageLimit)} (${storagePct.toFixed(1)}%)\n📁 Shared Drives: ${sharedDrivesCount} Active\n\nTo renew or upgrade your storage plan, please visit:\n${origin}/user/plans\n\nPlease let us know if you need any assistance!`;
 
     const encoded = encodeURIComponent(message);
     const waUrl = `https://wa.me/${rawNumber}?text=${encoded}`;
@@ -215,6 +227,7 @@ export function RenewalFollowupModal({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-card border-border p-6 shadow-2xl rounded-2xl">
         <DialogHeader className="border-b border-border/60 pb-4">
@@ -354,6 +367,27 @@ export function RenewalFollowupModal({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Offline / Advance Payment Renewal Banner */}
+        <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-foreground">Offline / Advance Payment Received?</p>
+              <p className="text-[11px] text-muted-foreground">Extend validity cumulatively and record UTR/payment details directly.</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            onClick={() => setMarkRenewedOpen(true)}
+            className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-8 px-4 shrink-0 shadow-xs"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Mark as Renewed</span>
+          </Button>
         </div>
 
         {/* Quick Communication Action Hub */}
@@ -529,5 +563,13 @@ export function RenewalFollowupModal({
         </div>
       </DialogContent>
     </Dialog>
+
+    <MarkRenewedModal
+      open={markRenewedOpen}
+      onClose={() => setMarkRenewedOpen(false)}
+      user={user}
+      onSuccess={handleRenewedSuccess}
+    />
+    </>
   );
 }

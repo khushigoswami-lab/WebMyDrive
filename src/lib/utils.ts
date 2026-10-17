@@ -150,5 +150,3 @@ export function getGoogleAppAuthUrl(targetUrl: string, targetEmail?: string | nu
   const continueWithAuth = `${cleanUrl}${sep}authuser=${encodeURIComponent(email)}`;
   return `https://accounts.google.com/AddSession?Email=${encodeURIComponent(email)}&continue=${encodeURIComponent(continueWithAuth)}`;
 }
-
-

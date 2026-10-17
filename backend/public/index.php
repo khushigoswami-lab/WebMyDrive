@@ -102,6 +102,10 @@ $adminOnly = [
     [AuthMiddleware::class, 'authenticate'],
     AuthMiddleware::authorize(['ADMIN', 'SUPERADMIN']),
 ];
+$superAdminOnly = [
+    [AuthMiddleware::class, 'authenticate'],
+    AuthMiddleware::authorize(['SUPERADMIN']),
+];
 $managementAccess = AuthMiddleware::managementOnly();
 
 // ── Health ────────────────────────────────────────────────────────────────────
@@ -138,11 +142,14 @@ $router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], 
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
+$router->get('/api/admin/users/:id/rights',                    [AdminController::class, 'getUserRights'],          $adminOnly);
+$router->post('/api/admin/users/:id/rights',                   [AdminController::class, 'updateUserRights'],       $superAdminOnly);
 $router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $managementAccess);
 $router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
 $router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
 $router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
 $router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
+$router->post('/api/admin/users/:id/force-logout',       [AdminController::class, 'forceLogoutUser'],          $managementAccess);
 $router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);
 $router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $managementAccess);
 $router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $managementAccess);
@@ -216,6 +223,7 @@ $router->get('/api/admin/renewals-followups',               [AdminController::cl
 $router->get('/api/admin/users/:id/followups',              [AdminController::class, 'getUserFollowups'],        $adminOnly);
 $router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
 $router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
+$router->post('/api/admin/users/:id/mark-renewed',          [AdminController::class, 'markUserRenewed'],         $adminOnly);
 $router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────

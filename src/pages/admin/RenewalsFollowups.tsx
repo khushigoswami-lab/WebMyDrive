@@ -4,8 +4,16 @@ import {
   CalendarClock, Search, RefreshCw, HardDrive, AlertTriangle, Clock,
   CheckCircle2, FolderOpen, MessageSquare, Mail, Phone, Filter,
   ChevronLeft, ChevronRight, UserCheck, ArrowUpRight, Sparkles, Send,
-  FileSpreadsheet
+  FileSpreadsheet, ChevronDown, Check, Loader2
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from "@/components/ui/dropdown-menu";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +22,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { formatBytes, safeDistanceToNow } from "@/lib/utils";
 import { RenewalFollowupModal, RenewalFollowupUser } from "@/components/admin/RenewalFollowupModal";
+import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
 import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
 
 interface SummaryKPIs {
@@ -53,6 +62,7 @@ export default function RenewalsFollowups() {
   // Modals
   const [selectedUser, setSelectedUser] = useState<RenewalFollowupUser | null>(null);
   const [showFollowupModal, setShowFollowupModal] = useState(false);
+  const [markRenewedUser, setMarkRenewedUser] = useState<RenewalFollowupUser | null>(null);
   const [sharedDrivesTarget, setSharedDrivesTarget] = useState<RenewalFollowupUser | null>(null);
 
   const fetchRenewals = async () => {
@@ -81,6 +91,37 @@ export default function RenewalsFollowups() {
     fetchRenewals();
   }, [search, filter, statusFilter, page]);
 
+  const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+
+  const handleUpdateStatus = async (u: RenewalFollowupUser, newStatus: string) => {
+    if (newStatus === "RENEWED") {
+      setMarkRenewedUser(u);
+      return;
+    }
+
+    setUpdatingStatusId(u.id);
+    // Optimistic UI update
+    setUsers(prev => prev.map(user => user.id === u.id ? {
+      ...user,
+      followupStatus: newStatus,
+      followup: (user as any).followup ? { ...(user as any).followup, status: newStatus } : { status: newStatus }
+    } : user));
+
+    try {
+      await api.post(`/admin/users/${u.id}/followups`, {
+        status: newStatus,
+        note: `Status changed to ${newStatus} directly from Renewals Queue`,
+      });
+      toast.success(`Follow-up status changed to ${newStatus}`);
+      fetchRenewals();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update status");
+      fetchRenewals();
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const handleOpenFollowup = (u: RenewalFollowupUser) => {
     setSelectedUser(u);
     setShowFollowupModal(true);
@@ -100,7 +141,8 @@ export default function RenewalsFollowups() {
       ? (u.daysUntilRenewal < 0 ? `${Math.abs(u.daysUntilRenewal)} days overdue` : `in ${u.daysUntilRenewal} days`)
       : "";
 
-    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew or upgrade here:\nhttps://test.webmydrive.com/user/plans\n\nLet us know if you have any questions!`;
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
+    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew or upgrade here:\n${origin}/user/plans\n\nLet us know if you have any questions!`;
 
     window.open(`https://wa.me/${rawNumber}?text=${encodeURIComponent(message)}`, "_blank");
   };
@@ -248,7 +290,7 @@ export default function RenewalsFollowups() {
           <div className="relative w-full md:w-96">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search on any basis: name, email, phone, recovery, plan, notes, ID..."
+              placeholder="Search by name, email, phone..."
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
               className="pl-10 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
@@ -448,24 +490,112 @@ export default function RenewalsFollowups() {
                         )}
                       </td>
 
-                      {/* 6. Follow-up Status */}
+                      {/* 6. Follow-up Status (Inline Interactive Dropdown) */}
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <div className="space-y-1">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${
-                              u.followupStatus === "RENEWED"
-                                ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
-                                : u.followupStatus === "IN_DISCUSSION"
-                                ? "bg-purple-500/15 text-purple-600 border-purple-500/30"
-                                : u.followupStatus === "CONTACTED"
-                                ? "bg-blue-500/15 text-blue-600 border-blue-500/30"
-                                : u.followupStatus === "DECLINED"
-                                ? "bg-rose-500/15 text-rose-600 border-rose-500/30"
-                                : "bg-surface-3 text-muted-foreground border-border"
-                            }`}
-                          >
-                            {u.followupStatus || "PENDING"}
-                          </span>
+                          <DropdownMenu>
+                            {(() => {
+                              const curStatus = u.followupStatus || (u as any).followup?.status || "PENDING";
+                              return (
+                                <>
+                                  <DropdownMenuTrigger asChild>
+                                    <button
+                                      type="button"
+                                      disabled={updatingStatusId === u.id}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border transition-all cursor-pointer hover:shadow-xs hover:brightness-105 active:scale-95 ${
+                                        curStatus === "RENEWED"
+                                          ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
+                                          : curStatus === "IN_DISCUSSION"
+                                          ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
+                                          : curStatus === "CONTACTED"
+                                          ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
+                                          : curStatus === "DECLINED"
+                                          ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
+                                          : curStatus === "CHURNED"
+                                          ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30 hover:bg-zinc-500/25"
+                                          : "bg-surface-3 text-muted-foreground border-border hover:bg-surface-3/80"
+                                      }`}
+                                      title="Click to change follow-up status"
+                                    >
+                                      {updatingStatusId === u.id ? (
+                                        <Loader2 className="w-3 h-3 animate-spin mr-0.5" />
+                                      ) : null}
+                                      <span>{curStatus}</span>
+                                      <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
+                                    </button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="start" className="bg-card border-border w-52 p-1.5 shadow-xl rounded-xl z-50">
+                                    <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-2 py-1">
+                                      Update Status Directly
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuSeparator className="my-1" />
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "PENDING")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-slate-400" />
+                                        Pending
+                                      </span>
+                                      {curStatus === "PENDING" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "CONTACTED")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                        Contacted
+                                      </span>
+                                      {curStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "IN_DISCUSSION")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-purple-500" />
+                                        In Discussion
+                                      </span>
+                                      {curStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator className="my-1" />
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "RENEWED")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-bold text-emerald-600 bg-emerald-500/10 focus:bg-emerald-500/20"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                        Mark as Renewed
+                                      </span>
+                                      <Sparkles className="w-3 h-3 text-emerald-500" />
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator className="my-1" />
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "DECLINED")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-rose-600"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-rose-500" />
+                                        Declined
+                                      </span>
+                                      {curStatus === "DECLINED" && <Check className="w-3.5 h-3.5 text-rose-600" />}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => handleUpdateStatus(u, "CHURNED")}
+                                      className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-zinc-500"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-zinc-400" />
+                                        Churned
+                                      </span>
+                                      {curStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </>
+                              );
+                            })()}
+                          </DropdownMenu>
 
                           {u.nextFollowupDate ? (
                             <p className="text-[10px] text-muted-foreground flex items-center gap-1">
@@ -498,6 +628,18 @@ export default function RenewalsFollowups() {
                             title="Send Renewal Reminder Email"
                           >
                             <Mail className="w-4 h-4" />
+                          </Button>
+
+                          {/* Mark as Renewed Quick Action */}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setMarkRenewedUser(u)}
+                            className="h-8 px-2.5 gap-1.5 text-xs font-semibold text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 rounded-lg"
+                            title="Mark Offline / Advance Renewal"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Renew</span>
                           </Button>
 
                           {/* Follow-up Drawer Trigger */}
@@ -557,6 +699,14 @@ export default function RenewalsFollowups() {
         onClose={() => { setShowFollowupModal(false); setSelectedUser(null); }}
         user={selectedUser}
         onUpdated={fetchRenewals}
+      />
+
+      {/* Mark Renewed Modal */}
+      <MarkRenewedModal
+        open={!!markRenewedUser}
+        onClose={() => setMarkRenewedUser(null)}
+        user={markRenewedUser}
+        onSuccess={fetchRenewals}
       />
 
       {/* Shared Drives Inspector Modal */}

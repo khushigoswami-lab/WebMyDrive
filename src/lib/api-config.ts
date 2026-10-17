@@ -15,10 +15,10 @@ export const API_CONFIG = {
     return url;
   })(),
 
-  CLOUD_PLAN_MANAGER_URL: import.meta.env.VITE_CLOUD_PLAN_MANAGER_URL || "https://test.webmydrive.com",
+  CLOUD_PLAN_MANAGER_URL: import.meta.env.VITE_CLOUD_PLAN_MANAGER_URL || (typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com"),
 
   // Redirect destination after successful plan purchase
-  PURCHASE_SUCCESS_REDIRECT: import.meta.env.VITE_PURCHASE_SUCCESS_REDIRECT || "https://test.webmydrive.com/login",
+  PURCHASE_SUCCESS_REDIRECT: import.meta.env.VITE_PURCHASE_SUCCESS_REDIRECT || (typeof window !== "undefined" ? `${window.location.origin}/login` : "/login"),
 };
 
 export default API_CONFIG;

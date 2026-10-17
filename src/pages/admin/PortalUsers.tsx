@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   UserPlus, Trash2, KeyRound, Shield, Loader2, X, UserCircle2, Search,
 } from "lucide-react";
+import AdminRightsModal from "@/components/admin/AdminRightsModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -120,6 +121,7 @@ export default function PortalUsers() {
   const [deleteTarget, setDeleteTarget] = useState<PortalUser | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [resettingId, setResettingId] = useState<number | null>(null);
+  const [rightsTarget, setRightsTarget] = useState<PortalUser | null>(null);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return users;
@@ -249,6 +251,15 @@ export default function PortalUsers() {
                 <div className="px-4 py-3.5 flex items-center justify-end gap-2">
                   <Button
                     size="sm" variant="outline"
+                    className="h-7 gap-1.5 text-xs text-primary hover:text-primary hover:bg-primary/10 border-primary/30 font-medium"
+                    onClick={() => setRightsTarget(user)}
+                    title="Manage rights and module permissions"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    Rights & Perms
+                  </Button>
+                  <Button
+                    size="sm" variant="outline"
                     className="h-7 gap-1.5 text-xs"
                     disabled={resettingId === user.id}
                     onClick={() => handleResetPassword(user)}
@@ -281,6 +292,17 @@ export default function PortalUsers() {
             open={showAdd}
             onClose={() => setShowAdd(false)}
             onCreated={(u, _pwd) => handleCreated(u)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Admin Rights Modal */}
+      <AnimatePresence>
+        {rightsTarget && (
+          <AdminRightsModal
+            open={!!rightsTarget}
+            user={rightsTarget}
+            onClose={() => setRightsTarget(null)}
           />
         )}
       </AnimatePresence>

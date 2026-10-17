@@ -168,7 +168,8 @@ class ConfigService
                 'assignDistributor'       => 'full',
                 'auditLogs'               => 'read',
                 'settings'                => 'none',
-                'changePlan'              => 'none',
+                'changePlan'              => 'full',
+                'renewals'                => 'full',
                 'invoices'                => 'full',
             ],
         ];
@@ -213,6 +214,63 @@ class ConfigService
     public static function getUserRightsConfig(): array
     {
         return self::getConfig('USER_RIGHTS_SETTINGS', self::defaultUserRightsConfig());
+    }
+
+    public static function getEffectiveUserRights(?int $userId = null, string $role = 'USER'): array
+    {
+        if (strtoupper($role) === 'SUPERADMIN') {
+            $all = self::defaultUserRightsConfig();
+            foreach ($all as $k => $v) {
+                $all[$k] = true;
+            }
+            return $all;
+        }
+
+        $base = array_merge(self::defaultUserRightsConfig(), self::getUserRightsConfig());
+
+        if ($userId) {
+            $u = Database::queryOne('SELECT rights FROM `User` WHERE id = :id', [':id' => $userId]);
+            if ($u && !empty($u['rights'])) {
+                $decoded = json_decode($u['rights'], true);
+                if (is_array($decoded)) {
+                    return array_merge($base, $decoded);
+                }
+            }
+        }
+
+        return $base;
+    }
+
+    public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array
+    {
+        if (strtoupper($role) === 'SUPERADMIN') {
+            $allModules = [
+                'dashboard', 'users', 'googleUsers', 'plans', 'orders',
+                'referralEngine', 'vouchers', 'distributors', 'distributorApplications',
+                'distributorPayouts', 'importUsers', 'assignDistributor',
+                'auditLogs', 'settings', 'changePlan', 'renewals', 'invoices',
+            ];
+            $res = [];
+            foreach ($allModules as $m) {
+                $res[$m] = 'full';
+            }
+            return $res;
+        }
+
+        $rolePerms = self::getRolePermissions();
+        $adminPerms = $rolePerms['ADMIN'] ?? self::defaultRolePermissions()['ADMIN'];
+
+        if ($userId) {
+            $u = Database::queryOne('SELECT permissions FROM `User` WHERE id = :id', [':id' => $userId]);
+            if ($u && !empty($u['permissions'])) {
+                $decoded = json_decode($u['permissions'], true);
+                if (is_array($decoded)) {
+                    return array_merge($adminPerms, $decoded);
+                }
+            }
+        }
+
+        return $adminPerms;
     }
 
     // ── Write ─────────────────────────────────────────────────────────────────

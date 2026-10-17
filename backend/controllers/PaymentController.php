@@ -454,14 +454,22 @@ class PaymentController
                 ]
             );
 
-            // 4. Create Workspace / Subscription
+            // Check if workspace exists
+            $wsExists = Database::queryOne('SELECT id, renewalDate FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
+            $isRenewalOrder = (bool) $wsExists;
+
+            // 4. Create Workspace / Subscription (Cumulative renewal if unexpired!)
             $billingPeriod = strtoupper($checkout['billingPeriod'] ?? 'YEARLY');
+            $baseTs = ($wsExists && !empty($wsExists['renewalDate']) && strtotime($wsExists['renewalDate']) > time())
+                ? strtotime($wsExists['renewalDate'])
+                : time();
+
             if ($billingPeriod === 'MONTHLY') {
-                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 month'));
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 month', $baseTs));
             } elseif ($billingPeriod === 'QUARTERLY') {
-                $renewalDate = date('Y-m-d H:i:s', strtotime('+3 months'));
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+3 months', $baseTs));
             } else {
-                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 year'));
+                $renewalDate = date('Y-m-d H:i:s', strtotime('+1 year', $baseTs));
             }
             $autoRenew     = !empty($meta['autoRenew']) ? 1 : 0;
             $billingPeriodLower = strtolower($billingPeriod);
@@ -471,9 +479,6 @@ class PaymentController
             $resolvedReferrerId = isset($meta['resolvedReferrerId']) && $meta['resolvedReferrerId']
                                     ? (int) $meta['resolvedReferrerId'] : null;
 
-            // Check if workspace exists
-            $wsExists = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
-            $isRenewalOrder = (bool) $wsExists;
             if (!$wsExists) {
                 Database::insert(
                     'INSERT INTO `Workspace`
@@ -498,6 +503,32 @@ class PaymentController
                     [':planId' => (int) $checkout['planId'], ':renewal' => $renewalDate,
                      ':bp' => $billingPeriodLower, ':ar' => $autoRenew, ':now' => $now, ':uid' => $userId]
                 );
+
+                // Auto-sync UserFollowup status to RENEWED on online renewal
+                try {
+                    $existingFup = Database::queryOne('SELECT id FROM `UserFollowup` WHERE userId = :uid', [':uid' => $userId]);
+                    $fupSummary = "Online renewal payment completed via Payment Gateway (Ref: {$referenceNumber}, Amount: ₹" . ($paidAmount ?: (float)$checkout['amount']) . ")";
+                    if ($existingFup) {
+                        Database::execute(
+                            'UPDATE `UserFollowup` SET status = \'RENEWED\', contactMethod = \'GATEWAY\', notes = :nt, lastContactedAt = :lca, updatedAt = :now WHERE id = :id',
+                            [':nt' => $fupSummary, ':lca' => $now, ':now' => $now, ':id' => $existingFup['id']]
+                        );
+                        $fid = (int) $existingFup['id'];
+                    } else {
+                        $fid = Database::insert(
+                            'INSERT INTO `UserFollowup` (userId, status, contactMethod, notes, lastContactedAt, createdAt, updatedAt)
+                             VALUES (:uid, \'RENEWED\', \'GATEWAY\', :nt, :lca, :now1, :now2)',
+                            [':uid' => $userId, ':nt' => $fupSummary, ':lca' => $now, ':now1' => $now, ':now2' => $now]
+                        );
+                    }
+                    Database::insert(
+                        'INSERT INTO `UserFollowupNote` (followupId, userId, adminName, note, status, contactMethod, createdAt)
+                         VALUES (:fid, :uid, \'Payment Gateway\', :note, \'RENEWED\', \'GATEWAY\', :now)',
+                        [':fid' => $fid, ':uid' => $userId, ':note' => "ONLINE RENEWAL COMPLETED: Extended expiry to " . date('d M Y', strtotime($renewalDate)) . ". Ref: {$referenceNumber}", ':now' => $now]
+                    );
+                } catch (\Throwable $fupEx) {
+                    Logger::warning('Failed to sync UserFollowup on online renewal: ' . $fupEx->getMessage());
+                }
             }
 
             // 4a. If auto-renew opted in, create mandate session (non-fatal — requires ZohoPay.mandates.ALL scope)

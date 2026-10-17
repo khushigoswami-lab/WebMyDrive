@@ -5,9 +5,10 @@ import {
   Search, Wallet, UserX, UserCheck, ShieldAlert, RefreshCw,
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
-  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
+  Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
   Users as UsersIcon, KeyRound,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
+  ChevronDown, Check,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader,
@@ -24,7 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { safeDistanceToNow, formatBytes } from "@/lib/utils";
+import { safeDistanceToNow, formatBytes, cn } from "@/lib/utils";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
 import EditUserModal from "@/components/admin/EditUserModal";
@@ -38,7 +39,9 @@ import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
 import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
 import AdminUserAuditLogsModal from "@/components/admin/AdminUserAuditLogsModal";
 import AdminEmailForwardingModal from "@/components/admin/AdminEmailForwardingModal";
+import AdminRightsModal from "@/components/admin/AdminRightsModal";
 import { RenewalFollowupModal } from "@/components/admin/RenewalFollowupModal";
+import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -277,7 +280,7 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 export default function UsersPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
-  const { user: adminUser } = useUser();
+  const { user: adminUser, updateUser } = useUser();
   const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
   const userRights = adminUser?.userRights;
   const [users, setUsers] = useState<User[]>([]);
@@ -302,6 +305,8 @@ export default function UsersPage() {
   const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
   const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
   const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
+  const [markRenewedUser, setMarkRenewedUser] = useState<User | null>(null);
+  const [manageAdminRightsModal, setManageAdminRightsModal] = useState<User | null>(null);
   const [showProductPresentation, setShowProductPresentation] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
@@ -319,12 +324,46 @@ export default function UsersPage() {
     }
   };
 
+  const [updatingFollowupStatusId, setUpdatingFollowupStatusId] = useState<number | null>(null);
+
+  const handleUpdateFollowupStatus = async (targetUser: User, newStatus: string) => {
+    if (newStatus === "RENEWED") {
+      setMarkRenewedUser(targetUser);
+      return;
+    }
+
+    setUpdatingFollowupStatusId(targetUser.id);
+    setUsers(prev => prev.map(u => u.id === targetUser.id ? { ...u, followupStatus: newStatus } : u));
+
+    try {
+      await api.post(`/admin/users/${targetUser.id}/followups`, {
+        status: newStatus,
+        note: `Status updated to ${newStatus} directly from Users Directory`,
+      });
+      toast.success(`Follow-up status updated to ${newStatus}`);
+      fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update status");
+      fetchUsers();
+    } finally {
+      setUpdatingFollowupStatusId(null);
+    }
+  };
+
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
 
   const fetchUsers = () => {
     setLoading(true);
     api.get("/admin/users?limit=500&skip=0")
-      .then(data => setUsers(data.users || []))
+      .then(data => {
+        setUsers(data.users || []);
+        if (data.userRights || data.rolePermissions) {
+          updateUser({
+            userRights: data.userRights,
+            rolePermissions: data.rolePermissions,
+          });
+        }
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
     api.get("/admin/existing-users")
@@ -340,21 +379,9 @@ export default function UsersPage() {
   const suspendedCount = useMemo(() => users.filter(u => !!u.isDisabled || !!u.deletedAt).length, [users]);
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
+    const q = search.toLowerCase();
     return users.filter(u => {
-      const matchesSearch = !q ||
-        (u.name ?? "").toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.phone ?? "").toLowerCase().includes(q) ||
-        (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
-        (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
-        (u.plan ?? "").toLowerCase().includes(q) ||
-        (u.referralCode ?? "").toLowerCase().includes(q) ||
-        (u.role ?? "").toLowerCase().includes(q) ||
-        (u.source ?? "").toLowerCase().includes(q) ||
-        (u.billingPeriod ?? "").toLowerCase().includes(q) ||
-        (u.followupStatus ?? "").toLowerCase().includes(q) ||
-        String(u.id).includes(q);
+      const matchesSearch = !q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q);
       const matchesSource = !roleFilter || u.source === roleFilter;
       const isSuspended = !!u.isDisabled || !!u.deletedAt;
       const matchesStatus =
@@ -425,6 +452,9 @@ export default function UsersPage() {
       } else if (action === "send-reactivation-link") {
         await api.post(`/admin/users/${user.id}/send-reactivation-link`, {});
         toast.success(`Reactivation link sent to ${user.email}`, { duration: 5000 });
+      } else if (action === "force-logout") {
+        await api.post(`/admin/users/${user.id}/force-logout`, {});
+        toast.success(`All active sessions revoked for ${user.name || user.email}`);
       } else {
         toast.info(`Action "${action}" recorded`);
       }
@@ -578,7 +608,7 @@ export default function UsersPage() {
           <div className="relative w-full md:w-96">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search by name, email, phone, plan, ID, referral code..."
+              placeholder="Search user name or email..."
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
               className="pl-10 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
@@ -693,7 +723,18 @@ export default function UsersPage() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
                             {user.role === "ADMIN" && (
-                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30">Admin</span>
+                              <button
+                                type="button"
+                                onClick={() => isSuperAdmin && setManageAdminRightsModal(user)}
+                                className={cn(
+                                  "inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30",
+                                  isSuperAdmin && "hover:bg-violet-500/25 cursor-pointer"
+                                )}
+                                title={isSuperAdmin ? "Click to configure rights & permissions" : "Support Admin"}
+                              >
+                                <Shield className="w-2.5 h-2.5" />
+                                Admin
+                              </button>
                             )}
                             {user.planMismatch && (
                               <span title="Plan mismatch: latest order plan differs from workspace plan" className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 border border-amber-400 flex items-center justify-center text-amber-600 text-[9px] font-bold cursor-help">!</span>
@@ -728,34 +769,123 @@ export default function UsersPage() {
                         </button>
                       </td>
 
-                      {/* 5. Follow-up */}
+                      {/* 5. Follow-up (Inline Interactive Status) */}
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <div className="flex items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              user.followupStatus === "RENEWED"
-                                ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
-                                : user.followupStatus === "IN_DISCUSSION"
-                                ? "bg-purple-500/15 text-purple-600 border-purple-500/30"
-                                : user.followupStatus === "CONTACTED"
-                                ? "bg-blue-500/15 text-blue-600 border-blue-500/30"
-                                : user.followupStatus === "DECLINED"
-                                ? "bg-rose-500/15 text-rose-600 border-rose-500/30"
-                                : "bg-surface-3 text-muted-foreground border-border"
-                            }`}
-                          >
-                            {user.followupStatus || "PENDING"}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setRenewalUserModal(user)}
-                            className="h-7 px-2 text-[11px] text-primary hover:bg-primary/10 gap-1 font-semibold"
-                            title="Open Renewal Follow-up Console"
-                          >
-                            <CalendarClock className="w-3.5 h-3.5" />
-                            <span>Follow-up</span>
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                disabled={updatingFollowupStatusId === user.id}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer hover:shadow-xs hover:brightness-105 active:scale-95 ${
+                                  user.followupStatus === "RENEWED"
+                                    ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
+                                    : user.followupStatus === "IN_DISCUSSION"
+                                    ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
+                                    : user.followupStatus === "CONTACTED"
+                                    ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
+                                    : user.followupStatus === "DECLINED"
+                                    ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
+                                    : user.followupStatus === "CHURNED"
+                                    ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30 hover:bg-zinc-500/25"
+                                    : "bg-surface-3 text-muted-foreground border-border hover:bg-surface-3/80"
+                                }`}
+                                title="Click to update follow-up status"
+                              >
+                                {updatingFollowupStatusId === user.id ? (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin mr-0.5" />
+                                ) : null}
+                                <span>{user.followupStatus || "PENDING"}</span>
+                                <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="bg-card border-border w-52 p-1.5 shadow-xl rounded-xl z-50">
+                              <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-2 py-1">
+                                Update Status Directly
+                              </DropdownMenuLabel>
+                              <DropdownMenuSeparator className="my-1" />
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "PENDING")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className="w-2 h-2 rounded-full bg-slate-400" />
+                                  Pending
+                                </span>
+                                {user.followupStatus === "PENDING" && <Check className="w-3.5 h-3.5 text-primary" />}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "CONTACTED")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                  Contacted
+                                </span>
+                                {user.followupStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "IN_DISCUSSION")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className="w-2 h-2 rounded-full bg-purple-500" />
+                                  In Discussion
+                                </span>
+                                {user.followupStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
+                              </DropdownMenuItem>
+
+                              <DropdownMenuSeparator className="my-1" />
+
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "RENEWED")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-bold text-emerald-600 bg-emerald-500/10 focus:bg-emerald-500/20"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  Mark as Renewed
+                                </span>
+                                <Sparkles className="w-3 h-3 text-emerald-500" />
+                              </DropdownMenuItem>
+
+                              <DropdownMenuSeparator className="my-1" />
+
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "DECLINED")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-rose-600"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                                  Declined
+                                </span>
+                                {user.followupStatus === "DECLINED" && <Check className="w-3.5 h-3.5 text-rose-600" />}
+                              </DropdownMenuItem>
+
+                              <DropdownMenuItem
+                                onClick={() => handleUpdateFollowupStatus(user, "CHURNED")}
+                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-zinc-500"
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
+                                  Churned
+                                </span>
+                                {user.followupStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+
+                          {can("renewals", "view") && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setRenewalUserModal(user)}
+                              className="h-7 px-2 text-[11px] text-primary hover:bg-primary/10 gap-1 font-semibold"
+                              title="Open Renewal Follow-up Console"
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                              <span>Follow-up</span>
+                            </Button>
+                          )}
                         </div>
                       </td>
 
@@ -783,40 +913,61 @@ export default function UsersPage() {
                             <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="bg-card border-border w-52">
-                          {user.role !== "DISTRIBUTOR" && (
+                        <DropdownMenuContent align="end" className="bg-card border-border w-56">
+                          {/* Superadmin: Configure Admin Rights & Permissions */}
+                          {isSuperAdmin && user.role === "ADMIN" && (
                             <>
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
-                                <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up
-                              </DropdownMenuItem>
-                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
-                                <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
+                              <DropdownMenuItem
+                                className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-semibold"
+                                onClick={() => setManageAdminRightsModal(user)}
+                              >
+                                <Shield className="w-3.5 h-3.5 text-indigo-600" /> Manage Rights & Perms
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
-                              {userRights?.canEditProfile !== false && (
+                            </>
+                          )}
+                          {user.role !== "DISTRIBUTOR" && (
+                            <>
+                              {can("renewals", "view") && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
+                                  <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up
+                                </DropdownMenuItem>
+                              )}
+                              {(isSuperAdmin || can("renewals", "edit") || can("users", "edit")) && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-emerald-600 focus:text-emerald-600" onClick={() => setMarkRenewedUser(user)}>
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Mark as Renewed
+                                </DropdownMenuItem>
+                              )}
+                              {userRights?.canManageSharedDrives !== false && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
+                                  <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuSeparator />
+                              {userRights?.canEditProfile !== false && can("users", "edit") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
                                   <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
                                 </DropdownMenuItem>
                               )}
-                              {userRights?.canRenameId !== false && (
+                              {userRights?.canRenameId !== false && can("users", "edit") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setRenameIdModal(user)}>
                                   <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
                                 </DropdownMenuItem>
                               )}
-                              {userRights?.canManageAliases !== false && (
+                              {userRights?.canManageAliases !== false && can("users", "edit") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
                                   <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
                                 </DropdownMenuItem>
                               )}
-                              {(userRights?.canEditProfile !== false || userRights?.canRenameId !== false || userRights?.canManageAliases !== false) && (
+                              {(userRights?.canEditProfile !== false || userRights?.canRenameId !== false || userRights?.canManageAliases !== false) && can("users", "edit") && (
                                 <DropdownMenuSeparator />
                               )}
-                              {userRights?.canSetNewPassword !== false && (
+                              {userRights?.canSetNewPassword !== false && can("users", "edit") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setChangePasswordModal(user)}>
                                   <Lock className="w-3.5 h-3.5 text-foreground" /> Set New Password
                                 </DropdownMenuItem>
                               )}
-                              {userRights?.canSetNewPassword !== false && (
+                              {userRights?.canSetNewPassword !== false && can("users", "edit") && (
                                 <DropdownMenuSeparator />
                               )}
                             </>
@@ -875,7 +1026,7 @@ export default function UsersPage() {
 
                           <DropdownMenuSeparator />
 
-                          {userRights?.canSuspendUser !== false && (
+                          {userRights?.canSuspendUser !== false && can("users", "edit") && (
                             user.isDisabled ? (
                               <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
                                 onClick={() => handleAction(user, "activate")}>
@@ -1031,6 +1182,20 @@ export default function UsersPage() {
         user={renewalUserModal}
         onClose={() => setRenewalUserModal(null)}
         onUpdated={fetchUsers}
+      />
+
+      <MarkRenewedModal
+        open={!!markRenewedUser}
+        user={markRenewedUser}
+        onClose={() => setMarkRenewedUser(null)}
+        onSuccess={fetchUsers}
+      />
+
+      <AdminRightsModal
+        open={!!manageAdminRightsModal}
+        user={manageAdminRightsModal}
+        onClose={() => setManageAdminRightsModal(null)}
+        onSaved={fetchUsers}
       />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>
