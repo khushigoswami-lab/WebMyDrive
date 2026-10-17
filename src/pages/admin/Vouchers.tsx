@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Loader2, Plus, Trash2, Tag, Copy, Check } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { Loader2, Plus, Trash2, Tag, Copy, Check, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,9 +28,27 @@ interface Voucher {
 export default function AdminVouchers() {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [creating, setCreating] = useState(false);
     const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+    const filteredVouchers = useMemo(() => {
+        if (!search.trim()) return vouchers;
+        const q = search.toLowerCase().trim();
+        return vouchers.filter(v =>
+            v.code.toLowerCase().includes(q) ||
+            String(v.value).includes(q) ||
+            v.status.toLowerCase().includes(q) ||
+            (v.description ?? "").toLowerCase().includes(q) ||
+            (v.usedByName ?? "").toLowerCase().includes(q) ||
+            (v.usedByEmail ?? "").toLowerCase().includes(q) ||
+            (v.createdByName ?? "").toLowerCase().includes(q) ||
+            String(v.id).includes(q) ||
+            (v.expires_at ?? "").toLowerCase().includes(q) ||
+            (v.createdAt ?? "").toLowerCase().includes(q)
+        );
+    }, [vouchers, search]);
 
     const [form, setForm] = useState({
         value: "",
@@ -110,22 +128,46 @@ export default function AdminVouchers() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <Tag className="w-4 h-4" />
-                        All Vouchers
-                    </CardTitle>
-                    <CardDescription>
-                        {vouchers.filter(v => v.status === "ACTIVE").length} active ·{" "}
-                        {vouchers.filter(v => v.status === "USED").length} redeemed
-                    </CardDescription>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <CardTitle className="flex items-center gap-2">
+                                <Tag className="w-4 h-4" />
+                                All Vouchers
+                            </CardTitle>
+                            <CardDescription>
+                                {vouchers.filter(v => v.status === "ACTIVE").length} active ·{" "}
+                                {vouchers.filter(v => v.status === "USED").length} redeemed
+                                {search && ` · ${filteredVouchers.length} matching`}
+                            </CardDescription>
+                        </div>
+                        <div className="relative w-full sm:w-72">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                            <Input
+                                placeholder="Search on any basis: code, value, status, user..."
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                                className="pl-9 pr-8 h-9 text-xs"
+                            />
+                            {search && (
+                                <button
+                                    onClick={() => setSearch("")}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
                 </CardHeader>
                 <CardContent>
                     {loading ? (
                         <div className="flex justify-center py-10">
                             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                         </div>
-                    ) : vouchers.length === 0 ? (
-                        <p className="text-center text-muted-foreground py-10 text-sm">No vouchers yet.</p>
+                    ) : filteredVouchers.length === 0 ? (
+                        <p className="text-center text-muted-foreground py-10 text-sm">
+                            {search ? "No vouchers match your search criteria." : "No vouchers yet."}
+                        </p>
                     ) : (
                         <Table>
                             <TableHeader>
@@ -140,7 +182,7 @@ export default function AdminVouchers() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {vouchers.map(v => (
+                                {filteredVouchers.map(v => (
                                     <TableRow key={v.id}>
                                         <TableCell>
                                             <div className="flex items-center gap-2">

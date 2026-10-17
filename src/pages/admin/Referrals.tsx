@@ -87,9 +87,16 @@ export default function Referrals() {
     };
 
     const filtered = useMemo(() => {
-        const q = search.toLowerCase();
+        const q = search.toLowerCase().trim();
         return logs.filter(r => {
-            const matchSearch = !q || r.referrer?.toLowerCase().includes(q) || r.referee?.toLowerCase().includes(q);
+            const matchSearch = !q ||
+                r.referrer?.toLowerCase().includes(q) ||
+                r.referee?.toLowerCase().includes(q) ||
+                String(r.id).includes(q) ||
+                String(r.amount).includes(q) ||
+                String(r.year).includes(q) ||
+                (r.status ?? "").toLowerCase().includes(q) ||
+                (r.date ?? "").toLowerCase().includes(q);
             const rStatus = (r.status || "").toLowerCase();
             const matchStatus = !statusFilter || rStatus === statusFilter.toLowerCase();
             return matchSearch && matchStatus;
@@ -222,7 +229,7 @@ export default function Referrals() {
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                             <Input
-                                placeholder="Search referrer or referee email..."
+                                placeholder="Search on any basis: referrer, referee, amount, status, year, ID..."
                                 value={search}
                                 onChange={e => setSearch(e.target.value)}
                                 className="pl-9 bg-surface-1 border-border/50 h-9 text-sm"

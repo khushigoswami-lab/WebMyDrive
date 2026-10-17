@@ -52,6 +52,8 @@ export default function SubscribePage() {
   const saved = loadSaved(planSlug ?? "");
 
   const [billToCompany, setBillToCompany] = useState<boolean>(saved?.billToCompany ?? navState?.billToCompany ?? false);
+  const [sameEmailAsAbove, setSameEmailAsAbove] = useState(false);
+  const [sameMobileAsAbove, setSameMobileAsAbove] = useState(false);
   const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">(saved?.billingPeriod ?? navState?.billingPeriod ?? "yearly");
   const [formData, setFormData] = useState(() => saved?.formData ?? navState ?? {
     firstName: "",
@@ -168,6 +170,22 @@ export default function SubscribePage() {
     if (!formData.mobile) {
       toast.error("Please enter your mobile number.");
       return;
+    }
+    if (billToCompany) {
+      if (!formData.companyName?.trim()) {
+        toast.error("Please enter your Registered Company Name.");
+        return;
+      }
+      const cleanGst = formData.gstNumber?.trim().toUpperCase() || "";
+      if (!cleanGst) {
+        toast.error("Please enter your GSTIN number.");
+        return;
+      }
+      const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+      if (!gstRegex.test(cleanGst)) {
+        toast.error("Please enter a valid 15-character GSTIN number (e.g. 24AAAAA0000A1Z5).");
+        return;
+      }
     }
 
     const checkoutState = {
@@ -333,9 +351,16 @@ export default function SubscribePage() {
               />
               <Input
                 type="email"
-                placeholder="Personal Email (invoices will be sent here)"
+                placeholder="Your Current Email (invoices will be sent here)"
                 value={formData.email}
-                onChange={e => setFormData({ ...formData, email: e.target.value })}
+                onChange={e => {
+                  const val = e.target.value;
+                  setFormData(prev => ({
+                    ...prev,
+                    email: val,
+                    ...(sameEmailAsAbove ? { recoveryEmail: val } : {}),
+                  }));
+                }}
                 className="h-11 border-slate-200 rounded"
                 required
               />
@@ -348,30 +373,83 @@ export default function SubscribePage() {
                 <Input
                   placeholder="Mobile Number"
                   value={formData.mobile}
-                  onChange={e => setFormData({ ...formData, mobile: e.target.value })}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setFormData(prev => ({
+                      ...prev,
+                      mobile: val,
+                      ...(sameMobileAsAbove ? { whatsapp: val } : {}),
+                    }));
+                  }}
                   className="h-11 border-slate-200 rounded w-full"
                   required
                 />
               </div>
-              <Input
-                type="email"
-                placeholder="Recovery Email (optional)"
-                value={formData.recoveryEmail}
-                onChange={e => setFormData({ ...formData, recoveryEmail: e.target.value })}
-                className="h-11 border-slate-200 rounded"
-              />
-              <div className="flex gap-2">
-                <div className="w-24 shrink-0">
-                  <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option>+91</option>
-                  </select>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">Recovery Email</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                    <input
+                      type="checkbox"
+                      checked={sameEmailAsAbove}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setSameEmailAsAbove(checked);
+                        if (checked) {
+                          setFormData(prev => ({ ...prev, recoveryEmail: prev.email }));
+                        }
+                      }}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Same as above</span>
+                  </label>
                 </div>
                 <Input
-                  placeholder="WhatsApp No. (optional)"
-                  value={formData.whatsapp}
-                  onChange={e => setFormData({ ...formData, whatsapp: e.target.value })}
-                  className="h-11 border-slate-200 rounded w-full"
+                  type="email"
+                  placeholder="Recovery Email (optional)"
+                  value={formData.recoveryEmail}
+                  onChange={e => {
+                    setFormData({ ...formData, recoveryEmail: e.target.value });
+                    if (sameEmailAsAbove) setSameEmailAsAbove(false);
+                  }}
+                  className="h-11 border-slate-200 rounded"
                 />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">WhatsApp Number</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                    <input
+                      type="checkbox"
+                      checked={sameMobileAsAbove}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setSameMobileAsAbove(checked);
+                        if (checked) {
+                          setFormData(prev => ({ ...prev, whatsapp: prev.mobile }));
+                        }
+                      }}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Same as above</span>
+                  </label>
+                </div>
+                <div className="flex gap-2">
+                  <div className="w-24 shrink-0">
+                    <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                      <option>+91</option>
+                    </select>
+                  </div>
+                  <Input
+                    placeholder="WhatsApp No. (optional)"
+                    value={formData.whatsapp}
+                    onChange={e => {
+                      setFormData({ ...formData, whatsapp: e.target.value });
+                      if (sameMobileAsAbove) setSameMobileAsAbove(false);
+                    }}
+                    className="h-11 border-slate-200 rounded w-full"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -381,7 +459,7 @@ export default function SubscribePage() {
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-slate-800">Billing Address</h2>
               <label className="flex items-center gap-2 cursor-pointer select-none">
-                <span className="text-sm text-slate-500">Bill to Company?</span>
+                <span className="text-sm font-semibold text-slate-700">Add Business Details</span>
                 <button
                   type="button"
                   role="switch"

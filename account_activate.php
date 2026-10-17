@@ -678,7 +678,7 @@ log_msg("Request completed in " . round($endTime - $start_time, 3) . "s");
                                     </div>
                                     <div class="flex items-start">
                                         <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-blue-600 text-white font-bold text-xs mr-3 flex-shrink-0">5</span>
-                                        <span>Access files at <a href="https://drive.google.com" target="_blank" class="text-blue-600 hover:underline font-semibold">Google Drive</a></span>
+                                        <span>Access files at <a href="https://accounts.google.com/AddSession?Email=<?= urlencode($account_data['email']) ?>&continue=https%3A%2F%2Fdrive.google.com%2Fdrive%2Fhome%3Fauthuser%3D<?= urlencode($account_data['email']) ?>" target="_blank" class="text-blue-600 hover:underline font-semibold">Google Drive</a></span>
                                     </div>
                                 </div>
                             </div>

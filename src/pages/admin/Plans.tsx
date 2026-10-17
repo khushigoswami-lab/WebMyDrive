@@ -1001,7 +1001,16 @@ function CompanyCodesTab({ plans }: { plans: Plan[] }) {
     const planName = (id: number) => plans.find(p => Number(p.id) === id)?.name?.replace("Cloud Storage - ", "") ?? `Plan #${id}`;
 
     const filtered = promos.filter(p => {
-        const matchSearch = !search || p.code.toLowerCase().includes(search.toLowerCase()) || (p.name ?? "").toLowerCase().includes(search.toLowerCase());
+        const q = search.toLowerCase().trim();
+        const matchSearch = !q ||
+            p.code.toLowerCase().includes(q) ||
+            (p.name ?? "").toLowerCase().includes(q) ||
+            (p.discountType ?? "").toLowerCase().includes(q) ||
+            String(p.discountValue ?? "").includes(q) ||
+            (p.description ?? "").toLowerCase().includes(q) ||
+            (p.status ?? "").toLowerCase().includes(q) ||
+            planName(p.planId).toLowerCase().includes(q) ||
+            String(p.id ?? "").includes(q);
         const matchStatus = statusFilter === "ALL" || p.status?.toUpperCase() === statusFilter;
         return matchSearch && matchStatus;
     });
@@ -1012,7 +1021,7 @@ function CompanyCodesTab({ plans }: { plans: Plan[] }) {
         <div className="space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-2">
-                    <SearchFilter value={search} onChange={setSearch} placeholder="Search code or name…" />
+                    <SearchFilter value={search} onChange={setSearch} placeholder="Search on any basis: code, name, discount, plan…" />
                     <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
                         className="h-8 px-2 text-xs rounded-md border border-border bg-surface-1 text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
                         <option value="ALL">All Status</option>
@@ -1125,10 +1134,15 @@ function DistributorCodesTab() {
     }, []);
 
     const filtered = codes.filter(c => {
-        const matchSearch = !search ||
-            c.code?.toLowerCase().includes(search.toLowerCase()) ||
-            c.distributorName?.toLowerCase().includes(search.toLowerCase()) ||
-            c.distributorEmail?.toLowerCase().includes(search.toLowerCase());
+        const q = search.toLowerCase().trim();
+        const matchSearch = !q ||
+            c.code?.toLowerCase().includes(q) ||
+            c.distributorName?.toLowerCase().includes(q) ||
+            c.distributorEmail?.toLowerCase().includes(q) ||
+            c.distributorTier?.toLowerCase().includes(q) ||
+            String(c.distributorId ?? "").includes(q) ||
+            String(c.redemptions ?? "").includes(q) ||
+            (c.assignedAt ?? "").toLowerCase().includes(q);
         const matchStatus = statusFilter === "ALL" ||
             (statusFilter === "ACTIVE" && c.isActive == 1) ||
             (statusFilter === "INACTIVE" && c.isActive != 1);
@@ -1140,7 +1154,7 @@ function DistributorCodesTab() {
     return (
         <div className="space-y-4">
             <div className="flex items-center gap-2 flex-wrap">
-                <SearchFilter value={search} onChange={setSearch} placeholder="Search code, name or email…" />
+                <SearchFilter value={search} onChange={setSearch} placeholder="Search on any basis: code, distributor, email, tier…" />
                 <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
                     className="h-8 px-2 text-xs rounded-md border border-border bg-surface-1 text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
                     <option value="ALL">All Status</option>
@@ -1220,10 +1234,16 @@ function UserCodesTab() {
 
     const all = [...personal, ...custom];
     const filtered = all.filter(c => {
-        const matchSearch = !search ||
-            c.code?.toLowerCase().includes(search.toLowerCase()) ||
-            c.userName?.toLowerCase().includes(search.toLowerCase()) ||
-            c.userEmail?.toLowerCase().includes(search.toLowerCase());
+        const q = search.toLowerCase().trim();
+        const matchSearch = !q ||
+            c.code?.toLowerCase().includes(q) ||
+            c.userName?.toLowerCase().includes(q) ||
+            c.userEmail?.toLowerCase().includes(q) ||
+            c.type?.toLowerCase().includes(q) ||
+            c.status?.toLowerCase().includes(q) ||
+            String(c.clicks ?? "").includes(q) ||
+            String(c.conversions ?? "").includes(q) ||
+            (c.createdAt ?? "").toLowerCase().includes(q);
         const matchStatus = statusFilter === "ALL" || c.status?.toUpperCase() === statusFilter;
         const matchType = typeFilter === "ALL" || c.type === typeFilter;
         return matchSearch && matchStatus && matchType;
@@ -1234,7 +1254,7 @@ function UserCodesTab() {
     return (
         <div className="space-y-4">
             <div className="flex items-center gap-2 flex-wrap">
-                <SearchFilter value={search} onChange={setSearch} placeholder="Search code, name or email…" />
+                <SearchFilter value={search} onChange={setSearch} placeholder="Search on any basis: code, name, email, type…" />
                 <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
                     className="h-8 px-2 text-xs rounded-md border border-border bg-surface-1 text-foreground focus:outline-none focus:ring-1 focus:ring-primary">
                     <option value="ALL">All Status</option>

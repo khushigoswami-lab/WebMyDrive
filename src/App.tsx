@@ -11,6 +11,7 @@ import ProtectedLayout from "./pages/admin/ProtectedLayout";
 import Dashboard from "./pages/admin/Dashboard";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Users from "./pages/admin/Users";
+import RenewalsFollowups from "./pages/admin/RenewalsFollowups";
 import Plans from "./pages/admin/Plans";
 import Alerts from "./pages/admin/Alerts";
 import Billing from "./pages/admin/Billing";
@@ -234,6 +235,7 @@ const App = () => (
                   <Route index element={<Navigate to="/admin/dashboard" replace />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="users" element={<Users />} />
+                  <Route path="renewals-followups" element={<RenewalsFollowups />} />
                   <Route path="plans" element={<Plans />} />
                   <Route path="orders" element={<Billing />} />
                   <Route path="referral-engine" element={<ReferralEngine />} />

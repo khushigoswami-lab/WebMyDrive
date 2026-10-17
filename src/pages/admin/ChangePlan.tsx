@@ -306,7 +306,16 @@ export default function ChangePlan() {
     const q = search.toLowerCase().trim();
     if (!q) return users;
     return users.filter(u =>
-      u.email.toLowerCase().includes(q) || (u.name ?? "").toLowerCase().includes(q)
+      u.email.toLowerCase().includes(q) ||
+      (u.name ?? "").toLowerCase().includes(q) ||
+      (u.phone ?? "").toLowerCase().includes(q) ||
+      (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+      (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+      (u.planName ?? "").toLowerCase().includes(q) ||
+      (u.billingPeriod ?? "").toLowerCase().includes(q) ||
+      (u.workspaceStatus ?? "").toLowerCase().includes(q) ||
+      (u.renewalDate ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q)
     );
   }, [users, search]);
 
@@ -338,7 +347,7 @@ export default function ChangePlan() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           className="pl-9"
-          placeholder="Search by email or name…"
+          placeholder="Search on any basis: email, name, phone, recovery, plan, ID…"
           value={search}
           onChange={e => { setSearch(e.target.value); setPage(1); }}
         />

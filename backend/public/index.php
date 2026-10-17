@@ -190,6 +190,7 @@ $router->get('/api/admin/existing-users', [AdminController::class, 'getExistingU
 $router->post('/api/admin/existing-users/:id/import', [AdminController::class, 'importExistingUser'], $adminOnly);
 $router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
+$router->post('/api/admin/existing-users/create-manual', [AdminController::class, 'createManualExistingUser'], $adminOnly);
 $router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
 $router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
 $router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);
@@ -211,6 +212,11 @@ $router->delete('/api/admin/users/:id/send-as',           [AdminController::clas
 $router->get('/api/admin/users/:id/storage',              [AdminController::class, 'getUserStorage'],           $adminOnly);
 $router->get('/api/admin/users/:id/shared-drives',        [AdminController::class, 'getUserSharedDrives'],      $adminOnly);
 $router->post('/api/admin/users/:id/shared-drives',       [AdminController::class, 'createUserSharedDrive'],     $adminOnly);
+$router->get('/api/admin/renewals-followups',               [AdminController::class, 'getRenewalsFollowups'],    $adminOnly);
+$router->get('/api/admin/users/:id/followups',              [AdminController::class, 'getUserFollowups'],        $adminOnly);
+$router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
+$router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
+$router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [

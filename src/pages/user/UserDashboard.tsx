@@ -26,6 +26,7 @@ import {
     Image,
     Lock,
     Share2,
+    Sparkles,
 } from "lucide-react";
 import {
     Dialog,
@@ -49,7 +50,7 @@ import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { APP_DOMAIN } from "@/lib/api-config";
-import { cn } from "@/lib/utils";
+import { cn, getGoogleAppAuthUrl } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
@@ -171,8 +172,15 @@ export default function UserDashboard() {
 
     const rawName = user.name || (user.email ? user.email.split("@")[0] : "User");
     const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-    const currentPlanName = user.workspace?.plan?.name ?? "";
+    const currentPlanName = user.workspace?.plan?.name ?? user.plan ?? "";
+    const isProOrEnterprise = /pro|professional|premium|enterprise/i.test(currentPlanName);
     const isHighestPlan = currentPlanName.toLowerCase().includes("enterprise plus");
+
+    const targetGoogleEmail = user.workspaceEmail || (user.email && (user.email.includes("@webmydrive.com") || user.email.includes("@edgecom.co.in")) ? user.email : user.email);
+
+    const getGoogleAppUrl = (url: string) => {
+        return getGoogleAppAuthUrl(url, targetGoogleEmail);
+    };
 
     // ── WMD ID setup dialog ───────────────────────────────────────────────────
     type IdCheckStatus = "idle" | "checking" | "available" | "taken";
@@ -339,16 +347,21 @@ export default function UserDashboard() {
                             <div>
                                 <h1 className="text-2xl font-bold mb-2">Welcome back, {displayName}!</h1>
                                 <p className="text-blue-100 mb-6 max-w-lg">
-                                    Your WebMyDrive workspace is ready. Manage your files and plan below.
+                                    Your WebMyDrive workspace is ready. {isProOrEnterprise ? "You are already at best plan." : "Manage your files and plan below."}
                                 </p>
-                                <div className="flex gap-3 flex-wrap">
-                                    {!isHighestPlan && (
-                                    <Link to="/user/plans" className="bg-card text-primary px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-50 transition-colors">
-                                        Upgrade Plan
-                                    </Link>
+                                <div className="flex gap-3 flex-wrap items-center">
+                                    {isProOrEnterprise ? (
+                                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold bg-white/20 text-white border border-white/30 backdrop-blur-xs shadow-xs">
+                                            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                                            You are already at best plan
+                                        </span>
+                                    ) : (
+                                        <Link to="/user/plans" className="bg-card text-primary px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-50 transition-colors">
+                                            Upgrade Plan
+                                        </Link>
                                     )}
                                     <a
-                                        href="https://drive.google.com/drive/home"
+                                        href={getGoogleAppUrl("https://drive.google.com/drive/home")}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-800 transition-colors border border-blue-500 flex items-center gap-1.5"
@@ -420,7 +433,7 @@ export default function UserDashboard() {
                                     Upgrade Plan
                                 </Link>
                                 <a
-                                    href="https://drive.google.com/drive/quota"
+                                    href={getGoogleAppUrl("https://drive.google.com/drive/quota")}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-current hover:bg-current/10 transition-colors flex items-center gap-1"
@@ -449,7 +462,7 @@ export default function UserDashboard() {
                                         <div className="flex items-center justify-between mt-2">
                                             <p className="text-xs text-muted-foreground">of {limitBytes > 0 ? formatBytes(limitBytes) : "—"}</p>
                                             <a
-                                                href="https://drive.google.com/drive/quota"
+                                                href={getGoogleAppUrl("https://drive.google.com/drive/quota")}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="text-xs text-primary flex items-center gap-0.5 hover:underline"
@@ -502,7 +515,7 @@ export default function UserDashboard() {
                         )}
 
                         {/* Starred shortcut */}
-                        <a href="https://drive.google.com/drive/starred" target="_blank" rel="noopener noreferrer" className="block group">
+                        <a href={getGoogleAppUrl("https://drive.google.com/drive/starred")} target="_blank" rel="noopener noreferrer" className="block group">
                             <Card className="border-border shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer group-hover:border-yellow-400/60">
                                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                                     <CardTitle className="text-sm font-medium text-muted-foreground">Starred</CardTitle>
@@ -535,7 +548,7 @@ export default function UserDashboard() {
                                             {DRIVE_SHORTCUTS.map(item => (
                                                 <a
                                                     key={item.label}
-                                                    href={item.href}
+                                                    href={getGoogleAppUrl(item.href)}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="flex items-center gap-4 px-6 py-3.5 hover:bg-surface-2 transition-colors group"
@@ -573,7 +586,7 @@ export default function UserDashboard() {
                                             {APP_SHORTCUTS.map(item => (
                                                 <a
                                                     key={item.label}
-                                                    href={item.href}
+                                                    href={getGoogleAppUrl(item.href)}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="group flex flex-col items-center justify-center p-3 rounded-xl border border-border/70 bg-card hover:bg-surface-2 hover:border-primary/40 hover:shadow-xs transition-all duration-200 text-center relative"
@@ -594,7 +607,7 @@ export default function UserDashboard() {
                                     </CardContent>
                                     <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between mt-auto">
                                         <a
-                                            href="https://workspace.google.com/dashboard"
+                                            href={getGoogleAppUrl("https://workspace.google.com/dashboard")}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1.5 transition-colors font-medium"

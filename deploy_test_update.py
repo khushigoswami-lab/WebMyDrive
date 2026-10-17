@@ -33,9 +33,21 @@ def deploy():
     with open('backend/controllers/AdminController.php', 'rb') as f:
         ftp.storbinary('STOR AdminController.php', f)
 
+    print("Uploading backend/controllers/AuthController.php...")
+    with open('backend/controllers/AuthController.php', 'rb') as f:
+        ftp.storbinary('STOR AuthController.php', f)
+
     print("Uploading backend/controllers/PaymentController.php...")
     with open('backend/controllers/PaymentController.php', 'rb') as f:
         ftp.storbinary('STOR PaymentController.php', f)
+
+    print("Uploading backend/controllers/InvoiceController.php...")
+    with open('backend/controllers/InvoiceController.php', 'rb') as f:
+        ftp.storbinary('STOR InvoiceController.php', f)
+
+    print("Uploading backend/controllers/UserController.php...")
+    with open('backend/controllers/UserController.php', 'rb') as f:
+        ftp.storbinary('STOR UserController.php', f)
 
     print("Uploading backend/public/index.php...")
     ftp.cwd('/public_html/backend/public')
@@ -43,8 +55,10 @@ def deploy():
         ftp.storbinary('STOR index.php', f)
 
     # 2. Upload Frontend files
-    print("Uploading unzip2.php and deploy2.zip to /public_html...")
+    print("Uploading account_activate.php, unzip2.php and deploy2.zip to /public_html...")
     ftp.cwd('/public_html')
+    with open('account_activate.php', 'rb') as f:
+        ftp.storbinary('STOR account_activate.php', f)
     with open('unzip2.php', 'rb') as f:
         ftp.storbinary('STOR unzip2.php', f)
     with open('deploy2.zip', 'rb') as f:

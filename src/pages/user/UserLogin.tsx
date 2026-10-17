@@ -81,9 +81,7 @@ export default function Login() {
     };
 
     const getLoginEmail = () => {
-        const u = username.trim().toLowerCase();
-        if (u.includes("@")) return u;
-        return u + "@" + APP_DOMAIN;
+        return username.trim().toLowerCase();
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
@@ -357,14 +355,14 @@ export default function Login() {
                         <form onSubmit={handleLogin} className="space-y-4">
                             {/* Email or User ID */}
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Email or User ID</Label>
+                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Username or Email</Label>
                                 <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder={`e.g. user@${APP_DOMAIN}`}
+                                        placeholder="e.g. username or user@webmydrive.com"
                                         value={username}
                                         onChange={e => setUsername(e.target.value.trim())}
                                         autoComplete="username"

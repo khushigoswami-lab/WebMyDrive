@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  UserPlus, Trash2, KeyRound, Shield, Loader2, X, UserCircle2,
+  UserPlus, Trash2, KeyRound, Shield, Loader2, X, UserCircle2, Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,10 +115,23 @@ function AddAdminModal({ open, onClose, onCreated }: {
 export default function PortalUsers() {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PortalUser | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [resettingId, setResettingId] = useState<number | null>(null);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return users;
+    const q = search.toLowerCase().trim();
+    return users.filter(u =>
+      (u.name ?? "").toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.role.toLowerCase().includes(q) ||
+      String(u.id).includes(q) ||
+      u.createdAt.toLowerCase().includes(q)
+    );
+  }, [users, search]);
 
   useEffect(() => {
     api.get("/admin/users?limit=500&skip=0")
@@ -171,9 +184,28 @@ export default function PortalUsers() {
             Support admin accounts with configurable module permissions
           </p>
         </div>
-        <Button onClick={() => setShowAdd(true)} className="shrink-0 gap-2 bg-primary hover:bg-primary/90 text-primary-foreground">
-          <UserPlus className="w-4 h-4" /> Add Admin
-        </Button>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search on any basis: name, email, ID..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="pl-9 pr-8 h-9 text-xs"
+            />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <Button onClick={() => setShowAdd(true)} className="shrink-0 gap-2 bg-primary hover:bg-primary/90 text-primary-foreground h-9 text-xs">
+            <UserPlus className="w-4 h-4" /> Add Admin
+          </Button>
+        </div>
       </div>
 
       {/* Table */}
@@ -189,17 +221,17 @@ export default function PortalUsers() {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
-        ) : users.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-center">
             <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
               <UserCircle2 className="w-6 h-6 text-muted-foreground" />
             </div>
-            <p className="text-sm font-medium text-foreground">No support admins yet</p>
-            <p className="text-xs text-muted-foreground">Click "Add Admin" to create the first one</p>
+            <p className="text-sm font-medium text-foreground">{search ? "No support admins match your search" : "No support admins yet"}</p>
+            <p className="text-xs text-muted-foreground">{search ? "Try searching with a different term" : "Click 'Add Admin' to create the first one"}</p>
           </div>
         ) : (
           <AnimatePresence initial={false}>
-            {users.map((user, i) => (
+            {filtered.map((user, i) => (
               <motion.div
                 key={user.id}
                 initial={{ opacity: 0 }}

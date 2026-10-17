@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { getGoogleAppAuthUrl } from "@/lib/utils";
 
 interface AdminUserSharedDrivesModalProps {
   open: boolean;
@@ -365,7 +366,7 @@ export default function AdminUserSharedDrivesModal({
                         size="sm"
                         className="text-xs gap-1.5 h-8 text-primary hover:text-primary"
                       >
-                        <a href="https://drive.google.com/drive/u/0/shared-drives" target="_blank" rel="noopener noreferrer">
+                        <a href={getGoogleAppAuthUrl("https://drive.google.com/drive/shared-drives", user?.email)} target="_blank" rel="noopener noreferrer">
                           <span>Open in Drive</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
@@ -400,7 +401,7 @@ export default function AdminUserSharedDrivesModal({
                               <div className="flex items-center gap-2 shrink-0">
                                 <Button asChild size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
                                   <a
-                                    href={`https://drive.google.com/drive/u/0/folders/${d.id}`}
+                                    href={getGoogleAppAuthUrl(`https://drive.google.com/drive/folders/${d.id}`, user?.email)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                   >

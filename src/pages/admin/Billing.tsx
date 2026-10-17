@@ -60,11 +60,21 @@ export default function Billing() {
     }, []);
 
     const filtered = useMemo(() => {
-        const q = search.toLowerCase();
-        return orders.filter(o =>
-            (!q || String(o.id).includes(q) || o.user?.email?.includes(q)) &&
-            (!statusFilter || o.status.toLowerCase() === statusFilter.toLowerCase())
-        );
+        const q = search.toLowerCase().trim();
+        return orders.filter(o => {
+            const matchesSearch = !q ||
+                String(o.id).includes(q) ||
+                (o.user?.email ?? "").toLowerCase().includes(q) ||
+                (o.user?.name ?? "").toLowerCase().includes(q) ||
+                String(o.userId).includes(q) ||
+                String(o.amount).includes(q) ||
+                (o.gatewayTxId ?? "").toLowerCase().includes(q) ||
+                (o.status ?? "").toLowerCase().includes(q) ||
+                (o.currency ?? "").toLowerCase().includes(q) ||
+                (o.createdAt ?? "").toLowerCase().includes(q);
+            const matchesStatus = !statusFilter || o.status.toLowerCase() === statusFilter.toLowerCase();
+            return matchesSearch && matchesStatus;
+        });
     }, [orders, search, statusFilter]);
 
     const pendingOrders = orders.filter(o => o.status.toUpperCase() === "PENDING");
@@ -145,7 +155,7 @@ export default function Billing() {
             <div className="flex gap-3">
                 <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <Input placeholder="Search order ID, email, workspace, plan..."
+                    <Input placeholder="Search on any basis: order ID, user, email, tx ID, amount, status..."
                         value={search} onChange={e => setSearch(e.target.value)}
                         className="pl-9 bg-surface-1 border-border/50 h-9 text-sm" />
                 </div>

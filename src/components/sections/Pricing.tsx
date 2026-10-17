@@ -63,11 +63,49 @@ export function Pricing() {
   const [checkoutPlan, setCheckoutPlan] = React.useState<Plan | null>(null);
   const isDesktop = useIsDesktop();
 
-  const periodTabs: { id: BillingPeriod; label: string; badge?: string }[] = [
-    { id: "monthly", label: "Monthly" },
-    { id: "quarterly", label: "Quarterly", badge: "Save 10%" },
-    { id: "yearly", label: "Annual", badge: "Save 40%" },
-  ];
+  // Calculate max discount logically based on actual prices
+  const maxYearlyDiscount = React.useMemo(() => {
+    if (!plans || plans.length === 0) return 25;
+    const discounts = plans.map((p) => {
+      if (p.monthlyPrice > 0 && p.yearlyPerMonth < p.monthlyPrice) {
+        return Math.round((1 - p.yearlyPerMonth / p.monthlyPrice) * 100);
+      }
+      return 0;
+    });
+    const max = Math.max(...discounts);
+    return max > 0 ? max : 25;
+  }, [plans]);
+
+  const maxQuarterlyDiscount = React.useMemo(() => {
+    if (!plans || plans.length === 0) return 10;
+    const discounts = plans.map((p) => {
+      if (p.monthlyPrice > 0 && p.quarterlyPerMonth < p.monthlyPrice) {
+        return Math.round((1 - p.quarterlyPerMonth / p.monthlyPrice) * 100);
+      }
+      return 0;
+    });
+    const max = Math.max(...discounts);
+    return max > 0 ? max : 10;
+  }, [plans]);
+
+  const periodTabs: { id: BillingPeriod; label: string; badge?: string }[] = React.useMemo(
+    () => [
+      { id: "monthly", label: "Monthly" },
+      { id: "quarterly", label: "Quarterly", badge: `Save ${maxQuarterlyDiscount}%` },
+      { id: "yearly", label: "Annual", badge: `Save up to ${maxYearlyDiscount}%` },
+    ],
+    [maxQuarterlyDiscount, maxYearlyDiscount]
+  );
+
+  // Exactly one plan should be highlighted as "Most Popular" (Professional plan by default, or isBestSeller)
+  const highlightedPlanId = React.useMemo(() => {
+    if (!plans || plans.length === 0) return null;
+    const bestSeller = plans.find((p) => p.isBestSeller);
+    if (bestSeller) return bestSeller.id;
+    // Default to the 5 TB Professional plan (index 1) if available
+    return plans.length > 1 ? plans[1].id : plans[0].id;
+  }, [plans]);
+
 
   return (
     <section
@@ -173,9 +211,8 @@ export function Pricing() {
                           ? plan.quarterlyDiscount
                           : undefined;
 
-                    // Automatically determine if highlighted:
-                    // plan flagged isBestSeller, or default middle popular plan (e.g. index 1 or 2)
-                    const isHighlighted = plan.isBestSeller || (plans.length > 2 && index === 1) || index === 2;
+                    // Exactly one plan is highlighted with "Most Popular"
+                    const isHighlighted = plan.id === highlightedPlanId;
 
                     const storageInfo = getStorageNumberAndUnit(plan.storage);
 
@@ -195,14 +232,14 @@ export function Pricing() {
                         transition={{ duration: 0.4, delay: index * 0.08 }}
                         className={`relative rounded-3xl p-5 sm:p-6 flex flex-col justify-between transition-all duration-300 min-w-[240px] w-[min(100%,260px)] xl:min-w-0 xl:w-auto xl:flex-1 shrink-0 ${
                           isHighlighted
-                            ? "bg-gradient-to-b from-white via-blue-50/40 to-white border-2 border-blue-600 shadow-2xl shadow-blue-600/15 z-10"
+                            ? "bg-gradient-to-b from-white via-blue-50/40 to-white border-2 border-blue-600 shadow-2xl shadow-blue-600/15 z-10 pt-7 sm:pt-8"
                             : "bg-white border border-slate-200/90 shadow-lg hover:shadow-xl hover:border-blue-300"
                         }`}
                       >
-                        {/* Most Popular Floating Pill */}
+                        {/* Most Popular Floating Pill — only on one card */}
                         {isHighlighted && (
-                          <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                            <span className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-blue-500/30">
+                          <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+                            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white text-[11px] font-bold uppercase tracking-wider shadow-md shadow-blue-500/30 whitespace-nowrap">
                               <Sparkles className="w-3 h-3 text-cyan-300" />
                               Most Popular
                             </span>
@@ -210,13 +247,13 @@ export function Pricing() {
                         )}
 
                         <div>
-                          {/* Top: Plan Name & Storage */}
-                          <div className="flex items-center justify-between gap-2 mb-4">
-                            <span className="text-xs font-bold tracking-wider uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
+                          {/* Top: Plan Name & Discount Badge */}
+                          <div className="flex items-center justify-between gap-1.5 mb-4 min-w-0">
+                            <span className="text-[11px] font-bold tracking-wide uppercase text-blue-700 bg-blue-50/90 px-2.5 py-1 rounded-full border border-blue-200/80 truncate">
                               {getPlanTitle(plan.name)}
                             </span>
                             {badge && (
-                              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                              <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                                 {badge}
                               </span>
                             )}

@@ -28,6 +28,14 @@ import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { APP_DOMAIN } from "@/lib/api-config";
 import { WmdLogo } from "@/components/WmdLogo";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { usePlans, Plan } from "@/hooks/use-plans";
 
 const DOMAIN = "@" + APP_DOMAIN;
 
@@ -91,15 +99,37 @@ export default function SubscribeUsernamePage() {
   const { state: navState } = useLocation() as { state: CheckoutState | null };
   const { isDark, toggleTheme } = useTheme();
 
-  // Prefer navigation state; fall back to sessionStorage on page refresh
-  const state: CheckoutState | null = navState ?? (() => {
+  const { data: availablePlans } = usePlans();
+  const [checkoutData, setCheckoutData] = useState<CheckoutState | null>(() => {
+    if (navState) return navState;
     try {
       const saved = sessionStorage.getItem("wmd_subscribe_form");
       return saved ? (JSON.parse(saved) as CheckoutState) : null;
     } catch {
       return null;
     }
-  })();
+  });
+  const state = checkoutData;
+
+  const [isEditPlanOpen, setIsEditPlanOpen] = useState(false);
+  const [editBillingPeriod, setEditBillingPeriod] = useState<"monthly" | "yearly">("yearly");
+
+  useEffect(() => {
+    if (state?.billingPeriod) {
+      setEditBillingPeriod(state.billingPeriod);
+    }
+  }, [state?.billingPeriod]);
+
+  // Preload Zoho Payments widget script on mount (vital for Safari user gesture)
+  useEffect(() => {
+    if (!document.getElementById("zpay-sdk") && !(window as any).ZPayments) {
+      const script = document.createElement("script");
+      script.id = "zpay-sdk";
+      script.src = "https://static.zohocdn.com/zpay/zpay-js/v1/zpayments.js";
+      script.async = true;
+      document.body.appendChild(script);
+    }
+  }, []);
 
   useEffect(() => {
     // If Zoho redirected back here after payment, go to success page immediately
@@ -129,7 +159,7 @@ export default function SubscribeUsernamePage() {
   const [showPw, setShowPw] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [autoRenew, setAutoRenew] = useState(true);
+  const autoRenew = false;
 
   const normalizedUsername = useMemo(
     () => username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, ""),
@@ -181,7 +211,31 @@ export default function SubscribeUsernamePage() {
     availability.status === "available" && pwCheck.ok && pwMatch && !isProcessing && state !== null;
 
   const handleEdit = () => {
-    navigate(`/#pricing`);
+    setEditBillingPeriod(state?.billingPeriod ?? "yearly");
+    setIsEditPlanOpen(true);
+  };
+
+  const handleSelectPlan = (newPlan: Plan, newPeriod: "monthly" | "yearly") => {
+    if (!state) return;
+    const base = newPeriod === "monthly" ? newPlan.monthlyPrice : newPlan.yearlyTotal;
+    const discountPct = (state as any).discountPercent || 0;
+    const discountAmt = (base * discountPct) / 100;
+    const taxable = base - discountAmt;
+    const totalAmount = taxable * 1.18;
+
+    const updated: CheckoutState = {
+      ...state,
+      planId: newPlan.id,
+      planName: newPlan.name,
+      billingPeriod: newPeriod,
+      amount: totalAmount,
+    };
+    setCheckoutData(updated);
+    try {
+      sessionStorage.setItem("wmd_subscribe_form", JSON.stringify(updated));
+    } catch {}
+    setIsEditPlanOpen(false);
+    toast.success(`Plan updated to ${newPlan.name} (${newPeriod === "yearly" ? "Annual" : "Monthly"})`);
   };
 
   const handleConfirm = async () => {
@@ -288,7 +342,12 @@ export default function SubscribeUsernamePage() {
             setIsProcessing(false);
           }
         } catch (err: any) {
-          toast.error(err.message || "Payment failed");
+          const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+          if (isSafari && (err.message?.toLowerCase().includes("cookie") || err.message?.toLowerCase().includes("tracking") || err.message?.toLowerCase().includes("third-party"))) {
+            toast.error("Safari blocked cross-site payment cookies. Please disable 'Prevent Cross-Site Tracking' in Safari Settings > Privacy, or use Chrome/Firefox.");
+          } else {
+            toast.error(err.message || "Payment failed");
+          }
           setIsProcessing(false);
         }
       };
@@ -648,85 +707,6 @@ export default function SubscribeUsernamePage() {
                 ))}
               </div>
             </div>
-
-            {/* Card 3: Subscription Renewal Preference */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-4 sm:p-7 transition-all hover:border-slate-300 dark:hover:border-slate-700">
-              <div className="flex items-center justify-between mb-3.5">
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">
-                    Subscription Renewal Preference
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Choose how you want to handle subsequent storage renewals.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Auto Renew Tile */}
-                <button
-                  type="button"
-                  onClick={() => setAutoRenew(true)}
-                  className={cn(
-                    "p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 text-left transition-all relative cursor-pointer",
-                    autoRenew
-                      ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-sm"
-                      : "border-slate-200 dark:border-slate-800 hover:border-blue-200 dark:hover:border-blue-900 bg-white dark:bg-slate-900"
-                  )}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/60 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Zap className="w-3 h-3 text-blue-600" />
-                      Recommended
-                    </span>
-                    <div
-                      className={cn(
-                        "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all",
-                        autoRenew ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-slate-700"
-                      )}
-                    >
-                      {autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
-                    </div>
-                  </div>
-                  <p className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">Automated Renewal</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Zero disruption to your Google Workspace files. Renews seamlessly at expiration with instant notification.
-                  </p>
-                </button>
-
-                {/* Manual Renew Tile */}
-                <button
-                  type="button"
-                  onClick={() => setAutoRenew(false)}
-                  className={cn(
-                    "p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 text-left transition-all relative cursor-pointer",
-                    !autoRenew
-                      ? "border-slate-800 dark:border-slate-400 bg-slate-50 dark:bg-slate-800/40 shadow-sm"
-                      : "border-slate-200 dark:border-slate-800 hover:border-slate-300 bg-white dark:bg-slate-900"
-                  )}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-slate-500" />
-                      Manual Notice
-                    </span>
-                    <div
-                      className={cn(
-                        "w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all",
-                        !autoRenew ? "border-slate-800 dark:border-slate-400 bg-slate-800 dark:bg-slate-400 text-white dark:text-slate-900" : "border-slate-300 dark:border-slate-700"
-                      )}
-                    >
-                      {!autoRenew && <Check className="w-3 h-3 stroke-[3]" />}
-                    </div>
-                  </div>
-                  <p className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">Manual Renewal</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    You will receive payment link reminders 14 days and 7 days prior to expiry via email and SMS.
-                  </p>
-                </button>
-              </div>
-            </div>
-
           </div>
 
           {/* RIGHT COLUMN: Order Summary & Pay Action */}
@@ -983,6 +963,98 @@ export default function SubscribeUsernamePage() {
           </motion.div>
         )}
       </AnimatePresence>
+      {/* In-place Plan Switcher Dialog — No data re-entry */}
+      <Dialog open={isEditPlanOpen} onOpenChange={setIsEditPlanOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-blue-600" />
+              <span>Change Your Storage Plan</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Pick a new plan or switch billing period. All your entered details remain completely saved.
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Billing Switcher */}
+          <div className="flex items-center justify-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl my-3">
+            <button
+              type="button"
+              onClick={() => setEditBillingPeriod("monthly")}
+              className={cn(
+                "flex-1 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer",
+                editBillingPeriod === "monthly" ? "bg-white dark:bg-slate-900 text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Monthly Billing
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditBillingPeriod("yearly")}
+              className={cn(
+                "flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                editBillingPeriod === "yearly" ? "bg-blue-600 text-white shadow-xs" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>Annual Billing</span>
+              <span className="text-[10px] bg-emerald-500 text-white font-extrabold px-1.5 py-0.5 rounded-full uppercase">
+                Save up to 25%
+              </span>
+            </button>
+          </div>
+
+          {/* Plans Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+            {(availablePlans || []).map((p) => {
+              const isSelected = String(state?.planId) === String(p.id) && state?.billingPeriod === editBillingPeriod;
+              const price = editBillingPeriod === "monthly" ? p.monthlyPrice : p.yearlyTotal;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => handleSelectPlan(p, editBillingPeriod)}
+                  className={cn(
+                    "p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between hover:border-blue-500 hover:shadow-md",
+                    isSelected
+                      ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40"
+                      : "border-border bg-card"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div>
+                      <h4 className="font-bold text-sm text-foreground">{p.name}</h4>
+                      <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{p.storage}</p>
+                    </div>
+                    {isSelected && (
+                      <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 pt-3 border-t border-border/60 flex items-center justify-between">
+                    <div>
+                      <p className="text-base font-extrabold text-foreground">₹{price.toLocaleString("en-IN")}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {editBillingPeriod === "yearly" ? `₹${p.yearlyPerMonth}/mo billed annually` : "Billed monthly"}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={isSelected ? "default" : "outline"}
+                      className="text-xs h-8 cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectPlan(p, editBillingPeriod);
+                      }}
+                    >
+                      {isSelected ? "Current" : "Select"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

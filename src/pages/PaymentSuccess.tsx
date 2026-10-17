@@ -5,7 +5,7 @@ import { CheckCircle2, Mail, HardDrive, Image, ExternalLink, Lock, Loader2, Aler
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
-import { cn } from "@/lib/utils";
+import { cn, getGoogleAppAuthUrl } from "@/lib/utils";
 import { api } from "@/lib/api";
 
 export default function PaymentSuccess() {
@@ -97,21 +97,24 @@ export default function PaymentSuccess() {
             Access your services
           </h2>
           <div className="space-y-3">
-            {services.map(({ label, href, icon: Icon, color }) => (
-              <a
-                key={label}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between p-3 rounded-lg border border-slate-100 hover:border-blue-200 hover:bg-blue-50/50 transition-all group"
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className={cn("w-5 h-5", color)} />
-                  <span className="text-slate-700 font-medium text-sm">{label}</span>
-                </div>
-                <ExternalLink className="w-4 h-4 text-slate-300 group-hover:text-blue-400 transition-colors" />
-              </a>
-            ))}
+            {services.map(({ label, href, icon: Icon, color }) => {
+              const targetUrl = getGoogleAppAuthUrl(href, wsEmail || email);
+              return (
+                <a
+                  key={label}
+                  href={targetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between p-3 rounded-lg border border-slate-100 hover:border-blue-200 hover:bg-blue-50/50 transition-all group"
+                >
+                  <div className="flex items-center gap-3">
+                    <Icon className={cn("w-5 h-5", color)} />
+                    <span className="text-slate-700 font-medium text-sm">{label}</span>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-slate-300 group-hover:text-blue-400 transition-colors" />
+                </a>
+              );
+            })}
           </div>
         </div>
 

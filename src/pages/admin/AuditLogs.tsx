@@ -154,13 +154,30 @@ export default function AuditLogs() {
 
   const filtered = useMemo(() => {
     return logs.filter(l => {
-      const q = search.toLowerCase();
+      const q = search.toLowerCase().trim();
       const act = (l.actionName || l.action || "").toLowerCase();
+      const friendlyAct = formatEventName(l.actionName || l.action || "").toLowerCase();
       const actor = String(l.actorId || l.userId || "");
       const email = String(l.userEmail || "").toLowerCase();
       const name = String(l.userName || "").toLowerCase();
-      const ip = l.ipAddress || l.ip || "";
-      const matchesSearch = !q || act.includes(q) || actor.includes(q) || email.includes(q) || name.includes(q) || ip.includes(q);
+      const role = String(l.userRole || "").toLowerCase();
+      const ip = String(l.ipAddress || l.ip || "").toLowerCase();
+      const id = String(l.id || "");
+      const date = String(l.createdAt || "").toLowerCase();
+      const payload = String(l.payloadJson || l.details || "").toLowerCase();
+
+      const matchesSearch = !q ||
+        act.includes(q) ||
+        friendlyAct.includes(q) ||
+        actor.includes(q) ||
+        email.includes(q) ||
+        name.includes(q) ||
+        role.includes(q) ||
+        ip.includes(q) ||
+        id.includes(q) ||
+        date.includes(q) ||
+        payload.includes(q);
+
       const matchesAction = !actionFilter || (l.actionName || l.action) === actionFilter;
       return matchesSearch && matchesAction;
     });
@@ -258,7 +275,7 @@ export default function AuditLogs() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search user, email, action, IP..."
+            placeholder="Search on any basis: user, email, action, role, IP, details, ID..."
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
             className="pl-9 bg-surface-1 border-border/50 h-9 text-sm"

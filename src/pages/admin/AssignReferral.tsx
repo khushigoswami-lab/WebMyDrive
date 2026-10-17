@@ -131,19 +131,28 @@ export default function AssignReferralPage() {
 
   // Referee list: anyone not already referred by someone
   const filteredReferees = users.filter(u => {
-    const matchSearch = !refereeSearch ||
-      u.email.toLowerCase().includes(refereeSearch.toLowerCase()) ||
-      (u.name ?? "").toLowerCase().includes(refereeSearch.toLowerCase());
-    return matchSearch;
+    const q = refereeSearch.toLowerCase().trim();
+    return !q ||
+      u.email.toLowerCase().includes(q) ||
+      (u.name ?? "").toLowerCase().includes(q) ||
+      (u.phone ?? "").toLowerCase().includes(q) ||
+      (u.plan ?? "").toLowerCase().includes(q) ||
+      (u.referralCode ?? "").toLowerCase().includes(q) ||
+      (u.referredByCode ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q);
   });
 
   // Referrer list: any user; exclude the selected referee so a user can't refer themselves
   const filteredReferrers = users.filter(u => {
     if (selectedReferee && u.id === selectedReferee.id) return false;
-    const matchSearch = !referrerSearch ||
-      u.email.toLowerCase().includes(referrerSearch.toLowerCase()) ||
-      (u.name ?? "").toLowerCase().includes(referrerSearch.toLowerCase());
-    return matchSearch;
+    const q = referrerSearch.toLowerCase().trim();
+    return !q ||
+      u.email.toLowerCase().includes(q) ||
+      (u.name ?? "").toLowerCase().includes(q) ||
+      (u.phone ?? "").toLowerCase().includes(q) ||
+      (u.plan ?? "").toLowerCase().includes(q) ||
+      (u.referralCode ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q);
   });
 
   const handleAssign = async (applyCredit: boolean) => {
@@ -215,7 +224,7 @@ export default function AssignReferralPage() {
         <div className="bg-card border border-border rounded-xl p-4 space-y-3">
           <p className="text-sm font-semibold text-foreground">1. Select User (was referred)</p>
           <Input
-            placeholder="Search by name or email…"
+            placeholder="Search on any basis: name, email, phone, code, ID…"
             value={refereeSearch}
             onChange={e => setRefereeSearch(e.target.value)}
             className="h-9 text-sm"
@@ -267,7 +276,7 @@ export default function AssignReferralPage() {
         <div className="bg-card border border-border rounded-xl p-4 space-y-3">
           <p className="text-sm font-semibold text-foreground">2. Select Referrer (gave the referral)</p>
           <Input
-            placeholder="Search by name or email…"
+            placeholder="Search on any basis: name, email, phone, code, ID…"
             value={referrerSearch}
             onChange={e => setReferrerSearch(e.target.value)}
             className="h-9 text-sm"

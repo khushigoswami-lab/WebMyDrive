@@ -65,6 +65,8 @@ export function CheckoutSheet({
   const navigate = useNavigate();
 
   const [billToCompany, setBillToCompany] = useState(false);
+  const [sameEmailAsAbove, setSameEmailAsAbove] = useState(false);
+  const [sameMobileAsAbove, setSameMobileAsAbove] = useState(false);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -88,6 +90,8 @@ export function CheckoutSheet({
   useMemo(() => {
     if (planKey) {
       setBillToCompany(false);
+      setSameEmailAsAbove(false);
+      setSameMobileAsAbove(false);
       setFormData({
         firstName: "",
         lastName: "",
@@ -171,6 +175,22 @@ export function CheckoutSheet({
     if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.email.trim() || !formData.mobile.trim()) {
       toast.error("Please fill in all required contact details.");
       return;
+    }
+    if (billToCompany) {
+      if (!formData.companyName.trim()) {
+        toast.error("Please enter your Registered Company Name.");
+        return;
+      }
+      const cleanGst = formData.gstNumber.trim().toUpperCase();
+      if (!cleanGst) {
+        toast.error("Please enter your GSTIN number.");
+        return;
+      }
+      const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+      if (!gstRegex.test(cleanGst)) {
+        toast.error("Please enter a valid 15-character GSTIN number (e.g. 24AAAAA0000A1Z5).");
+        return;
+      }
     }
     onClose();
     navigate(`/subscribe/${planToSlug(plan.name)}/username`, {
@@ -429,14 +449,21 @@ export function CheckoutSheet({
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 mb-1.5 flex items-center">
-                    Work or Personal Email <span className="text-rose-500 ml-0.5">*</span>
+                    Your Current Email <span className="text-rose-500 ml-0.5">*</span>
                   </label>
                   <input
                     type="email"
                     placeholder="name@company.com"
                     required
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData(prev => ({
+                        ...prev,
+                        email: val,
+                        ...(sameEmailAsAbove ? { recoveryEmail: val } : {}),
+                      }));
+                    }}
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
@@ -456,32 +483,74 @@ export function CheckoutSheet({
                       placeholder="98250 12345"
                       required
                       value={formData.mobile}
-                      onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData(prev => ({
+                          ...prev,
+                          mobile: val,
+                          ...(sameMobileAsAbove ? { whatsapp: val } : {}),
+                        }));
+                      }}
                       className="w-full h-full px-3.5 text-base bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                    <span>Recovery Email</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Optional</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 flex items-center">
+                      <span>Recovery Email</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                      <input
+                        type="checkbox"
+                        checked={sameEmailAsAbove}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSameEmailAsAbove(checked);
+                          if (checked) {
+                            setFormData(prev => ({ ...prev, recoveryEmail: prev.email }));
+                          }
+                        }}
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>Same as above</span>
+                    </label>
+                  </div>
                   <input
                     type="email"
                     placeholder="backup@gmail.com"
                     value={formData.recoveryEmail}
-                    onChange={(e) => setFormData({ ...formData, recoveryEmail: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, recoveryEmail: e.target.value });
+                      if (sameEmailAsAbove) setSameEmailAsAbove(false);
+                    }}
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all hover:border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
 
                 {/* Unified WhatsApp Number Input */}
                 <div>
-                  <label className="text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                    <span>WhatsApp Number</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Optional for alerts</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 flex items-center">
+                      <span>WhatsApp Number</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                      <input
+                        type="checkbox"
+                        checked={sameMobileAsAbove}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSameMobileAsAbove(checked);
+                          if (checked) {
+                            setFormData(prev => ({ ...prev, whatsapp: prev.mobile }));
+                          }
+                        }}
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>Same as above</span>
+                    </label>
+                  </div>
                   <div className="flex h-11 rounded-xl border border-slate-200 bg-white overflow-hidden transition-all focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-500/10 hover:border-slate-300">
                     <div className="px-3 bg-slate-50 border-r border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-700 select-none shrink-0">
                       <IndiaFlagIcon />
@@ -491,7 +560,10 @@ export function CheckoutSheet({
                       type="tel"
                       placeholder="WhatsApp alerts"
                       value={formData.whatsapp}
-                      onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
+                      onChange={(e) => {
+                        setFormData({ ...formData, whatsapp: e.target.value });
+                        if (sameMobileAsAbove) setSameMobileAsAbove(false);
+                      }}
                       className="w-full h-full px-3.5 text-base bg-transparent outline-none font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
@@ -514,7 +586,7 @@ export function CheckoutSheet({
 
                 {/* Bill to Company Switch */}
                 <label className="flex items-center gap-2.5 cursor-pointer select-none bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl hover:bg-slate-100 transition-colors">
-                  <span className="text-xs font-bold text-slate-700">Add Business GSTIN</span>
+                  <span className="text-xs font-bold text-slate-700">Add Business Details</span>
                   <button
                     type="button"
                     role="switch"

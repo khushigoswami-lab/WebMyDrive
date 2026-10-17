@@ -174,23 +174,39 @@ class AuthController
 
     public function login(Request $req): void
     {
-        $email = strtolower(trim((string) ($req->body['email'] ?? '')));
-        $password = (string) ($req->body['password'] ?? '');
+        $loginInput = strtolower(trim((string) ($req->body['email'] ?? $req->body['username'] ?? '')));
+        $password   = (string) ($req->body['password'] ?? '');
 
-        if (!$email || !$password)
-            Response::error('Email and password are required', 400);
+        if (!$loginInput || !$password)
+            Response::error('Email or username and password are required', 400);
+
+        $usernameOnly = !str_contains($loginInput, '@');
 
         // ── Distributor login ─────────────────────────────────────────────────
-        $distributor = Database::queryOne(
-            'SELECT * FROM "Distributor" WHERE email = :e',
-            [':e' => $email]
-        );
+        if ($usernameOnly) {
+            $distributor = Database::queryOne(
+                'SELECT * FROM `Distributor` WHERE email = :raw1 OR email = :wmd OR email = :dom OR email LIKE :prefix OR displayEmail = :raw2 LIMIT 1',
+                [
+                    ':raw1'   => $loginInput,
+                    ':wmd'    => $loginInput . '@webmydrive.com',
+                    ':dom'    => $loginInput . '@' . APP_DOMAIN,
+                    ':prefix' => $loginInput . '@%',
+                    ':raw2'   => $loginInput,
+                ]
+            );
+        } else {
+            $distributor = Database::queryOne(
+                'SELECT * FROM `Distributor` WHERE email = :e1 OR displayEmail = :e2 LIMIT 1',
+                [':e1' => $loginInput, ':e2' => $loginInput]
+            );
+        }
+
         if ($distributor && $distributor['passwordHash']) {
             if (!password_verify($password, $distributor['passwordHash'])) {
-                AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
+                AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
                 Response::error('Invalid credentials', 401);
             }
-            AuditService::log('LOGIN', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR']);
+            AuditService::log('LOGIN', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR']);
             $token = JwtHelper::generateToken(-(int) $distributor['id'], 'DISTRIBUTOR');
             $userToken = null;
             if (!empty($distributor['linkedUserId'])) {
@@ -208,16 +224,34 @@ class AuthController
                     'distributorId' => (int) $distributor['id'],
                 ],
             ]);
+            return;
         }
 
         // ── Regular user login ────────────────────────────────────────────────
-        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
+        if ($usernameOnly) {
+            $user = Database::queryOne(
+                'SELECT * FROM `User` WHERE email = :raw1 OR email = :wmd OR email = :dom OR email LIKE :prefix OR displayEmail = :raw2 LIMIT 1',
+                [
+                    ':raw1'   => $loginInput,
+                    ':wmd'    => $loginInput . '@webmydrive.com',
+                    ':dom'    => $loginInput . '@' . APP_DOMAIN,
+                    ':prefix' => $loginInput . '@%',
+                    ':raw2'   => $loginInput,
+                ]
+            );
+        } else {
+            $user = Database::queryOne(
+                'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2 LIMIT 1',
+                [':e1' => $loginInput, ':e2' => $loginInput]
+            );
+        }
+
         if (!$user || !$user['passwordHash']) {
-            AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'status' => 'failed']);
+            AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $loginInput, 'status' => 'failed']);
             Response::error('Invalid credentials', 401);
         }
         if (!password_verify($password, $user['passwordHash'])) {
-            AuditService::log('LOGIN_ATTEMPT', (int) $user['id'], $req->ip, ['email' => $email, 'status' => 'failed']);
+            AuditService::log('LOGIN_ATTEMPT', (int) $user['id'], $req->ip, ['email' => $loginInput, 'status' => 'failed']);
             Response::error('Invalid credentials', 401);
         }
         if ($user['isDisabled'])
@@ -240,7 +274,7 @@ class AuthController
         $defaultPass = ucfirst(strtolower($basePass)) . date('Y');
         $requiresPasswordChange = (bool) $user['passwordResetRequired'] || $password === $defaultPass;
 
-        AuditService::log('LOGIN', (int) $user['id'], $req->ip, ['email' => $email]);
+        AuditService::log('LOGIN', (int) $user['id'], $req->ip, ['email' => $user['email']]);
         $token = JwtHelper::generateToken((int) $user['id'], $user['role']);
 
         // Track session for real active-sessions view
@@ -252,6 +286,16 @@ class AuthController
             );
         } catch (Throwable $ignored) {}
 
+        $workspaceEmail = null;
+        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || str_contains($user['email'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
+            $workspaceEmail = $user['email'];
+        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || str_contains($user['displayEmail'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
+            $workspaceEmail = $user['displayEmail'];
+        }
+        if (!$workspaceEmail && !empty($user['email'])) {
+            $workspaceEmail = $user['email'];
+        }
+
         Response::json([
             'token' => $token,
             'requiresPasswordChange' => $requiresPasswordChange,
@@ -261,6 +305,7 @@ class AuthController
                 'id' => (int) $user['id'],
                 'name' => $user['name'],
                 'email' => $user['displayEmail'] ?? $user['email'],
+                'workspaceEmail' => $workspaceEmail,
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],
@@ -483,11 +528,27 @@ class AuthController
             'plan' => $user['planName'] ? ['name' => $user['planName']] : null,
         ] : null;
 
+        $workspaceEmail = null;
+        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || str_contains($user['email'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
+            $workspaceEmail = $user['email'];
+        } elseif (!empty($user['wsMeta'])) {
+            $meta = @json_decode($user['wsMeta'], true) ?: [];
+            if (!empty($meta['email'])) {
+                $workspaceEmail = $meta['email'];
+            }
+        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || str_contains($user['displayEmail'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
+            $workspaceEmail = $user['displayEmail'];
+        }
+        if (!$workspaceEmail && !empty($user['email'])) {
+            $workspaceEmail = $user['email'];
+        }
+
         Response::json([
             'user' => [
                 'id' => (int) $user['id'],
                 'name' => $user['name'],
                 'email' => $user['displayEmail'] ?? $user['email'],
+                'workspaceEmail' => $workspaceEmail,
                 'role' => $user['role'],
                 'referralCode' => $user['referralCode'],
                 'walletBalance' => (float) $user['walletBalance'],

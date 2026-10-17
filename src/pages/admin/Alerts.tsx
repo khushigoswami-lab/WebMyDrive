@@ -205,11 +205,21 @@ export default function Alerts() {
   }, [loadAlerts]);
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.toLowerCase().trim();
     return alerts.filter(a => {
       const msg = (a.message || "").toLowerCase();
       const cat = (a.category || "").toLowerCase();
-      const matchSearch = !q || msg.includes(q) || cat.includes(q);
+      const sev = (a.severity || "").toLowerCase();
+      const st = (a.status || "").toLowerCase();
+      const id = String(a.id || "").toLowerCase();
+      const ts = String(a.timestamp || "").toLowerCase();
+      const matchSearch = !q ||
+        msg.includes(q) ||
+        cat.includes(q) ||
+        sev.includes(q) ||
+        st.includes(q) ||
+        id.includes(q) ||
+        ts.includes(q);
       const matchSeverity = !severityFilter || a.severity === severityFilter;
       const matchStatus = !statusFilter || a.status === statusFilter;
       return matchSearch && matchSeverity && matchStatus;
@@ -290,7 +300,7 @@ export default function Alerts() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search message, distributor, category..."
+            placeholder="Search on any basis: message, category, severity, status, ID..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="pl-9 bg-surface-1 border-border/50 h-9 text-sm"

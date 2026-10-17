@@ -20,6 +20,8 @@ export interface UserProfile {
     firstName?: string;
     lastName?: string;
     email: string;
+    displayEmail?: string;
+    workspaceEmail?: string;
     plan: string;
     role: "user" | "distributor";
     referralCode?: string;
@@ -97,11 +99,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
         const isAdmin = fetchedRole === "admin" || fetchedRole === "superadmin";
         if (isAdmin) sessionStorage.setItem("wmd_admin_auth", "true");
 
+        const rawEmail = data?.user?.email || prev.email;
+        const wsEmail = data?.user?.workspaceEmail || (rawEmail && (rawEmail.includes("@webmydrive.com") || rawEmail.includes("@edgecom.co.in")) ? rawEmail : null);
+
         setUser((prev) => ({
             ...prev,
             id: data?.user?.id,
             name: data?.user?.name,
-            email: data?.user?.email || prev.email,
+            email: rawEmail,
+            displayEmail: data?.user?.displayEmail ?? prev.displayEmail,
+            workspaceEmail: wsEmail ?? prev.workspaceEmail,
             role: fetchedRole as any,
             referralCode: data?.user?.referralCode,
             walletBalance: data?.user?.walletBalance,

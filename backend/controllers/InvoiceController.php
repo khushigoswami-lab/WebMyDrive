@@ -115,8 +115,14 @@ class InvoiceController
         $params = [];
 
         if ($search !== '') {
-            $where[] = '(i.invoiceNumber LIKE :s OR u.name LIKE :s OR u.email LIKE :s OR i.planName LIKE :s)';
-            $params[':s'] = "%$search%";
+            $where[] = '(i.invoiceNumber LIKE :s1 OR u.name LIKE :s2 OR u.email LIKE :s3 OR i.planName LIKE :s4 OR i.notes LIKE :s5 OR i.itemDetails LIKE :s6 OR i.totalAmount LIKE :s7)';
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
+            $params[':s7'] = "%$search%";
         }
 
         if ($status !== '' && $status !== 'ALL') {

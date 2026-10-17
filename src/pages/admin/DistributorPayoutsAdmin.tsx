@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { CheckCircle, XCircle, Clock, FileText, ChevronDown } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { CheckCircle, XCircle, Clock, FileText, ChevronDown, Search, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,11 +18,27 @@ const statusCfg: Record<string, { label: string; cls: string }> = {
 export default function DistributorPayoutsAdmin() {
     const [payouts, setPayouts] = useState<any[]>([]);
     const [statusFilter, setStatusFilter] = useState("PENDING");
+    const [search, setSearch] = useState("");
     const [loading, setLoading] = useState(true);
     const [expanded, setExpanded] = useState<number | null>(null);
     const [utrInputs, setUtrInputs] = useState<Record<number, string>>({});
     const [noteInputs, setNoteInputs] = useState<Record<number, string>>({});
     const [saving, setSaving] = useState<number | null>(null);
+
+    const filteredPayouts = useMemo(() => {
+        if (!search.trim()) return payouts;
+        const q = search.toLowerCase().trim();
+        return payouts.filter(p =>
+            (p.distributorName ?? "").toLowerCase().includes(q) ||
+            (p.distributorEmail ?? "").toLowerCase().includes(q) ||
+            String(p.amount ?? "").includes(q) ||
+            (p.utrNumber ?? "").toLowerCase().includes(q) ||
+            (p.adminNote ?? "").toLowerCase().includes(q) ||
+            (p.status ?? "").toLowerCase().includes(q) ||
+            String(p.id ?? "").includes(q) ||
+            (p.createdAt ?? "").toLowerCase().includes(q)
+        );
+    }, [payouts, search]);
 
     function load(status: string) {
         setLoading(true);
@@ -64,20 +80,39 @@ export default function DistributorPayoutsAdmin() {
                     <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributor Payouts</h1>
                     <p className="text-xs text-muted-foreground mt-0.5">Manage and verify commission payouts to distributors</p>
                 </div>
-                <div className="flex items-center gap-1.5 p-1 bg-surface-2 rounded-lg border border-border">
-                    {["PENDING", "COMPLETED", "FAILED"].map(s => (
-                        <button
-                            key={s}
-                            onClick={() => setStatusFilter(s)}
-                            className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
-                                statusFilter === s
-                                    ? "bg-surface-1 text-primary shadow-sm border border-border"
-                                    : "text-muted-foreground hover:text-foreground"
-                            }`}
-                        >
-                            {s}
-                        </button>
-                    ))}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <div className="relative w-full sm:w-72">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                        <Input
+                            placeholder="Search on any basis: name, email, amount, UTR, ID..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                            className="pl-9 pr-8 h-9 text-xs"
+                        />
+                        {search && (
+                            <button
+                                onClick={() => setSearch("")}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                            </button>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1.5 p-1 bg-surface-2 rounded-lg border border-border">
+                        {["PENDING", "COMPLETED", "FAILED"].map(s => (
+                            <button
+                                key={s}
+                                onClick={() => setStatusFilter(s)}
+                                className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                                    statusFilter === s
+                                        ? "bg-surface-1 text-primary shadow-sm border border-border"
+                                        : "text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                {s}
+                            </button>
+                        ))}
+                    </div>
                 </div>
             </div>
 
@@ -99,9 +134,9 @@ export default function DistributorPayoutsAdmin() {
                         <TableBody>
                             {loading ? (
                                 <TableRow><TableCell colSpan={8} className="text-center py-10 text-sm text-muted-foreground">Loading…</TableCell></TableRow>
-                            ) : payouts.length === 0 ? (
-                                <TableRow><TableCell colSpan={8} className="text-center py-10 text-sm text-muted-foreground">No {statusFilter.toLowerCase()} payouts.</TableCell></TableRow>
-                            ) : payouts.map(p => {
+                            ) : filteredPayouts.length === 0 ? (
+                                <TableRow><TableCell colSpan={8} className="text-center py-10 text-sm text-muted-foreground">{search ? "No payouts match your search." : `No ${statusFilter.toLowerCase()} payouts.`}</TableCell></TableRow>
+                            ) : filteredPayouts.map(p => {
                                 const cfg = statusCfg[p.status] ?? statusCfg.PENDING;
                                 const isOpen = expanded === p.id;
                                 return (

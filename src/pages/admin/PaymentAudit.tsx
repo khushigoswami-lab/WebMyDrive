@@ -147,16 +147,25 @@ export default function PaymentAuditPage() {
   }, []);
 
   const filtered = rows.filter(r => {
-    if (!search) return true;
-    const q = search.toLowerCase();
+    if (!search.trim()) return true;
+    const q = search.toLowerCase().trim();
     return (
       r.userEmail.toLowerCase().includes(q) ||
       (r.userName ?? "").toLowerCase().includes(q) ||
       r.planName.toLowerCase().includes(q) ||
       String(r.orderId).includes(q) ||
+      String(r.userId).includes(q) ||
+      String(r.amount).includes(q) ||
+      (r.paymentId ?? "").toLowerCase().includes(q) ||
       (r.salesEntryNumber ?? "").toLowerCase().includes(q) ||
+      (r.salesEntryStatus ?? "").toLowerCase().includes(q) ||
       (r.creatorRecordId ?? "").toLowerCase().includes(q) ||
-      (r.invoiceNumber ?? "").toLowerCase().includes(q)
+      (r.creatorStatus ?? "").toLowerCase().includes(q) ||
+      (r.invoiceNumber ?? "").toLowerCase().includes(q) ||
+      (r.googleEmail ?? "").toLowerCase().includes(q) ||
+      (r.googleStatus ?? "").toLowerCase().includes(q) ||
+      (r.workspaceStatus ?? "").toLowerCase().includes(q) ||
+      (r.paidAt ?? "").toLowerCase().includes(q)
     );
   });
 
@@ -308,7 +317,7 @@ export default function PaymentAuditPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             className="pl-9 h-9 text-sm"
-            placeholder="Search order, user, creator, sales entry, invoice…"
+            placeholder="Search on any basis: order, user, payment ID, amount, status, invoice…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />

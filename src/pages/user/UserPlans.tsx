@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Loader2, AlertCircle, Check, Eye, EyeOff, AtSign, CheckCircle2, XCircle,
-    Mail, Lock, Crown, Calendar, ArrowUp, ArrowDown, Tag, X, CreditCard, Wallet,
+    Mail, Lock, Crown, Calendar, ArrowUp, ArrowDown, Tag, X, CreditCard, Wallet, Sparkles,
 } from "lucide-react";
 import { WmdLogo } from "@/components/WmdLogo";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -613,7 +613,15 @@ export default function UserPlans() {
                             </div>
                             <div>
                                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">Current Plan</p>
-                                <h2 className="text-xl font-bold">{currentPlan.planName}</h2>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                    <h2 className="text-xl font-bold">{currentPlan.planName}</h2>
+                                    {/pro|professional|premium|enterprise/i.test(currentPlan.planName ?? "") && (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                                            <Sparkles className="w-3 h-3 text-amber-500" />
+                                            You are already at best plan
+                                        </span>
+                                    )}
+                                </div>
                                 <p className="text-sm text-muted-foreground mt-0.5 capitalize">
                                     {currentPlan.billingPeriod} billing
                                     {currentPlan.daysRemaining != null ? ` • ${currentPlan.daysRemaining} days remaining` : ""}

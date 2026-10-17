@@ -34,6 +34,7 @@ checkout-test-output.txt
 backend.zip
 *.zip
 unzip2.php
+*_backup.json
 
 # IDE metadata
 .lovable/

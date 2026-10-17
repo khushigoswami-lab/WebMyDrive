@@ -8,7 +8,7 @@ export type ModuleKey =
   | "dashboard" | "users" | "googleUsers" | "plans" | "orders"
   | "referralEngine" | "vouchers" | "distributors" | "distributorApplications"
   | "distributorPayouts" | "importUsers" | "assignDistributor"
-  | "auditLogs" | "settings" | "changePlan" | "invoices";
+  | "auditLogs" | "settings" | "changePlan" | "invoices" | "renewals";
 
 type RolePerms = Record<ModuleKey, PermLevel>;
 

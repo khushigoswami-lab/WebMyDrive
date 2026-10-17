@@ -1,474 +1,361 @@
 <?php
-// index.php - Homepage - Final Clean Version
-// Last updated: 2025-10-10 10:10 AM IST
-// Changes: Removed Zoho CSS (controlled by Zoho), fixed footer email link
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    
-    <!-- SEO Meta Tags -->
-    <title>WebMyDrive for Business | Professional Email & Collaboration Tools</title>
-    <meta name="description" content="Get Google Workspace for your business with professional Gmail, Drive storage, Meet video conferencing & more. Expert support included.">
-    <meta name="keywords" content="Google Workspace, Gmail business email, Google Drive, Google Meet, business collaboration, professional email, cloud storage, video conferencing">
-    <meta name="author" content="WebMyDrive">
-    <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://webmydrive.com">
-    
-    <!-- Open Graph Meta Tags for Social Media -->
-    <meta property="og:title" content="Google Workspace for Business | Professional Email & Collaboration">
-    <meta property="og:description" content="Transform your business with Google Workspace. Professional Gmail, unlimited storage, video conferencing & more.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://webmydrive.com">
-    <meta property="og:image" content="https://webmydrive.com/src/logo.png">
-    
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="src/logo.png">
-    
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- Tailwind Configuration -->
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        'brand-primary': '#1bb2e2',
-                        'brand-secondary': '#fba02f',
-                        'google-blue': '#4285f4',
-                        'google-red': '#ea4335',
-                        'google-yellow': '#fbbc04',
-                        'google-green': '#34a853'
-                    },
-                    fontFamily: {
-                        'sans': ['Inter', 'system-ui', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-    
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-</head>
+/**
+ * public/index.php — Front Controller (Entry Point)
+ *
+ * ALL requests to the PHP backend must be routed here via Apache/Nginx rewrite rules.
+ *
+ * Architecture:
+ *   public/          ← only publicly accessible directory (document root)
+ *   public/index.php ← this file
+ *   config/          ← env, database
+ *   helpers/         ← Logger, JwtHelper, Request, Response, Router
+ *   middleware/      ← AuthMiddleware
+ *   services/        ← business logic
+ *   controllers/     ← HTTP handlers
+ *   logs/            ← runtime logs (writable)
+ *
+ * IMPORTANT: Set your web server document root to the `public/` folder.
+ *            Apache: DirectoryIndex index.php; with .htaccess below.
+ *            Nginx:  try_files $uri /index.php;
+ */
 
-<body class="font-sans antialiased">
-    
-    <!-- Header / Navigation -->
-    <header class="fixed top-0 left-0 right-0 z-50 bg-white shadow-md">
-        <nav class="container mx-auto px-4 py-4">
-            <div class="flex items-center justify-between">
-                <!-- Logo -->
-                <div class="flex items-center space-x-3">
-                    <img src="src/logo.png" alt="WebMyDrive Logo" class="h-10 w-auto">
-                    <span class="text-2xl font-bold text-brand-primary">WebMyDrive</span>
-                </div>
-                
-                <!-- Desktop Navigation -->
-                <div class="hidden md:flex items-center space-x-8">
-                    <a href="#features" class="text-gray-700 hover:text-brand-primary transition font-medium">Features</a>
-                    <a href="#plans" class="text-gray-700 hover:text-brand-primary transition font-medium">Pricing</a>
-                    <a href="#faq" class="text-gray-700 hover:text-brand-primary transition font-medium">FAQ</a>
-                    <a href="#contact" class="text-gray-700 hover:text-brand-primary transition font-medium">Contact</a>
-                    <a href="#plans" class="bg-brand-primary text-white px-6 py-2 rounded-lg hover:bg-blue-600 transition font-semibold">
-                        Subscribe Now
-                    </a>
-                </div>
-                
-                <!-- Mobile Menu Button -->
-                <button id="mobile-menu-btn" class="md:hidden text-gray-700 hover:text-brand-primary focus:outline-none">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                    </svg>
-                </button>
-            </div>
-            
-            <!-- Mobile Navigation Menu -->
-            <div id="mobile-menu" class="hidden md:hidden mt-4 pb-4 space-y-3">
-                <a href="#features" class="block text-gray-700 hover:text-brand-primary transition font-medium py-2">Features</a>
-                <a href="#plans" class="block text-gray-700 hover:text-brand-primary transition font-medium py-2">Pricing</a>
-                <a href="#faq" class="block text-gray-700 hover:text-brand-primary transition font-medium py-2">FAQ</a>
-                <a href="#contact" class="block text-gray-700 hover:text-brand-primary transition font-medium py-2">Contact</a>
-                <a href="#plans" class="block bg-brand-primary text-white px-6 py-2 rounded-lg hover:bg-blue-600 transition font-semibold text-center">
-                    Subscribe Now
-                </a>
-            </div>
-        </nav>
-    </header>
-    
-    <!-- Hero Section -->
-    <section class="pt-24 pb-20 bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div class="container mx-auto px-4">
-            <div class="max-w-4xl mx-auto text-center">
-                <h1 class="text-4xl md:text-6xl font-bold text-gray-900 mb-6 leading-tight">
-                    Secured Storage, Email & Collaboration Tools for Your Business
-                </h1>
-                <p class="text-xl md:text-2xl text-gray-600 mb-10 leading-relaxed">
-                    Storage, Email, collaboration, and security—powered by Google, supported by us.
-                </p>
-                
-                <!-- Single CTA Button -->
-                <div class="flex flex-col sm:flex-row gap-4 justify-center items-center">
-                    <a href="#plans" class="bg-brand-primary text-white px-8 py-4 rounded-lg text-lg font-semibold hover:bg-blue-600 transition shadow-lg hover:shadow-xl transform hover:scale-105">
-                        View Plans & Pricing
-                    </a>
-                    <a href="account_activate.php" class="bg-white text-brand-primary px-8 py-4 rounded-lg text-lg font-semibold hover:bg-gray-50 transition border-2 border-brand-primary">
-                        Already Purchased? Activate Now
-                    </a>
-                </div>
-                
-                <!-- Trust Badges -->
-                <div class="mt-12 flex flex-wrap justify-center items-center gap-8 text-gray-600">
-                    <div class="flex items-center space-x-2">
-                        <svg class="w-5 h-5 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                        </svg>
-                        <span class="font-medium">Powered by Google</span>
-                    </div>
-                    <div class="flex items-center space-x-2">
-                        <svg class="w-5 h-5 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                        </svg>
-                        <span class="font-medium">Instant Activation</span>
-                    </div>
-                    <div class="flex items-center space-x-2">
-                        <svg class="w-5 h-5 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                        </svg>
-                        <span class="font-medium">Expert Support</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-    
-    <!-- Features Section -->
-    <section id="features" class="py-20 bg-white">
-        <div class="container mx-auto px-4">
-            <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-5xl font-bold text-gray-900 mb-4">
-                    Professional tools powered by Google's trusted infrastructure
-                </h2>
-                <p class="text-xl text-gray-600 max-w-3xl mx-auto">
-                    Get everything your business needs to succeed in one integrated platform
-                </p>
-            </div>
-            
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                <!-- Feature 1: Professional Email -->
-                <div class="bg-gradient-to-br from-blue-50 to-blue-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-google-blue rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"/>
-                            <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">Secured Email with WebMyDrive</h3>
-                    <p class="text-gray-700 leading-relaxed">Secured EMail with Google Infrastructure</p>
-                </div>
-                
-                <!-- Feature 2: Cloud Storage -->
-                <div class="bg-gradient-to-br from-green-50 to-green-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-google-green rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M3 12v3c0 1.657 3.134 3 7 3s7-1.343 7-3v-3c0 1.657-3.134 3-7 3s-7-1.343-7-3z"/>
-                            <path d="M3 7v3c0 1.657 3.134 3 7 3s7-1.343 7-3V7c0 1.657-3.134 3-7 3S3 8.657 3 7z"/>
-                            <path d="M17 5c0 1.657-3.134 3-7 3S3 6.657 3 5s3.134-3 7-3 7 1.343 7 3z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">Secure Cloud Storage</h3>
-                    <p class="text-gray-700 leading-relaxed">Secure cloud storage with advanced sharing controls</p>
-                </div>
-                
-                <!-- Feature 3: Video Conferencing -->
-                <div class="bg-gradient-to-br from-yellow-50 to-yellow-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-google-yellow rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M2 6a2 2 0 012-2h6a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V6zM14.553 7.106A1 1 0 0014 8v4a1 1 0 00.553.894l2 1A1 1 0 0018 13V7a1 1 0 00-1.447-.894l-2 1z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">HD Video Conferencing</h3>
-                    <p class="text-gray-700 leading-relaxed">HD video conferencing for up to 100 participants</p>
-                </div>
-                
-                <!-- Feature 4: Collaboration -->
-                <div class="bg-gradient-to-br from-red-50 to-red-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-google-red rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z"/>
-                            <path fill-rule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clip-rule="evenodd"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">Real-Time Collaboration</h3>
-                    <p class="text-gray-700 leading-relaxed">Real-time collaboration on documents and presentations</p>
-                </div>
-                
-                <!-- Feature 5: Security -->
-                <div class="bg-gradient-to-br from-purple-50 to-purple-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-purple-600 rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">Enterprise-Grade Security</h3>
-                    <p class="text-gray-700 leading-relaxed">Enterprise-grade security and admin controls</p>
-                </div>
-                
-                <!-- Feature 6: Support -->
-                <div class="bg-gradient-to-br from-indigo-50 to-indigo-100 p-8 rounded-2xl shadow-lg hover:shadow-xl transition">
-                    <div class="w-14 h-14 bg-indigo-600 rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-2 0c0 .993-.241 1.929-.668 2.754l-1.524-1.525a3.997 3.997 0 00.078-2.183l1.562-1.562C15.802 8.249 16 9.1 16 10zm-5.165 3.913l1.58 1.58A5.98 5.98 0 0110 16a5.976 5.976 0 01-2.516-.552l1.562-1.562a4.006 4.006 0 001.789.027zm-4.677-2.796a4.002 4.002 0 01-.041-2.08l-.08.08-1.53-1.533A5.98 5.98 0 004 10c0 .954.223 1.856.619 2.657l1.54-1.54zm1.088-6.45A5.974 5.974 0 0110 4c.954 0 1.856.223 2.657.619l-1.54 1.54a4.002 4.002 0 00-2.346.033L7.246 4.668zM12 10a2 2 0 11-4 0 2 2 0 014 0z" clip-rule="evenodd"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-2xl font-bold text-gray-900 mb-3">Next Business Day Support</h3>
-                    <p class="text-gray-700 leading-relaxed">Dedicated support from our expert team</p>
-                </div>
-            </div>
-        </div>
-    </section>
-    
-    <!-- Pricing Plans Section with Zoho Widget -->
-    <section id="plans" class="py-20 bg-gradient-to-br from-gray-50 to-gray-100">
-        <div class="container mx-auto px-4">
-            <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-5xl font-bold text-gray-900 mb-4">
-                    Flexible pricing for businesses of all sizes
-                </h2>
-                <p class="text-xl text-gray-600 max-w-3xl mx-auto">
-                    Choose the plan that fits your needs. Instant activation after payment.
-                </p>
-            </div>
-            
-            <!-- Zoho Pricing Widget -->
-            <div class="max-w-7xl mx-auto">
-                <div 
-                    id="zf-widget-root-id-h8fbwdozc"
-                    data-pricing-table="true"
-                    data-digest="2-304b7177c52a20a87fd551fc02076485e57b5a9b5ed1d292eaeef2db80dca05c2baba6bb4aa4acaab737c2b253195bdfb7e2611b3a96075080cb4b717ac2781b" 
-                    data-product_url="https://billing.zoho.in">
-                </div>
-                <script src="https://js.zohostatic.com/books/zfwidgets/assets/js/zf-widget.js"></script>
-            </div>
-            
-            <div class="text-center mt-12">
-                <p class="text-lg text-gray-600 mb-6">Ready to get started with Google Workspace?</p>
-                <p class="text-gray-600">Choose a plan above to subscribe and activate your account</p>
-                <p class="mt-4">
-                    <a href="account_activate.php" class="text-brand-primary hover:underline font-semibold text-lg">
-                        Already purchased, click here to Activate the account
-                    </a>
-                </p>
-            </div>
-        </div>
-    </section>
-    
-    <!-- FAQ Section -->
-    <section id="faq" class="py-20 bg-white">
-        <div class="container mx-auto px-4">
-            <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-5xl font-bold text-gray-900 mb-4">
-                    Everything you need to know about our Google Workspace service
-                </h2>
-            </div>
-            
-            <div class="max-w-4xl mx-auto space-y-6">
-                <!-- FAQ 1 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">Is this the real Google Workspace?</h3>
-                    <p class="text-gray-700 leading-relaxed">Yes. You still get the same secure Google infrastructure. Your data stays on Google's servers. We are only billing and support partners.</p>
-                </div>
-                
-                <!-- FAQ 2 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">Do I get all Google Workspace features?</h3>
-                    <p class="text-gray-700 leading-relaxed">Yes, you get 100% of Google Workspace features including Gmail, Drive, Meet, Docs, Sheets, Calendar, etc.</p>
-                </div>
-                
-                <!-- FAQ 3 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">How does billing work?</h3>
-                    <p class="text-gray-700 leading-relaxed">You will be billed through our Zoho Billing system. Secure payment processing with instant activation upon successful payment.</p>
-                </div>
-                
-                <!-- FAQ 4 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">What happens if I cancel?</h3>
-                    <p class="text-gray-700 leading-relaxed">If you cancel, your account will be suspended, and permanently removed after 60 days. You can reactivate anytime during this period.</p>
-                </div>
-                
-                <!-- FAQ 5 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">Can I migrate my existing emails?</h3>
-                    <p class="text-gray-700 leading-relaxed">Yes, we offer migration support for emails, contacts, and calendar data.</p>
-                </div>
-                
-                <!-- FAQ 6 -->
-                <div class="bg-gray-50 rounded-xl p-6 hover:bg-gray-100 transition">
-                    <h3 class="text-xl font-bold text-gray-900 mb-3">Is my data safe?</h3>
-                    <p class="text-gray-700 leading-relaxed">Absolutely. Your email is still handled by Google's secure systems. The only difference is billing and management are supported by us.</p>
-                </div>
-            </div>
-        </div>
-    </section>
-    
-    <!-- Contact Section -->
-    <section id="contact" class="py-20 bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div class="container mx-auto px-4">
-            <div class="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl p-12">
-                <div class="text-center mb-12">
-                    <h2 class="text-3xl md:text-5xl font-bold text-gray-900 mb-4">
-                        Need help? Our team is available to onboard you and answer your queries.
-                    </h2>
-                </div>
-                
-                <div class="grid md:grid-cols-2 gap-8">
-                    <!-- Email -->
-                    <div class="flex items-start space-x-4">
-                        <div class="flex-shrink-0">
-                            <div class="w-12 h-12 bg-brand-primary rounded-full flex items-center justify-center">
-                                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-                                </svg>
-                            </div>
-                        </div>
-                        <div>
-                            <h3 class="text-xl font-bold text-gray-900 mb-2">Email</h3>
-                            <a href="mailto:support@technodoc.in" class="text-brand-primary hover:underline text-lg">support@technodoc.in</a>
-                        </div>
-                    </div>
-                    
-                    <!-- Phone -->
-                    <div class="flex items-start space-x-4">
-                        <div class="flex-shrink-0">
-                            <div class="w-12 h-12 bg-brand-primary rounded-full flex items-center justify-center">
-                                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/>
-                                </svg>
-                            </div>
-                        </div>
-                        <div>
-                            <h3 class="text-xl font-bold text-gray-900 mb-2">Phone</h3>
-                            <a href="tel:+919825027360" class="text-brand-primary hover:underline text-lg">+91-9825027360</a>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Business Hours -->
-                <div class="mt-8 pt-8 border-t border-gray-200 text-center">
-                    <h3 class="text-xl font-bold text-gray-900 mb-4">Business Hours</h3>
-                    <div class="space-y-2 text-gray-700">
-                        <p><strong>Monday - Friday:</strong> 9:30 AM - 6:30 PM</p>
-                        <p><strong>Saturday & Sunday:</strong> Closed</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-    
-    <!-- Footer -->
-    <footer class="bg-gray-900 text-white py-12">
-        <div class="container mx-auto px-4">
-            <div class="grid md:grid-cols-3 gap-8 mb-8">
-                <!-- Company Info -->
-                <div>
-                    <div class="flex items-center space-x-3 mb-4">
-                        <img src="src/logo.png" alt="WebMyDrive Logo" class="h-8 w-auto">
-                        <span class="text-xl font-bold">WebMyDrive</span>
-                    </div>
-                    <p class="text-gray-400 leading-relaxed">
-                        Professional Google Workspace solutions for businesses of all sizes. Powered by Google, supported by us.
-                    </p>
-                </div>
-                
-                <!-- Quick Links -->
-                <div>
-                    <h3 class="text-lg font-bold mb-4">Quick Links</h3>
-                    <ul class="space-y-2">
-                        <li><a href="#features" class="text-gray-400 hover:text-white transition">Features</a></li>
-                        <li><a href="#plans" class="text-gray-400 hover:text-white transition">Pricing</a></li>
-                        <li><a href="#faq" class="text-gray-400 hover:text-white transition">FAQ</a></li>
-                        <li><a href="#contact" class="text-gray-400 hover:text-white transition">Contact</a></li>
-                        <li><a href="account_activate.php" class="text-gray-400 hover:text-white transition">Already Purchased? Activate</a></li>
-                    </ul>
-                </div>
-                
-                <!-- Contact -->
-                <div>
-                    <h3 class="text-lg font-bold mb-4">Contact Us</h3>
-                    <ul class="space-y-2 text-gray-400">
-                        <li>
-                            <a href="mailto:support@technodoc.in" class="hover:text-white transition">
-                                support@technodoc.in
-                            </a>
-                        </li>
-                        <li>
-                            <a href="tel:+919825027360" class="hover:text-white transition">
-                                +91-9825027360
-                            </a>
-                        </li>
-                        <li>Mon-Fri: 9:30 AM - 6:30 PM</li>
-                        <li>Sat-Sun: Closed</li>
-                    </ul>
-                </div>
-            </div>
-            
-            <div class="border-t border-gray-800 pt-8 text-center text-gray-400">
-                <p>&copy; <?= date('Y') ?> WebMyDrive. All rights reserved. Powered by Google Workspace.</p>
-            </div>
-        </div>
-    </footer>
-    
-    <!-- JavaScript -->
-    <script>
-        // Mobile Menu Toggle
-        const mobileMenuBtn = document.getElementById('mobile-menu-btn');
-        const mobileMenu = document.getElementById('mobile-menu');
-        
-        mobileMenuBtn.addEventListener('click', () => {
-            mobileMenu.classList.toggle('hidden');
-        });
-        
-        // Close mobile menu when clicking a link
-        document.querySelectorAll('#mobile-menu a').forEach(link => {
-            link.addEventListener('click', () => {
-                mobileMenu.classList.add('hidden');
-            });
-        });
-        
-        // Smooth scroll for anchor links
-        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-            anchor.addEventListener('click', function (e) {
-                e.preventDefault();
-                const target = document.querySelector(this.getAttribute('href'));
-                if (target) {
-                    target.scrollIntoView({
-                        behavior: 'smooth',
-                        block: 'start'
-                    });
-                }
-            });
-        });
-        
-        // Header scroll effect
-        let lastScroll = 0;
-        window.addEventListener('scroll', () => {
-            const header = document.querySelector('header');
-            const currentScroll = window.pageYOffset;
-            
-            if (currentScroll > 100) {
-                header.classList.add('shadow-lg');
-            } else {
-                header.classList.remove('shadow-lg');
-            }
-            
-            lastScroll = currentScroll;
-        });
-    </script>
-</body>
-</html>
+declare(strict_types=1);
+
+header("Content-Type: application/json");
+
+// CORS is handled by Response::sendCorsHeaders() after bootstrap.
+// Handle preflight early but with proper origin checking.
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    // Bootstrap must load first so CORS config is available
+    define('BASE_PATH', dirname(__DIR__));
+    require BASE_PATH . '/helpers/Logger.php';
+    require BASE_PATH . '/config/env.php';
+    require BASE_PATH . '/helpers/Response.php';
+    Response::handleOptions();
+}
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
+define('BASE_PATH', dirname(__DIR__));
+
+// Load helpers and config (order matters)
+require BASE_PATH . '/helpers/Logger.php';
+require BASE_PATH . '/config/env.php';      // defines constants + env()
+require BASE_PATH . '/config/database.php'; // Database class
+require BASE_PATH . '/helpers/JwtHelper.php';
+require BASE_PATH . '/helpers/Request.php';
+require BASE_PATH . '/helpers/Response.php';
+require BASE_PATH . '/helpers/Router.php';
+require BASE_PATH . '/helpers/InvoicePdfGenerator.php';
+
+// Services
+require BASE_PATH . '/services/AuditService.php';
+require BASE_PATH . '/services/ConfigService.php';
+require BASE_PATH . '/services/ReferralLinkService.php';
+require BASE_PATH . '/services/ReferralService.php';
+require BASE_PATH . '/services/DistributorService.php';
+require BASE_PATH . '/services/ZohoPaymentService.php';
+require BASE_PATH . '/services/ZohoBooksService.php';
+require BASE_PATH . '/services/ZohoCreatorService.php';
+require BASE_PATH . '/services/SalesEntryService.php';
+require BASE_PATH . '/services/ZohoMandateService.php';
+require BASE_PATH . '/services/SubscriptionService.php';
+require BASE_PATH . '/services/GoogleWorkspaceService.php';
+require BASE_PATH . '/services/PayoutActionService.php';
+require BASE_PATH . '/services/EmailService.php';
+
+// Middleware
+require BASE_PATH . '/middleware/AuthMiddleware.php';
+require BASE_PATH . '/middleware/SubscriptionMiddleware.php';
+require BASE_PATH . '/middleware/RateLimiter.php';
+
+// Controllers
+require BASE_PATH . '/controllers/AuthController.php';
+require BASE_PATH . '/controllers/AdminController.php';
+require BASE_PATH . '/controllers/UserController.php';
+require BASE_PATH . '/controllers/ReferralController.php';
+require BASE_PATH . '/controllers/DistributorController.php';
+require BASE_PATH . '/controllers/SubscriptionController.php';
+require BASE_PATH . '/controllers/DistributorApplicationController.php';
+require BASE_PATH . '/controllers/PaymentController.php';
+require BASE_PATH . '/controllers/InternalController.php';
+require BASE_PATH . '/controllers/InvoiceController.php';
+
+// ── Global error handler ──────────────────────────────────────────────────────
+set_exception_handler(function (Throwable $e) {
+    Logger::error('[Unhandled] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo json_encode(['error' => 'Internal Server Error']);
+    exit;
+});
+
+// ── Build Request ─────────────────────────────────────────────────────────────
+$request = new Request();
+
+// ── Build Router ──────────────────────────────────────────────────────────────
+$router = new Router($request);
+
+// Helper: auth middleware array (used inline below)
+$auth = [[AuthMiddleware::class, 'authenticate']];
+$adminOnly = [
+    [AuthMiddleware::class, 'authenticate'],
+    AuthMiddleware::authorize(['ADMIN', 'SUPERADMIN']),
+];
+$managementAccess = AuthMiddleware::managementOnly();
+
+// ── Health ────────────────────────────────────────────────────────────────────
+$router->get('/api/health', function (Request $req) {
+    Response::json(['status' => 'ok', 'timestamp' => date('c'), 'env' => APP_ENV]);
+});
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+$router->post('/api/auth/register', [AuthController::class, 'register'], [RateLimiter::limit('REGISTER', 5, 900)]);
+$router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter::limit('LOGIN_ATTEMPT', 10, 900)]);
+$router->post('/api/auth/google-login', [AuthController::class, 'googleLogin']);
+$router->post('/api/auth/temp-login', [AuthController::class, 'tempLogin']);
+$router->get('/api/auth/me', [AuthController::class, 'me'], $auth);
+$router->get('/api/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
+$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 900)]);
+$router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 5, 900)]);
+$router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 10, 900)]);
+$router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], $auth);
+$router->post('/api/auth/setup-workspace-password', [AuthController::class, 'setupWorkspacePassword'], $auth);
+$router->post('/api/auth/setup-credentials', [AuthController::class, 'setupCredentials']);
+$router->post('/api/auth/setup-webmydrive-id', [AuthController::class, 'setupWmdId'], $auth);
+$router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLookup']); // Public
+
+// ── Admin ─────────────────────────────────────────────────────────────────────
+$router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
+$router->post('/api/admin/config', [AdminController::class, 'updateConfig'], $adminOnly);
+$router->get('/api/admin/kpis', [AdminController::class, 'getKpis'], $adminOnly);
+$router->get('/api/admin/revenue-timeline', [AdminController::class, 'getRevenueTimeline'], $adminOnly);
+$router->get('/api/admin/users', [AdminController::class, 'getUsers'], $managementAccess);
+$router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
+$router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
+$router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'resetUserPassword'], $adminOnly);
+$router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
+$router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
+$router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
+$router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
+$router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $managementAccess);
+$router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
+$router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
+$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
+$router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
+$router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);
+$router->post('/api/admin/users/:id/aliases',           [AdminController::class, 'createUserAlias'],          $managementAccess);
+$router->put('/api/admin/users/:id/aliases/:aliasId',   [AdminController::class, 'updateUserAlias'],          $managementAccess);
+$router->delete('/api/admin/users/:id/aliases/:aliasId',[AdminController::class, 'deleteUserAlias'],          $managementAccess);
+$router->get('/api/admin/users/:id/aliases/export',     [AdminController::class, 'exportUserAliases'],        $managementAccess);
+$router->post('/api/admin/users/:id/reactivate',              [AdminController::class, 'reactivateUser'],           $adminOnly);
+$router->post('/api/admin/users/:id/send-reactivation-link', [AdminController::class, 'sendReactivationLink'],   $adminOnly);
+// Public reactivation endpoints (no auth)
+$router->get('/api/public/reactivate',       [PaymentController::class, 'getReactivationInfo'],        []);
+$router->post('/api/public/reactivate/pay',  [PaymentController::class, 'createReactivationSession'],  []);
+$router->get('/api/admin/orders', [AdminController::class, 'getOrders'], $adminOnly);
+$router->get('/api/admin/distributors', [AdminController::class, 'getDistributors'], $adminOnly);
+$router->get('/api/admin/distributors/:id/detail', [AdminController::class, 'getDistributorDetail'], $adminOnly);
+$router->get('/api/admin/distributors/:id/portal', [AdminController::class, 'getDistributorPortal'], $adminOnly);
+$router->post('/api/admin/distributors', [AdminController::class, 'createDistributor'], $adminOnly);
+$router->post('/api/admin/distributors/:id/reset-password', [AdminController::class, 'resetDistributorPassword'], $adminOnly);
+$router->post('/api/admin/distributors/:id/adjust-wallet', [AdminController::class, 'adjustDistributorWallet'], $adminOnly);
+$router->get('/api/admin/referrals', [AdminController::class, 'getAllReferrals'], $adminOnly);
+$router->patch('/api/admin/referrals/:id/override-commission', [AdminController::class, 'overrideCommission'], $adminOnly);
+$router->get('/api/admin/audit-logs', [AdminController::class, 'getAuditLogs'], $adminOnly);
+$router->get('/api/admin/users/:id/audit-logs', [AdminController::class, 'getUserAuditLogs'], $adminOnly);
+$router->get('/api/admin/referral-analytics', [AdminController::class, 'getReferralAnalytics'], $adminOnly);
+$router->get('/api/admin/plans', [AdminController::class, 'getPlans'], $adminOnly);
+$router->post('/api/admin/plans', [AdminController::class, 'upsertPlan'], $adminOnly);
+$router->delete('/api/admin/plans/:id', [AdminController::class, 'deletePlan'], $adminOnly);
+$router->patch('/api/admin/plans/:id/toggle', [AdminController::class, 'togglePlan'], $adminOnly);
+$router->get('/api/admin/promo-codes', [AdminController::class, 'getPromoCodes'], $adminOnly);
+$router->post('/api/admin/promo-codes', [AdminController::class, 'upsertPromoCode'], $adminOnly);
+$router->delete('/api/admin/promo-codes/:id', [AdminController::class, 'deletePromoCode'], $adminOnly);
+$router->get('/api/admin/distributor-codes', [AdminController::class, 'getDistributorCodesAll'], $adminOnly);
+$router->get('/api/admin/user-codes', [AdminController::class, 'getUserCodesAll'], $adminOnly);
+$router->get('/api/admin/distributors/:id/promo-codes', [AdminController::class, 'getDistributorPromoCodes'], $adminOnly);
+$router->post('/api/admin/distributors/:id/promo-code', [AdminController::class, 'assignDistributorPromoCode'], $adminOnly);
+$router->delete('/api/admin/distributors/:id/promo-code/:dpcId', [AdminController::class, 'revokeDistributorPromoCode'], $adminOnly);
+$router->get('/api/admin/validate-ou-path', [AdminController::class, 'validateOuPath'], $adminOnly);
+$router->post('/api/admin/users/:id/assign-distributor', [AdminController::class, 'assignUserToDistributor'], $adminOnly);
+$router->post('/api/admin/users/:id/assign-referrer', [AdminController::class, 'assignReferrer'], $adminOnly);
+$router->get('/api/admin/referral-assignments', [AdminController::class, 'getReferralAssignments'], $adminOnly);
+$router->post('/api/admin/users/:id/provision-google', [AdminController::class, 'provisionGoogleAccount'], $adminOnly);
+$router->post('/api/admin/users/:id/reassign-attribution', [AdminController::class, 'reassignAttribution'], $adminOnly);
+$router->post('/api/admin/distributors/:id/reprocess-sale', [AdminController::class, 'reprocessDistributorSale'], $adminOnly);
+$router->post('/api/admin/users/:id/promote-distributor', [AdminController::class, 'promoteUserToDistributor'], $adminOnly);
+$router->post('/api/admin/existing-users/sync-google', [AdminController::class, 'syncFromGoogle'], $adminOnly);
+$router->get('/api/admin/existing-users', [AdminController::class, 'getExistingUsers'], $adminOnly);
+$router->post('/api/admin/existing-users/:id/import', [AdminController::class, 'importExistingUser'], $adminOnly);
+$router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
+$router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
+$router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
+$router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
+$router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);
+$router->get('/api/admin/price-revision',      [AdminController::class, 'getPriceRevision'],  $adminOnly);
+$router->post('/api/admin/price-revision',     [AdminController::class, 'setPriceRevision'],  $adminOnly);
+$router->get('/api/admin/payment-audit',              [AdminController::class, 'getPaymentAudit'],  $adminOnly);
+$router->post('/api/admin/orders/:id/create-sales-entry', [AdminController::class, 'createSalesEntry'], $adminOnly);
+$router->post('/api/admin/orders/:id/send-bill',      [AdminController::class, 'resendInvoice'],   $adminOnly);
+$router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, 'previewInvoice'],  $adminOnly);
+$router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
+$router->post('/api/admin/invoices/:id/void-draft',   [AdminController::class, 'voidInvoice'],     $adminOnly);
+$router->post('/api/admin/users/:id/backup-codes',    [AdminController::class, 'generateUserBackupCodes'], $adminOnly);
+$router->get('/api/admin/users/:id/backup-codes',     [AdminController::class, 'getUserBackupCodes'],      $adminOnly);
+$router->get('/api/admin/users/:id/drive-trash',      [AdminController::class, 'getUserDriveTrash'],       $adminOnly);
+$router->post('/api/admin/users/:id/drive-trash/restore', [AdminController::class, 'restoreUserDriveTrashFile'], $adminOnly);
+$router->get('/api/admin/users/:id/send-as',              [AdminController::class, 'getUserSendAs'],            $adminOnly);
+$router->post('/api/admin/users/:id/send-as',             [AdminController::class, 'addUserSendAs'],            $adminOnly);
+$router->delete('/api/admin/users/:id/send-as',           [AdminController::class, 'deleteUserSendAs'],         $adminOnly);
+$router->get('/api/admin/users/:id/storage',              [AdminController::class, 'getUserStorage'],           $adminOnly);
+$router->get('/api/admin/users/:id/shared-drives',        [AdminController::class, 'getUserSharedDrives'],      $adminOnly);
+$router->post('/api/admin/users/:id/shared-drives',       [AdminController::class, 'createUserSharedDrive'],     $adminOnly);
+$router->get('/api/admin/renewals-followups',               [AdminController::class, 'getRenewalsFollowups'],    $adminOnly);
+$router->get('/api/admin/users/:id/followups',              [AdminController::class, 'getUserFollowups'],        $adminOnly);
+$router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
+$router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
+$router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
+
+// ── Super-admin only ──────────────────────────────────────────────────────────
+$superAdminOnly = [
+    [AuthMiddleware::class, 'authenticate'],
+    AuthMiddleware::authorize(['SUPERADMIN']),
+];
+$router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $superAdminOnly);
+$router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $superAdminOnly);
+$router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $superAdminOnly);
+$router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $superAdminOnly);
+$router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $superAdminOnly);
+$router->delete('/api/admin/users/:id/email/forwarding',           [AdminController::class, 'deleteUserEmailForwarding'],      $superAdminOnly);
+$router->put('/api/admin/users/:id/email/default-recipients',      [AdminController::class, 'updateUserDefaultRecipients'],      $superAdminOnly);
+$router->post('/api/admin/users/:id/email/default-recipients',    [AdminController::class, 'addUserDefaultRecipient'],        $superAdminOnly);
+$router->delete('/api/admin/users/:id/email/default-recipients',   [AdminController::class, 'deleteUserDefaultRecipient'],       $superAdminOnly);
+
+// ── User ──────────────────────────────────────────────────────────────────────
+$router->get('/api/user/workspace', [UserController::class, 'getWorkspace'], $auth);
+$router->get('/api/user/check-username', [UserController::class, 'checkUsername']);
+$router->get('/api/user/plans', [UserController::class, 'getPlans']);
+$router->post('/api/user/plans/:id/purchase', [UserController::class, 'purchasePlan'], $auth);
+$router->get('/api/user/orders', [UserController::class, 'getOrders'], $auth);
+$router->put('/api/user/profile', [UserController::class, 'updateProfile'], $auth);
+$router->put('/api/user/profile/name', [UserController::class, 'updateName'], $auth);
+$router->put('/api/user/profile/contact', [UserController::class, 'updateContact'], $auth);
+$router->put('/api/user/profile/recovery', [UserController::class, 'updateRecovery'], $auth);
+$router->get('/api/user/storage', [UserController::class, 'getStorage'], $auth);
+$router->get('/api/user/login-history', [UserController::class, 'getLoginHistory'], $auth);
+$router->get('/api/user/sessions', [UserController::class, 'getSessions'], $auth);
+$router->delete('/api/user/sessions/:id', [UserController::class, 'revokeSession'], $auth);
+$router->get('/api/user/shared-drives', [UserController::class, 'getSharedDrives'], $auth);
+$router->post('/api/user/shared-drives', [UserController::class, 'createSharedDrive'], $auth);
+$router->post('/api/user/refresh-workspace-data', [UserController::class, 'refreshWorkspaceData'], $auth);
+$router->get('/api/user/workspace-security', [UserController::class, 'getWorkspaceSecurity'], $auth);
+$router->get('/api/user/current-plan',     [UserController::class, 'getCurrentPlan'],    $auth);
+$router->get('/api/user/upgrade-preview',  [UserController::class, 'getUpgradePreview'], $auth);
+$router->post('/api/user/initiate-upgrade',   [UserController::class, 'initiateUpgrade'],   $auth);
+$router->post('/api/user/confirm-upgrade',    [UserController::class, 'confirmUpgrade'],    $auth);
+$router->post('/api/user/schedule-downgrade',    [UserController::class, 'scheduleDowngrade'],    $auth);
+$router->delete('/api/user/cancel-downgrade',    [UserController::class, 'cancelDowngrade'],      $auth);
+$router->get('/api/user/autorenewal-status',     [UserController::class, 'getAutoRenewalStatus'], $auth);
+$router->post('/api/user/enable-autorenewal',    [UserController::class, 'enableAutoRenewal'],    $auth);
+$router->post('/api/user/confirm-mandate',       [UserController::class, 'confirmMandate'],       $auth);
+$router->post('/api/user/disable-autorenewal',   [UserController::class, 'disableAutoRenewal'],   $auth);
+$router->patch('/api/user/referral-code',        [UserController::class, 'updateReferralCode'],   $auth);
+$router->post('/api/user/redeem-voucher',        [UserController::class, 'redeemVoucher'],         $auth);
+$router->get('/api/user/wallet-transactions',    [UserController::class, 'getWalletTransactions'], $auth);
+$router->patch('/api/user/rename',               [UserController::class, 'renameAccount'],         $auth);
+$router->delete('/api/user/account',             [UserController::class, 'deleteAccount'],         $auth);
+$router->get('/api/user/aliases',                [UserController::class, 'getAliases'],            $auth);
+$router->post('/api/user/aliases',               [UserController::class, 'createAlias'],           $auth);
+$router->delete('/api/user/aliases/:id',         [UserController::class, 'deleteAlias'],           $auth);
+
+// Automation extensions: Backup codes, Drive Trash, Gmail
+$router->get('/api/user/backup-codes',           [UserController::class, 'getBackupCodes'],         $auth);
+$router->post('/api/user/backup-codes/generate', [UserController::class, 'generateBackupCodes'],   $auth);
+$router->get('/api/user/drive/trash',            [UserController::class, 'getDriveTrash'],          $auth);
+$router->post('/api/user/drive/trash/restore',   [UserController::class, 'restoreDriveTrashFile'],  $auth);
+$router->get('/api/user/email/signature',        [UserController::class, 'getGmailSignature'],      $auth);
+$router->put('/api/user/email/signature',        [UserController::class, 'updateGmailSignature'],   $auth);
+$router->get('/api/user/email/forwarding',       [UserController::class, 'getEmailForwarding'],     $auth);
+$router->post('/api/user/email/forwarding',      [UserController::class, 'addEmailForwarding'],     $auth);
+$router->put('/api/user/email/forwarding/auto',  [UserController::class, 'updateAutoForwarding'],   $auth);
+$router->delete('/api/user/email/forwarding',    [UserController::class, 'deleteEmailForwarding'],  $auth);
+$router->get('/api/user/email/send-as',          [UserController::class, 'listSendAs'],             $auth);
+$router->post('/api/user/email/send-as',         [UserController::class, 'createSendAs'],           $auth);
+$router->delete('/api/user/email/send-as',       [UserController::class, 'deleteSendAs'],           $auth);
+$router->put('/api/user/email/send-as/default',  [UserController::class, 'setDefaultSendAs'],       $auth);
+$router->get('/api/user/audit-logs',             [UserController::class, 'getAuditLogs'],           $auth);
+
+// ── Referral ──────────────────────────────────────────────────────────────────
+$router->get('/api/referral/dashboard', [ReferralController::class, 'getDashboard'], $auth);
+$router->get('/api/referral/history', [ReferralController::class, 'getHistory'], $auth);
+$router->get('/api/referral/my-orders', [ReferralController::class, 'getMyOrders'], $auth);
+$router->get('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
+$router->post('/api/referral/validate-code', [ReferralController::class, 'validatePromoCode']);
+$router->get('/api/referral/resolve', [ReferralController::class, 'resolveReferral']);
+$router->post('/api/referral/create-checkout', [ReferralController::class, 'createCheckoutSession'], $auth);
+$router->post('/api/referral/verify-payment', [ReferralController::class, 'verifyPayment'], $auth);
+$router->post('/api/referral/process-purchase', [ReferralController::class, 'processPurchase'], $auth);
+
+// ── Subscription ──────────────────────────────────────────────────────────────
+$router->get('/api/subscription/status', [SubscriptionController::class, 'getSubscriptionStatus'], $auth);
+$router->get('/api/subscription/details', [SubscriptionController::class, 'getSubscriptionDetails'], $auth);
+$router->post('/api/subscription/renew', [SubscriptionController::class, 'renewSubscription'], $auth);
+$router->get('/api/subscription/all', [SubscriptionController::class, 'getAllSubscriptions'], $adminOnly);
+$router->get('/api/subscription/stats', [SubscriptionController::class, 'getStats'], $adminOnly);
+// ── Distributor Applications (public gate + admin review) ──────────────────
+$router->get('/api/distributor/check-eligibility', [DistributorApplicationController::class, 'checkEligibility']);
+$router->post('/api/distributor/apply', [DistributorApplicationController::class, 'apply']);
+$router->get('/api/admin/distributor-applications', [DistributorApplicationController::class, 'adminList'], $adminOnly);
+$router->get('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminDetail'], $adminOnly);
+$router->patch('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminUpdate'], $adminOnly);
+$router->get('/api/admin/distributor-applications/:id/files/:type', [DistributorApplicationController::class, 'adminDownload'], $adminOnly);
+
+// ── Distributor ───────────────────────────────────────────────────────────────
+$router->post('/api/distributor/onboard', [DistributorController::class, 'onboard'], $auth);
+$router->get('/api/distributor/dashboard', [DistributorController::class, 'getDashboard'], $auth);
+$router->get('/api/distributor/history', [DistributorController::class, 'getHistory'], $auth);
+$router->post('/api/distributor/qa-sale', [DistributorController::class, 'simulateSale'], $auth);
+$router->post('/api/distributor/request-payout', [DistributorController::class, 'requestPayout'], $auth);
+$router->get('/api/distributor/payouts', [DistributorController::class, 'getPayouts'], $auth);
+$router->get('/api/distributor/wallet', [DistributorController::class, 'getWallet'], $auth);
+$router->get('/api/distributor/customers', [DistributorController::class, 'getCustomers'], $auth);
+$router->get('/api/distributor/earnings', [DistributorController::class, 'getEarningsStats'], $auth);
+$router->get('/api/distributor/promo-codes', [DistributorController::class, 'getPromoCodeHistory'], $auth);
+$router->get('/api/distributor/settings', [DistributorController::class, 'getSettings'], $auth);
+$router->patch('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
+
+// ── Payout email actions (signed links — no login) ──────────────────────────
+$router->get('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
+$router->post('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);
+
+// ── Admin: Distributor payouts ────────────────────────────────────────────────
+$router->get('/api/admin/distributor-payouts', [DistributorController::class, 'adminListPayouts'], $adminOnly);
+$router->patch('/api/admin/distributor-payouts/:id', [DistributorController::class, 'adminUpdatePayout'], $adminOnly);
+$router->get('/api/admin/distributor-payouts/:id/invoice', [DistributorController::class, 'adminDownloadInvoice'], $adminOnly);
+
+// ── Internal (called by GitHub Actions cron — token-authenticated, no JWT) ────
+$router->get('/api/cron/run-migration', [InternalController::class, 'runMigration']);
+$router->get('/api/cron/run-renewals',  [InternalController::class, 'runRenewals']);
+
+// ── Invoices ──────────────────────────────────────────────────────────────────
+$router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);
+$router->get('/api/invoices/download/:id',              [InvoiceController::class, 'downloadPdf'],      $auth);
+$router->get('/api/admin/invoices',                     [InvoiceController::class, 'adminListAll'],      $adminOnly);
+$router->get('/api/admin/invoices/user/:userId',        [InvoiceController::class, 'adminListForUser'], $adminOnly);
+$router->post('/api/admin/invoices',                    [InvoiceController::class, 'adminCreate'],      $adminOnly);
+$router->put('/api/admin/invoices/:id',                 [InvoiceController::class, 'adminUpdate'],      $adminOnly);
+$router->delete('/api/admin/invoices/:id',              [InvoiceController::class, 'adminDelete'],      $adminOnly);
+
+// ── Zoho Payments ─────────────────────────────────────────────────────────────
+$router->post('/api/payment/create-session', [PaymentController::class, 'createSession']);
+$router->get('/api/payment/status',          [PaymentController::class, 'getStatus']);
+$router->post('/api/webhook/zoho-payment',   [PaymentController::class, 'zohoWebhook']);
+
+// ── Dispatch ──────────────────────────────────────────────────────────────────
+try {
+    $router->dispatch();
+} catch (Throwable $e) {
+    Logger::error('[Fatal] Unhandled exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+    Response::error($e->getMessage() ?: 'Internal Server Error', 500);
+}

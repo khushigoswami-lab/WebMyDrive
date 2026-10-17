@@ -2492,8 +2492,10 @@ class UserController
         }
 
         if ($search !== '') {
-            $conditions[] = "(a.action LIKE :search OR a.details LIKE :search OR a.ip LIKE :search)";
-            $params[':search'] = '%' . $search . '%';
+            $conditions[] = "(a.action LIKE :s1 OR a.details LIKE :s2 OR a.ip LIKE :s3)";
+            $params[':s1'] = '%' . $search . '%';
+            $params[':s2'] = '%' . $search . '%';
+            $params[':s3'] = '%' . $search . '%';
         }
 
         $whereClause = implode(' AND ', $conditions);

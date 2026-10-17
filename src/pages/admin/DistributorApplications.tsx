@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Loader2, FileText, CheckCircle2, XCircle, RefreshCw } from "lucide-react";
+import { useEffect, useState, useMemo } from "react";
+import { Loader2, FileText, CheckCircle2, XCircle, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, getApiUrl } from "@/lib/api";
@@ -52,7 +52,25 @@ export default function DistributorApplicationsPage() {
   const [rows, setRows] = useState<AppRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"" | "PENDING" | "APPROVED" | "REJECTED">("");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<AppDetail | null>(null);
+
+  const filteredRows = useMemo(() => {
+    if (!search.trim()) return rows;
+    const q = search.toLowerCase().trim();
+    return rows.filter(r =>
+      r.accountEmail.toLowerCase().includes(q) ||
+      (r.firstName ?? "").toLowerCase().includes(q) ||
+      (r.lastName ?? "").toLowerCase().includes(q) ||
+      `${r.firstName ?? ""} ${r.lastName ?? ""}`.toLowerCase().includes(q) ||
+      (r.companyName ?? "").toLowerCase().includes(q) ||
+      (r.city ?? "").toLowerCase().includes(q) ||
+      (r.state ?? "").toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q) ||
+      String(r.id).includes(q) ||
+      r.createdAt.toLowerCase().includes(q)
+    );
+  }, [rows, search]);
 
   async function load() {
     setLoading(true);
@@ -94,9 +112,26 @@ export default function DistributorApplicationsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributor Applications</h1>
           <p className="text-xs text-muted-foreground mt-0.5">Review and manage reseller partner program submissions</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search on any basis: email, name, company, city, ID..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="pl-9 pr-8 h-9 text-xs"
+            />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
           <select
-            className="h-9 rounded border border-border bg-background px-3 text-sm"
+            className="h-9 rounded border border-border bg-background px-3 text-xs"
             value={filter}
             onChange={(e) => setFilter(e.target.value as any)}
           >
@@ -105,7 +140,7 @@ export default function DistributorApplicationsPage() {
             <option value="APPROVED">Approved</option>
             <option value="REJECTED">Rejected</option>
           </select>
-          <Button variant="outline" size="sm" onClick={load}><RefreshCw className="w-4 h-4 mr-1" /> Refresh</Button>
+          <Button variant="outline" size="sm" onClick={load} className="h-9 text-xs"><RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh</Button>
         </div>
       </div>
 
@@ -125,9 +160,9 @@ export default function DistributorApplicationsPage() {
           <tbody>
             {loading ? (
               <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground"><Loader2 className="w-4 h-4 inline mr-2 animate-spin" />Loading…</td></tr>
-            ) : rows.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">No applications{filter ? ` with status ${filter}` : ""}.</td></tr>
-            ) : rows.map((r) => (
+            ) : filteredRows.length === 0 ? (
+              <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">{search ? "No applications match your search." : `No applications${filter ? ` with status ${filter}` : ""}.`}</td></tr>
+            ) : filteredRows.map((r) => (
               <tr key={r.id} className="border-t border-border hover:bg-muted/20">
                 <td className="px-4 py-3 font-mono text-xs">#{r.id}</td>
                 <td className="px-4 py-3">{(r.firstName || "") + " " + (r.lastName || "")}</td>

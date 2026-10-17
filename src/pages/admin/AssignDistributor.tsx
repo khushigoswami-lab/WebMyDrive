@@ -52,17 +52,30 @@ function AssignUserTab() {
       .finally(() => setLoading(false));
   }, []);
 
-  const filteredUsers = users.filter(u =>
-    !userSearch ||
-    u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
-    (u.name ?? "").toLowerCase().includes(userSearch.toLowerCase())
-  );
+  const filteredUsers = users.filter(u => {
+    const q = userSearch.toLowerCase().trim();
+    return !q ||
+      u.email.toLowerCase().includes(q) ||
+      (u.name ?? "").toLowerCase().includes(q) ||
+      (u.phone ?? "").toLowerCase().includes(q) ||
+      (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+      (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+      (u.planName ?? "").toLowerCase().includes(q) ||
+      (u.distributorName ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q);
+  });
 
-  const filteredDists = distributors.filter(d =>
-    !distSearch ||
-    d.email.toLowerCase().includes(distSearch.toLowerCase()) ||
-    d.name.toLowerCase().includes(distSearch.toLowerCase())
-  );
+  const filteredDists = distributors.filter(d => {
+    const q = distSearch.toLowerCase().trim();
+    return !q ||
+      d.email.toLowerCase().includes(q) ||
+      d.name.toLowerCase().includes(q) ||
+      (d.phone ?? "").toLowerCase().includes(q) ||
+      (d.company ?? "").toLowerCase().includes(q) ||
+      (d.tier ?? "").toLowerCase().includes(q) ||
+      (d.referralCode ?? "").toLowerCase().includes(q) ||
+      String(d.id).includes(q);
+  });
 
   const handleAssign = async () => {
     if (!selectedUser || !selectedDist) return;
@@ -118,7 +131,7 @@ function AssignUserTab() {
         <div className="bg-card border border-border rounded-xl p-4 space-y-3">
           <p className="text-sm font-semibold text-foreground">1. Select User</p>
           <Input
-            placeholder="Search by name or email…"
+            placeholder="Search on any basis: name, email, phone, plan, ID…"
             value={userSearch}
             onChange={e => setUserSearch(e.target.value)}
             className="h-9 text-sm"
@@ -165,7 +178,7 @@ function AssignUserTab() {
         <div className="bg-card border border-border rounded-xl p-4 space-y-3">
           <p className="text-sm font-semibold text-foreground">2. Select Distributor</p>
           <Input
-            placeholder="Search distributor…"
+            placeholder="Search on any basis: distributor, email, company, tier, ID…"
             value={distSearch}
             onChange={e => setDistSearch(e.target.value)}
             className="h-9 text-sm"
@@ -266,11 +279,17 @@ function PromoteUserTab() {
       .finally(() => setLoading(false));
   }, []);
 
-  const filtered = users.filter(u =>
-    !search ||
-    u.email.toLowerCase().includes(search.toLowerCase()) ||
-    (u.name ?? "").toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = users.filter(u => {
+    const q = search.toLowerCase().trim();
+    return !q ||
+      u.email.toLowerCase().includes(q) ||
+      (u.name ?? "").toLowerCase().includes(q) ||
+      (u.phone ?? "").toLowerCase().includes(q) ||
+      (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+      (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+      (u.role ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q);
+  });
 
   const handlePromote = async () => {
     if (!selectedUser) return;
@@ -330,7 +349,7 @@ function PromoteUserTab() {
       <div className="bg-card border border-border rounded-xl p-5 space-y-4">
         <p className="text-sm font-semibold text-foreground">Select User to Promote</p>
         <Input
-          placeholder="Search by name or email…"
+          placeholder="Search on any basis: name, email, phone, ID…"
           value={search}
           onChange={e => setSearch(e.target.value)}
           className="h-9 text-sm"

@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
 import {
   Download, CheckCircle2, Loader2, Copy,
   Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload, Zap,
+  UserPlus, Search, Eye, EyeOff,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,10 @@ interface ImportResult {
 }
 
 interface ImportFormData {
+  name?: string;
+  recoveryEmail?: string;
+  recoveryPhone?: string;
+  password?: string;
   planId: string;
   activationDate: string;
   lastPaymentDate: string;
@@ -119,6 +123,10 @@ function ImportModal({
     : today();
 
   const [form, setForm] = useState<ImportFormData>({
+    name: user.fullName || user.username.split("@")[0],
+    recoveryEmail: user.recoveryEmail ?? "",
+    recoveryPhone: user.recoveryPhone ?? "",
+    password: "",
     planId: user.activePlanId ? String(user.activePlanId) : "",
     activationDate: user.googleCreatedAt ? user.googleCreatedAt.slice(0, 10) : today(),
     lastPaymentDate: defaultPaymentDate,
@@ -148,6 +156,10 @@ function ImportModal({
     setSaving(true);
     try {
       const res = await api.post(`/admin/existing-users/${user.id}/import`, {
+        name: form.name?.trim(),
+        recoveryEmail: form.recoveryEmail?.trim() || null,
+        recoveryPhone: form.recoveryPhone?.trim() || null,
+        password: form.password?.trim() || undefined,
         planId: form.planId ? parseInt(form.planId) : null,
         activationDate: form.activationDate,
         lastPaymentDate: form.lastPaymentDate,
@@ -171,62 +183,107 @@ function ImportModal({
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Import: {user.username}</DialogTitle>
           <DialogDescription>
-            Fill in the billing details for <strong>{user.fullName || user.username}</strong> before importing to the portal.
+            Review and adjust account credentials, recovery details, and billing before importing to the portal.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 mt-2">
-          {/* Plan */}
-          <div className="space-y-1.5">
-            <Label>Plan</Label>
-            <select
-              value={form.planId}
-              onChange={e => set("planId", e.target.value)}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              <option value="">— No plan selected —</option>
-              {plans.map(p => (
-                <option key={p.id} value={String(p.id)}>{p.name}</option>
-              ))}
-            </select>
+          {/* Account Credentials & Recovery */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider">Account Details</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Full Name</Label>
+                <Input
+                  value={form.name ?? ""}
+                  onChange={e => set("name", e.target.value)}
+                  placeholder="Full name"
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Custom Password (optional)</Label>
+                <Input
+                  type="text"
+                  value={form.password ?? ""}
+                  onChange={e => set("password", e.target.value)}
+                  placeholder="Leave blank for default"
+                  className="h-9 text-sm font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Recovery Email</Label>
+                <Input
+                  type="email"
+                  value={form.recoveryEmail ?? ""}
+                  onChange={e => set("recoveryEmail", e.target.value)}
+                  placeholder="personal@example.com"
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Recovery Phone</Label>
+                <Input
+                  type="tel"
+                  value={form.recoveryPhone ?? ""}
+                  onChange={e => set("recoveryPhone", e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="h-9 text-sm"
+                />
+              </div>
+            </div>
           </div>
 
-          {/* Dates row */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Activation Date <span className="text-red-500">*</span></Label>
-              <Input
-                type="date"
-                value={form.activationDate}
-                onChange={e => set("activationDate", e.target.value)}
-                className="h-9 text-sm"
-                required
-              />
-              <p className="text-xs text-muted-foreground">When they first joined</p>
+          {/* Plan & Dates */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider">Plan &amp; Subscription</p>
+            <div className="space-y-1">
+              <Label className="text-xs">Plan</Label>
+              <select
+                value={form.planId}
+                onChange={e => set("planId", e.target.value)}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="">— No plan selected —</option>
+                {plans.map(p => (
+                  <option key={p.id} value={String(p.id)}>{p.name}</option>
+                ))}
+              </select>
             </div>
-            <div className="space-y-1.5">
-              <Label>Renewal Date <span className="text-red-500">*</span></Label>
-              <Input
-                type="date"
-                value={form.renewalDate}
-                onChange={e => set("renewalDate", e.target.value)}
-                className="h-9 text-sm"
-                required
-              />
-              <p className="text-xs text-muted-foreground">Next billing due date</p>
-            </div>
-          </div>
 
-          {/* Last payment */}
-          <div className="bg-surface-2/50 rounded-lg p-3 space-y-3 border border-border">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Last Payment Received</p>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Date <span className="text-red-500">*</span></Label>
+              <div className="space-y-1">
+                <Label className="text-xs">Activation Date <span className="text-red-500">*</span></Label>
+                <Input
+                  type="date"
+                  value={form.activationDate}
+                  onChange={e => set("activationDate", e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Renewal Date <span className="text-red-500">*</span></Label>
+                <Input
+                  type="date"
+                  value={form.renewalDate}
+                  onChange={e => set("renewalDate", e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Last Payment Date <span className="text-red-500">*</span></Label>
                 <Input
                   type="date"
                   value={form.lastPaymentDate}
@@ -235,8 +292,8 @@ function ImportModal({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>Amount (₹)</Label>
+              <div className="space-y-1">
+                <Label className="text-xs">Last Payment Amount (₹)</Label>
                 <Input
                   type="number"
                   min="0"
@@ -251,8 +308,8 @@ function ImportModal({
           </div>
 
           {/* Notes */}
-          <div className="space-y-1.5">
-            <Label>Notes (optional)</Label>
+          <div className="space-y-1">
+            <Label className="text-xs">Notes (optional)</Label>
             <textarea
               value={form.notes}
               onChange={e => set("notes", e.target.value)}
@@ -275,6 +332,308 @@ function ImportModal({
   );
 }
 
+// ── Add Manual User with Complete Details Modal ───────────────────────────────
+
+function AddManualUserModal({
+  plans,
+  open,
+  onClose,
+  onDone,
+}: {
+  plans: Plan[];
+  open: boolean;
+  onClose: () => void;
+  onDone: (result: ImportResult) => void;
+}) {
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryPhone, setRecoveryPhone] = useState("");
+  const [activationDate, setActivationDate] = useState(today());
+  const [lastPaymentDate, setLastPaymentDate] = useState(today());
+  const [lastPaymentAmount, setLastPaymentAmount] = useState("");
+  const [renewalDate, setRenewalDate] = useState(addOneYear(today()));
+  const [status, setStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
+  const [ou, setOu] = useState("/");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const handleGeneratePassword = () => {
+    const raw = (name || username || "User").replace(/[^a-zA-Z0-9]/g, "");
+    const base = raw ? raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase() : "User";
+    const pass = `${base}${new Date().getFullYear()}!${Math.floor(100 + Math.random() * 900)}`;
+    setPassword(pass);
+    setShowPassword(true);
+  };
+
+  const handlePaymentDateChange = (val: string) => {
+    setLastPaymentDate(val);
+    if (val) {
+      setRenewalDate(addOneYear(val));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!username.trim()) {
+      toast.error("Username or email is required.");
+      return;
+    }
+    if (!activationDate || !lastPaymentDate || !renewalDate) {
+      toast.error("Please fill in all required dates.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.post("/admin/existing-users/create-manual", {
+        name: name.trim(),
+        username: username.trim(),
+        planId: planId ? parseInt(planId) : null,
+        password: password.trim() || undefined,
+        recoveryEmail: recoveryEmail.trim() || null,
+        recoveryPhone: recoveryPhone.trim() || null,
+        activationDate,
+        lastPaymentDate,
+        lastPaymentAmount: lastPaymentAmount ? parseFloat(lastPaymentAmount) : 0,
+        renewalDate,
+        status,
+        ou,
+        notes: notes.trim(),
+      });
+      toast.success(res.message || "User created successfully!");
+      onDone({
+        id: res.id,
+        success: true,
+        email: res.email,
+        plainPassword: res.plainPassword,
+        alreadyExists: false,
+      });
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create user.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <UserPlus className="w-5 h-5 text-primary" />
+            Add User with Complete Details
+          </DialogTitle>
+          <DialogDescription>
+            Manually create a new Google Workspace user with full billing, recovery, and plan details.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+          {/* Section 1: User & Login Details */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider">Account Credentials</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Full Name</Label>
+                <Input
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="e.g. John Doe"
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Username / Workspace Email <span className="text-red-500">*</span></Label>
+                <div className="flex">
+                  <Input
+                    value={username}
+                    onChange={e => setUsername(e.target.value)}
+                    placeholder="john"
+                    className="h-9 text-sm rounded-r-none"
+                    required
+                  />
+                  {!username.includes("@") && (
+                    <span className="inline-flex items-center px-2.5 bg-muted border border-l-0 border-input rounded-r-md text-xs text-muted-foreground select-none">
+                      @{APP_DOMAIN}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Password */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">Account Password</Label>
+                <button
+                  type="button"
+                  onClick={handleGeneratePassword}
+                  className="text-xs text-primary hover:underline font-medium cursor-pointer"
+                >
+                  ⚡ Generate Password
+                </button>
+              </div>
+              <div className="relative">
+                <Input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Leave blank to auto-generate default (Name2026!)"
+                  className="h-9 text-sm pr-10 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(p => !p)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Recovery Details */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1">
+                <Label className="text-xs">Current / Recovery Email</Label>
+                <Input
+                  type="email"
+                  value={recoveryEmail}
+                  onChange={e => setRecoveryEmail(e.target.value)}
+                  placeholder="personal@gmail.com"
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Recovery Mobile / Phone</Label>
+                <Input
+                  type="tel"
+                  value={recoveryPhone}
+                  onChange={e => setRecoveryPhone(e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="h-9 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Plan & Subscription Details */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider">Plan &amp; Billing Details</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Assigned Storage Plan</Label>
+                <select
+                  value={planId}
+                  onChange={e => setPlanId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">— Select Plan —</option>
+                  {plans.map(p => (
+                    <option key={p.id} value={String(p.id)}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Account Status</Label>
+                <select
+                  value={status}
+                  onChange={e => setStatus(e.target.value as any)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="SUSPENDED">SUSPENDED</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Activation Date <span className="text-red-500">*</span></Label>
+                <Input
+                  type="date"
+                  value={activationDate}
+                  onChange={e => setActivationDate(e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Renewal Date <span className="text-red-500">*</span></Label>
+                <Input
+                  type="date"
+                  value={renewalDate}
+                  onChange={e => setRenewalDate(e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Last Payment Date <span className="text-red-500">*</span></Label>
+                <Input
+                  type="date"
+                  value={lastPaymentDate}
+                  onChange={e => handlePaymentDateChange(e.target.value)}
+                  className="h-9 text-sm"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Last Payment Amount (₹)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 3000"
+                  value={lastPaymentAmount}
+                  onChange={e => setLastPaymentAmount(e.target.value)}
+                  className="h-9 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Notes & Organizational Unit */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Organizational Unit (OU)</Label>
+              <Input
+                value={ou}
+                onChange={e => setOu(e.target.value)}
+                placeholder="/"
+                className="h-9 text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Admin Notes (optional)</Label>
+              <Input
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                placeholder="Any special remarks..."
+                className="h-9 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2 border-t border-border">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" disabled={saving} className="gap-2 min-w-36 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+              Create &amp; Import User
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ImportUsersPage() {
@@ -285,6 +644,7 @@ export default function ImportUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [modalUser, setModalUser] = useState<ExistingUser | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -305,17 +665,43 @@ export default function ImportUsersPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const filteredPending = pending.filter(u =>
-    !search ||
-    u.username.toLowerCase().includes(search.toLowerCase()) ||
-    u.fullName.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredPending = pending.filter(u => {
+    if (!search) return true;
+    const q = search.toLowerCase().trim();
+    return (
+      u.username.toLowerCase().includes(q) ||
+      u.fullName.toLowerCase().includes(q) ||
+      (u.firstName ?? "").toLowerCase().includes(q) ||
+      (u.lastName ?? "").toLowerCase().includes(q) ||
+      (u.planName ?? "").toLowerCase().includes(q) ||
+      (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+      (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+      (u.ou ?? "").toLowerCase().includes(q) ||
+      (u.status ?? "").toLowerCase().includes(q) ||
+      (u.notes ?? "").toLowerCase().includes(q) ||
+      String(u.id).includes(q)
+    );
+  });
 
-  const filteredImported = imported.filter(u =>
-    !search ||
-    u.username.toLowerCase().includes(search.toLowerCase()) ||
-    u.fullName.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredImported = imported.filter(u => {
+    if (!search) return true;
+    const q = search.toLowerCase().trim();
+    return (
+      u.username.toLowerCase().includes(q) ||
+      u.fullName.toLowerCase().includes(q) ||
+      (u.firstName ?? "").toLowerCase().includes(q) ||
+      (u.lastName ?? "").toLowerCase().includes(q) ||
+      (u.planName ?? "").toLowerCase().includes(q) ||
+      (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+      (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+      (u.ou ?? "").toLowerCase().includes(q) ||
+      (u.status ?? "").toLowerCase().includes(q) ||
+      (u.notes ?? "").toLowerCase().includes(q) ||
+      (u.linkedUserEmail ?? "").toLowerCase().includes(q) ||
+      String(u.linkedUserId ?? "").includes(q) ||
+      String(u.id).includes(q)
+    );
+  });
 
   const handleSync = async () => {
     if (!window.confirm(
@@ -382,6 +768,18 @@ export default function ImportUsersPage() {
         />
       )}
 
+      {/* Manual Add User modal */}
+      <AddManualUserModal
+        plans={plans}
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        onDone={(res) => {
+          setResults(prev => [res, ...prev]);
+          setShowResults(true);
+          load();
+        }}
+      />
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -391,6 +789,13 @@ export default function ImportUsersPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            onClick={() => setShowAddModal(true)}
+            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold shadow-sm"
+          >
+            <UserPlus className="w-4 h-4" />
+            Add User
+          </Button>
           <Button
             onClick={handleAutoImportAll}
             disabled={autoImporting || loading || pending.length === 0}
@@ -410,7 +815,7 @@ export default function ImportUsersPage() {
             {syncing
               ? <Loader2 className="w-4 h-4 animate-spin" />
               : <CloudDownload className="w-4 h-4" />}
-            {syncing ? "Syncing…" : "Sync from Google"}
+            {syncing ? "Sync from Google" : "Sync from Google"}
           </Button>
           <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-2 h-9">
             <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
@@ -474,12 +879,15 @@ export default function ImportUsersPage() {
             </button>
           ))}
         </div>
-        <Input
-          placeholder="Search name or email…"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          className="h-9 text-sm sm:max-w-xs"
-        />
+        <div className="relative flex-1 sm:max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+          <Input
+            placeholder="Search by username, name, plan, recovery email, phone, OU, notes…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="h-9 pl-9 text-sm w-full"
+          />
+        </div>
       </div>
 
       {/* Table */}

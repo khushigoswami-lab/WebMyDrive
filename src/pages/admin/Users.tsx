@@ -7,7 +7,7 @@ import {
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail,
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck,
   Users as UsersIcon, KeyRound,
-  FolderOpen, History, Forward,
+  FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { safeDistanceToNow } from "@/lib/utils";
+import { safeDistanceToNow, formatBytes } from "@/lib/utils";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
 import EditUserModal from "@/components/admin/EditUserModal";
@@ -38,6 +38,7 @@ import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
 import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
 import AdminUserAuditLogsModal from "@/components/admin/AdminUserAuditLogsModal";
 import AdminEmailForwardingModal from "@/components/admin/AdminEmailForwardingModal";
+import { RenewalFollowupModal } from "@/components/admin/RenewalFollowupModal";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -58,6 +59,22 @@ interface User {
   planMismatch?: boolean;
   distributorId?: number | null;
   hasAdminAccess?: boolean;
+  planStorageGB?: number;
+  storageUsed?: number;
+  storageLimit?: number;
+  storagePercent?: number;
+  sharedDrivesCount?: number;
+  sharedDrivesStorage?: number;
+  renewalDate?: string | null;
+  daysUntilRenewal?: number | null;
+  isOverdue?: boolean;
+  billingPeriod?: string;
+  autoRenew?: boolean;
+  followupStatus?: string;
+  followupMethod?: string | null;
+  nextFollowupDate?: string | null;
+  lastContactedAt?: string | null;
+  latestFollowupNote?: string | null;
 }
 
 type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete" | "reactivate" | "send-reactivation-link";
@@ -239,7 +256,7 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
 function EmptyState({ filtered }: { filtered: boolean }) {
   return (
     <tr>
-      <td colSpan={6} className="py-20">
+      <td colSpan={7} className="py-20">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
             <UserCircle2 className="w-7 h-7 text-muted-foreground" />
@@ -284,6 +301,7 @@ export default function UsersPage() {
   const [emailForwardingModal, setEmailForwardingModal] = useState<User | null>(null);
   const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
   const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
+  const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
   const [showProductPresentation, setShowProductPresentation] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
@@ -322,9 +340,21 @@ export default function UsersPage() {
   const suspendedCount = useMemo(() => users.filter(u => !!u.isDisabled || !!u.deletedAt).length, [users]);
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.toLowerCase().trim();
     return users.filter(u => {
-      const matchesSearch = !q || u.email.includes(q) || (u.name ?? "").toLowerCase().includes(q);
+      const matchesSearch = !q ||
+        (u.name ?? "").toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.phone ?? "").toLowerCase().includes(q) ||
+        (u.recoveryEmail ?? "").toLowerCase().includes(q) ||
+        (u.recoveryPhone ?? "").toLowerCase().includes(q) ||
+        (u.plan ?? "").toLowerCase().includes(q) ||
+        (u.referralCode ?? "").toLowerCase().includes(q) ||
+        (u.role ?? "").toLowerCase().includes(q) ||
+        (u.source ?? "").toLowerCase().includes(q) ||
+        (u.billingPeriod ?? "").toLowerCase().includes(q) ||
+        (u.followupStatus ?? "").toLowerCase().includes(q) ||
+        String(u.id).includes(q);
       const matchesSource = !roleFilter || u.source === roleFilter;
       const isSuspended = !!u.isDisabled || !!u.deletedAt;
       const matchesStatus =
@@ -548,7 +578,7 @@ export default function UsersPage() {
           <div className="relative w-full md:w-96">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search user name or email..."
+              placeholder="Search by name, email, phone, plan, ID, referral code..."
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
               className="pl-10 bg-surface-2 border-border/60 focus:border-primary/50 text-sm h-10"
@@ -597,7 +627,7 @@ export default function UsersPage() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border bg-surface-2">
-                {["User Account", "Status", "Role / Plan", "Recovery Contact", "Joined", "Actions"].map(h => (
+                {["User Account", "Storage Usage", "Plan & Renewal", "Shared Drives", "Follow-up", "Status", "Actions"].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -606,70 +636,145 @@ export default function UsersPage() {
               {paginated.length === 0 ? (
                 <EmptyState filtered={!!(search || roleFilter)} />
               ) : (
-                paginated.map((user, i) => (
-                  <motion.tr key={user.id}
-                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.025 }}
-                    className="border-b border-border hover:bg-blue-50/30 transition-colors group">
+                paginated.map((user, i) => {
+                  const storageLimit = user.storageLimit || ((user.planStorageGB || 500) * 1024 * 1024 * 1024);
+                  const storagePct = storageLimit > 0 ? Math.min(100, ((user.storageUsed || 0) / storageLimit) * 100) : 0;
+                  const isSoon = user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal <= 15 && user.daysUntilRenewal >= 0;
+                  const isOver = !!user.isOverdue || (user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal < 0);
 
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-bold shrink-0">
-                          {(user.name ?? user.email).charAt(0).toUpperCase()}
+                  return (
+                    <motion.tr key={user.id}
+                      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.025 }}
+                      className="border-b border-border hover:bg-surface-2/60 transition-colors group">
+
+                      {/* 1. User Account */}
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
+                            {(user.name ?? user.email).charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
+                            <p className="text-xs text-muted-foreground truncate max-w-[180px] font-mono">{user.email}</p>
+                            {user.phone ? (
+                              <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                <Phone className="w-3 h-3" /> {user.phone}
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
-                          <p className="text-xs text-muted-foreground truncate max-w-[180px]">{user.email}</p>
+                      </td>
+
+                      {/* 2. Storage Usage */}
+                      <td className="px-4 py-3.5 min-w-[170px]">
+                        <div className="space-y-1">
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="font-bold text-foreground">
+                              {formatBytes(user.storageUsed || 0)}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground font-medium">
+                              {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
+                            </span>
+                          </div>
+                          <div className="w-full bg-surface-3 rounded-full h-1.5 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                storagePct >= 90 ? "bg-red-500" : storagePct >= 75 ? "bg-amber-500" : "bg-primary"
+                              }`}
+                              style={{ width: `${Math.max(2, storagePct)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      {user.deletedAt ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30" title={`${daysLeft(user)} days to reactivate`}>
-                          Pending Deletion · {daysLeft(user)}d
-                        </span>
-                      ) : user.isDisabled ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
-                          Suspended
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
-                          Active
-                        </span>
-                      )}
-                    </td>
+                      {/* 3. Plan & Renewal */}
+                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
+                            {user.role === "ADMIN" && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30">Admin</span>
+                            )}
+                            {user.planMismatch && (
+                              <span title="Plan mismatch: latest order plan differs from workspace plan" className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 border border-amber-400 flex items-center justify-center text-amber-600 text-[9px] font-bold cursor-help">!</span>
+                            )}
+                          </div>
+                          {user.renewalDate ? (
+                            <div className="flex items-center gap-1.5 text-[11px]">
+                              <span className="text-muted-foreground">{new Date(user.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+                              {isOver ? (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">Overdue</span>
+                              ) : isSoon ? (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">{user.daysUntilRenewal}d left</span>
+                              ) : (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-medium bg-emerald-500/10 text-emerald-600">{user.daysUntilRenewal}d</span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground italic">No renewal set</span>
+                          )}
+                        </div>
+                      </td>
 
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs text-muted-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
-                        {user.role === "ADMIN" && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30">Admin</span>
+                      {/* 4. Shared Drives */}
+                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                        <button
+                          onClick={() => setUserSharedDrivesModal(user)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border/80 bg-surface-2 hover:bg-surface-3 transition-colors text-foreground font-medium text-xs group-hover:border-primary/40"
+                          title="Click to view user shared drives"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
+                          <span>{user.sharedDrivesCount || 0} Drives</span>
+                        </button>
+                      </td>
+
+                      {/* 5. Follow-up */}
+                      <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              user.followupStatus === "RENEWED"
+                                ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
+                                : user.followupStatus === "IN_DISCUSSION"
+                                ? "bg-purple-500/15 text-purple-600 border-purple-500/30"
+                                : user.followupStatus === "CONTACTED"
+                                ? "bg-blue-500/15 text-blue-600 border-blue-500/30"
+                                : user.followupStatus === "DECLINED"
+                                ? "bg-rose-500/15 text-rose-600 border-rose-500/30"
+                                : "bg-surface-3 text-muted-foreground border-border"
+                            }`}
+                          >
+                            {user.followupStatus || "PENDING"}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setRenewalUserModal(user)}
+                            className="h-7 px-2 text-[11px] text-primary hover:bg-primary/10 gap-1 font-semibold"
+                            title="Open Renewal Follow-up Console"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5" />
+                            <span>Follow-up</span>
+                          </Button>
+                        </div>
+                      </td>
+
+                      {/* 6. Status */}
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {user.deletedAt ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30" title={`${daysLeft(user)} days to reactivate`}>
+                            Pending Deletion · {daysLeft(user)}d
+                          </span>
+                        ) : user.isDisabled ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
+                            Suspended
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                            Active
+                          </span>
                         )}
-                        {user.planMismatch && (
-                          <span title="Plan mismatch: latest order plan differs from workspace plan" className="flex-shrink-0 w-4 h-4 rounded-full bg-amber-100 border border-amber-400 flex items-center justify-center text-amber-600 text-[9px] font-bold cursor-help">!</span>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-muted-foreground">
-                      {user.recoveryEmail ? (
-                        <div className="flex items-center gap-1 truncate max-w-[180px]">
-                          <Mail className="w-3 h-3 shrink-0 text-muted-foreground" />
-                          <span className="truncate">{user.recoveryEmail}</span>
-                        </div>
-                      ) : user.recoveryPhone ? (
-                        <div className="flex items-center gap-1 truncate">
-                          <Phone className="w-3 h-3 shrink-0 text-muted-foreground" />
-                          <span>{user.recoveryPhone}</span>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground/60 italic">—</span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {safeDistanceToNow(user.createdAt)}
-                    </td>
+                      </td>
 
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
                       <DropdownMenu>
@@ -681,6 +786,13 @@ export default function UsersPage() {
                         <DropdownMenuContent align="end" className="bg-card border-border w-52">
                           {user.role !== "DISTRIBUTOR" && (
                             <>
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
+                                <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up
+                              </DropdownMenuItem>
+                              <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
+                                <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
                               {userRights?.canEditProfile !== false && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setEditUserModal(user)}>
                                   <Edit2 className="w-3.5 h-3.5 text-primary" /> Edit Profile
@@ -815,8 +927,9 @@ export default function UsersPage() {
                       </DropdownMenu>
                     </td>
                   </motion.tr>
-                ))
-              )}
+                );
+              })
+            )}
             </tbody>
           </table>
         </div>
@@ -911,6 +1024,13 @@ export default function UsersPage() {
         open={!!userAuditLogsModal}
         user={userAuditLogsModal}
         onClose={() => setUserAuditLogsModal(null)}
+      />
+
+      <RenewalFollowupModal
+        open={!!renewalUserModal}
+        user={renewalUserModal}
+        onClose={() => setRenewalUserModal(null)}
+        onUpdated={fetchUsers}
       />
 
       <AlertDialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>

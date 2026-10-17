@@ -652,10 +652,19 @@ function PortalDashboard({ data, dist }: { data: any; dist: Distributor }) {
 function PortalCustomers({ data }: { data: any }) {
     const customers: any[] = data?.customers ?? [];
     const stats = data?.stats ?? {};
-    const [search, setSearch] = useState("");
-    const filtered = customers.filter((c: any) =>
-        !search || c.name?.toLowerCase().includes(search.toLowerCase()) || c.email?.toLowerCase().includes(search.toLowerCase())
-    );
+    const filtered = customers.filter((c: any) => {
+        if (!search) return true;
+        const q = search.toLowerCase().trim();
+        return (
+            (c.name ?? "").toLowerCase().includes(q) ||
+            (c.email ?? "").toLowerCase().includes(q) ||
+            (c.phone ?? "").toLowerCase().includes(q) ||
+            (c.plan ?? "").toLowerCase().includes(q) ||
+            (c.planName ?? "").toLowerCase().includes(q) ||
+            (c.status ?? "").toLowerCase().includes(q) ||
+            String(c.id ?? "").includes(q)
+        );
+    });
 
     return (
         <div className="space-y-6">
@@ -690,7 +699,7 @@ function PortalCustomers({ data }: { data: any }) {
                         <Search className="w-4 h-4 text-muted-foreground" />
                         <input
                             value={search} onChange={e => setSearch(e.target.value)}
-                            placeholder="Search by name or email…"
+                            placeholder="Search by name, email, phone, plan, or status…"
                             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                         />
                     </div>
@@ -1236,10 +1245,22 @@ export default function DistributorsPage() {
         </div>
     );
 
-    const filtered = distributors.filter(d =>
-        (!search || d.name.toLowerCase().includes(search.toLowerCase()) || d.email.toLowerCase().includes(search.toLowerCase())) &&
-        (!filterStatus || d.status === filterStatus)
-    );
+    const filtered = distributors.filter(d => {
+        if (filterStatus && d.status !== filterStatus) return false;
+        if (!search) return true;
+        const q = search.toLowerCase().trim();
+        return (
+            d.name.toLowerCase().includes(q) ||
+            d.email.toLowerCase().includes(q) ||
+            (d.phone ?? "").toLowerCase().includes(q) ||
+            (d.tier ?? "").toLowerCase().includes(q) ||
+            (d.referralCode ?? "").toLowerCase().includes(q) ||
+            (d.promoCode ?? "").toLowerCase().includes(q) ||
+            (d.status ?? "").toLowerCase().includes(q) ||
+            String(d.id).includes(q) ||
+            String(d.commissionPct).includes(q)
+        );
+    });
 
     const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
     const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -1316,7 +1337,7 @@ export default function DistributorsPage() {
             <div className="flex flex-wrap gap-3 items-center">
                 <div className="relative flex-1 min-w-[200px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <Input placeholder="Search by name or email…"
+                    <Input placeholder="Search by name, email, phone, tier, referral code, status…"
                         value={search} onChange={e => setSearch(e.target.value)}
                         className="pl-9 bg-surface-1 border-border h-9 text-sm" />
                 </div>

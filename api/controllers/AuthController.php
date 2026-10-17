@@ -120,20 +120,35 @@ class AuthController
 
     public function login(Request $req): void
     {
-        $email = strtolower(trim((string) ($req->body['email'] ?? '')));
-        $password = (string) ($req->body['password'] ?? '');
+        $loginInput = strtolower(trim((string) ($req->body['email'] ?? $req->body['username'] ?? '')));
+        $password   = (string) ($req->body['password'] ?? '');
 
-        if (!$email || !$password)
-            Response::error('Email and password are required', 400);
+        if (!$loginInput || !$password)
+            Response::error('Email or username and password are required', 400);
+
+        $usernameOnly = !str_contains($loginInput, '@');
 
         // ── Distributor login ─────────────────────────────────────────────────
-        $distributor = Database::queryOne(
-            'SELECT * FROM "Distributor" WHERE email = :e',
-            [':e' => $email]
-        );
+        if ($usernameOnly) {
+            $distributor = Database::queryOne(
+                'SELECT * FROM "Distributor" WHERE email = :raw OR email = :wmd OR email = :dom OR email LIKE :prefix OR displayEmail = :raw LIMIT 1',
+                [
+                    ':raw'    => $loginInput,
+                    ':wmd'    => $loginInput . '@webmydrive.com',
+                    ':dom'    => $loginInput . '@' . APP_DOMAIN,
+                    ':prefix' => $loginInput . '@%'
+                ]
+            );
+        } else {
+            $distributor = Database::queryOne(
+                'SELECT * FROM "Distributor" WHERE email = :e OR displayEmail = :e LIMIT 1',
+                [':e' => $loginInput]
+            );
+        }
+
         if ($distributor && $distributor['passwordHash']) {
             if (!password_verify($password, $distributor['passwordHash'])) {
-                AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
+                AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
                 Response::error('Invalid credentials', 401);
             }
             if (($distributor['status'] ?? '') === 'INACTIVE') {
@@ -146,7 +161,7 @@ class AuthController
                     Response::error('Your associated user account is disabled. Please contact support.', 403);
                 }
             }
-            AuditService::log('LOGIN', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR']);
+            AuditService::log('LOGIN', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR']);
             $token = JwtHelper::generateToken(-(int) $distributor['id'], 'DISTRIBUTOR');
             $userToken = null;
             if (!empty($distributor['linkedUserId'])) {
@@ -164,10 +179,26 @@ class AuthController
                     'distributorId' => (int) $distributor['id'],
                 ],
             ]);
+            return;
         }
 
         // ── Regular user login ────────────────────────────────────────────────
-        $user = Database::queryOne('SELECT * FROM "User" WHERE email = :e', [':e' => $email]);
+        if ($usernameOnly) {
+            $user = Database::queryOne(
+                'SELECT * FROM "User" WHERE email = :raw OR email = :wmd OR email = :dom OR email LIKE :prefix OR displayEmail = :raw LIMIT 1',
+                [
+                    ':raw'    => $loginInput,
+                    ':wmd'    => $loginInput . '@webmydrive.com',
+                    ':dom'    => $loginInput . '@' . APP_DOMAIN,
+                    ':prefix' => $loginInput . '@%'
+                ]
+            );
+        } else {
+            $user = Database::queryOne(
+                'SELECT * FROM "User" WHERE email = :e OR displayEmail = :e LIMIT 1',
+                [':e' => $loginInput]
+            );
+        }
         if (!$user || !$user['passwordHash']) {
             AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $email, 'status' => 'failed']);
             Response::error('Invalid credentials', 401);

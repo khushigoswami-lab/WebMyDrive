@@ -227,8 +227,16 @@ class AdminController
         $params = [];
 
         if ($search) {
-            $userWhere .= ' AND (u.email LIKE :s OR u.name LIKE :s)';
-            $params[':s'] = "%$search%";
+            $userWhere .= ' AND (u.email LIKE :s1 OR u.name LIKE :s2 OR u.phone LIKE :s3 OR u.recoveryEmail LIKE :s4 OR u.recoveryPhone LIKE :s5 OR u.referralCode LIKE :s6 OR p.name LIKE :s7 OR u.id LIKE :s8 OR u.role LIKE :s9)';
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
+            $params[':s7'] = "%$search%";
+            $params[':s8'] = "%$search%";
+            $params[':s9'] = "%$search%";
         }
 
         // Get total count for pagination
@@ -238,8 +246,15 @@ class AdminController
         );
 
         $users = Database::query(
-            "SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, p.name AS planName,
-                    (SELECT COUNT(*) FROM `ReferralLog` rl WHERE rl.refereeId = u.id LIMIT 1) AS wasReferred
+            "SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, w.renewalDate AS wsRenewalDate,
+                    w.billingPeriod AS wsBillingPeriod, w.autoRenew AS wsAutoRenew, w.graceExpiry AS wsGraceExpiry,
+                    p.name AS planName, p.storageGB AS planStorageGB,
+                    (SELECT COUNT(*) FROM `ReferralLog` rl WHERE rl.refereeId = u.id LIMIT 1) AS wasReferred,
+                    (SELECT uf.status FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupStatus,
+                    (SELECT uf.contactMethod FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupMethod,
+                    (SELECT uf.nextFollowupDate FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS nextFollowupDate,
+                    (SELECT uf.lastContactedAt FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS lastContactedAt,
+                    (SELECT uf.notes FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS latestFollowupNote
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
@@ -252,8 +267,14 @@ class AdminController
         $distParams = [];
         $distWhere = '1=1';
         if ($search) {
-            $distWhere = '(email LIKE :s OR name LIKE :s)';
-            $distParams[':s'] = "%$search%";
+            $distWhere = '(email LIKE :ds1 OR name LIKE :ds2 OR phone LIKE :ds3 OR company LIKE :ds4 OR referralCode LIKE :ds5 OR promoCode LIKE :ds6 OR id LIKE :ds7)';
+            $distParams[':ds1'] = "%$search%";
+            $distParams[':ds2'] = "%$search%";
+            $distParams[':ds3'] = "%$search%";
+            $distParams[':ds4'] = "%$search%";
+            $distParams[':ds5'] = "%$search%";
+            $distParams[':ds6'] = "%$search%";
+            $distParams[':ds7'] = "%$search%";
         }
 
         $distributors = Database::query(
@@ -270,27 +291,58 @@ class AdminController
             );
             $planMismatch = $latestOrder && $latestOrder['planId'] && (int)$latestOrder['planId'] !== (int)($u['wsPlanId'] ?? 0);
 
+            $planGb = (int) ($u['planStorageGB'] ?? 0);
+            $storageLimitBytes = (int) ($u['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
+            $storageUsedBytes  = (int) ($u['storageUsed'] ?? 0);
+            $storagePct = $storageLimitBytes > 0 ? round(($storageUsedBytes / $storageLimitBytes) * 100, 2) : 0;
+
+            $daysUntil = null;
+            $isOverdue = false;
+            if (!empty($u['wsRenewalDate'])) {
+                $renTime = strtotime($u['wsRenewalDate']);
+                $diffSec = $renTime - time();
+                $daysUntil = (int) round($diffSec / 86400);
+                $isOverdue = $diffSec < 0;
+            }
+
             $combined[] = [
-                'id'           => (int) $u['id'],
-                'name'         => $u['name'],
-                'email'        => $u['email'],
-                'role'         => $u['role'],
-                'walletBalance'=> (float) $u['walletBalance'],
-                'referralCode' => $u['referralCode'],
-                'plan'         => $u['planName'] ?? 'None',
-                'wsPlanId'     => (int) ($u['wsPlanId'] ?? 0),
-                'orderPlanId'  => $latestOrder ? (int)$latestOrder['planId'] : null,
-                'planMismatch' => $planMismatch,
-                'status'       => $u['wsStatus'] ?? 'NO_WORKSPACE',
-                'isDisabled'   => (bool) ($u['isDisabled'] ?? false),
-                'hasAdminAccess'=> (bool) ($u['hasAdminAccess'] ?? false),
-                'deletedAt'    => $u['deletedAt'] ?? null,
-                'phone'        => $u['phone'] ?? null,
-                'recoveryEmail'=> $u['recoveryEmail'] ?? null,
-                'recoveryPhone'=> $u['recoveryPhone'] ?? null,
-                'createdAt'    => $u['createdAt'],
-                'distributorId'=> $u['distributorId'] ?? null,
-                'source'       => ($u['distributorId'] ?? null) ? 'Distributor'
+                'id'                 => (int) $u['id'],
+                'name'               => $u['name'],
+                'email'              => $u['email'],
+                'role'               => $u['role'],
+                'walletBalance'      => (float) $u['walletBalance'],
+                'referralCode'       => $u['referralCode'],
+                'plan'               => $u['planName'] ?? 'None',
+                'planStorageGB'      => $planGb ?: 500,
+                'storageUsed'        => $storageUsedBytes,
+                'storageLimit'       => $storageLimitBytes,
+                'storagePercent'     => $storagePct,
+                'sharedDrivesCount'  => (int) ($u['sharedDrivesCount'] ?? 0),
+                'sharedDrivesStorage'=> (int) ($u['sharedDrivesStorage'] ?? 0),
+                'renewalDate'        => $u['wsRenewalDate'] ?? null,
+                'daysUntilRenewal'   => $daysUntil,
+                'isOverdue'          => $isOverdue,
+                'billingPeriod'      => $u['wsBillingPeriod'] ?? 'yearly',
+                'autoRenew'          => (bool) ($u['wsAutoRenew'] ?? false),
+                'graceExpiry'        => $u['wsGraceExpiry'] ?? null,
+                'followupStatus'     => $u['followupStatus'] ?? 'PENDING',
+                'followupMethod'     => $u['followupMethod'] ?? null,
+                'nextFollowupDate'   => $u['nextFollowupDate'] ?? null,
+                'lastContactedAt'    => $u['lastContactedAt'] ?? null,
+                'latestFollowupNote' => $u['latestFollowupNote'] ?? null,
+                'wsPlanId'           => (int) ($u['wsPlanId'] ?? 0),
+                'orderPlanId'        => $latestOrder ? (int)$latestOrder['planId'] : null,
+                'planMismatch'       => $planMismatch,
+                'status'             => $u['wsStatus'] ?? 'NO_WORKSPACE',
+                'isDisabled'         => (bool) ($u['isDisabled'] ?? false),
+                'hasAdminAccess'     => (bool) ($u['hasAdminAccess'] ?? false),
+                'deletedAt'          => $u['deletedAt'] ?? null,
+                'phone'              => $u['phone'] ?? null,
+                'recoveryEmail'      => $u['recoveryEmail'] ?? null,
+                'recoveryPhone'      => $u['recoveryPhone'] ?? null,
+                'createdAt'          => $u['createdAt'],
+                'distributorId'      => $u['distributorId'] ?? null,
+                'source'             => ($u['distributorId'] ?? null) ? 'Distributor'
                     : ($u['wasReferred'] ? 'User Referral' : 'Direct'),
             ];
         }
@@ -534,6 +586,8 @@ class AdminController
             Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN')
             Response::error('Cannot delete a SUPERADMIN account', 403);
+        if ($user['role'] === 'ADMIN' && ($req->user['role'] ?? '') !== 'SUPERADMIN')
+            Response::error('Only SUPERADMIN can delete an ADMIN account', 403);
         if (!empty($user['deletedAt']))
             Response::error('User is already pending deletion', 409);
 
@@ -1294,11 +1348,23 @@ class AdminController
         $status = (string) ($req->query['status'] ?? '');
         $skip = ($page - 1) * $limit;
 
+        $search = trim((string) ($req->query['search'] ?? ''));
+
         $where = '1=1';
         $params = [];
         if ($status) {
             $where .= ' AND o.status = :status';
             $params[':status'] = $status;
+        }
+
+        if ($search !== '') {
+            $where .= ' AND (u.email LIKE :s1 OR u.name LIKE :s2 OR o.gatewayTxId LIKE :s3 OR o.id LIKE :s4 OR o.status LIKE :s5 OR o.amount LIKE :s6)';
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
         }
 
         $total = (int) Database::scalar(
@@ -1843,8 +1909,14 @@ class AdminController
         // 'all' category shows all actions without category restriction
 
         if ($search !== '') {
-            $where .= " AND (a.action LIKE :search OR a.details LIKE :search OR a.ip LIKE :search OR u.email LIKE :search OR u.name LIKE :search)";
-            $params[':search'] = "%$search%";
+            $where .= " AND (a.action LIKE :s1 OR a.details LIKE :s2 OR a.ip LIKE :s3 OR u.email LIKE :s4 OR u.name LIKE :s5 OR u.role LIKE :s6 OR a.id LIKE :s7)";
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
+            $params[':s7'] = "%$search%";
         }
 
         $total = (int) Database::scalar(
@@ -2364,20 +2436,30 @@ class AdminController
 
     public function getUsersWithPlans(Request $req): void
     {
-        $search = trim((string)($req->query['search'] ?? ''));
-        $searchParam = $search ? "%{$search}%" : '%';
+        $search = trim((string) ($req->query['search'] ?? ''));
+        $where = "u.role = 'USER'";
+        $params = [];
+        if ($search !== '') {
+            $where .= " AND (u.email LIKE :s1 OR u.name LIKE :s2 OR u.phone LIKE :s3 OR u.recoveryEmail LIKE :s4 OR u.recoveryPhone LIKE :s5 OR p.name LIKE :s6 OR u.id LIKE :s7)";
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
+            $params[':s7'] = "%$search%";
+        }
 
         $rows = Database::query(
-            'SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
+            "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
                     w.planId, p.name AS planName, w.billingPeriod, w.renewalDate, w.status AS workspaceStatus
              FROM `User` u
-             LEFT JOIN `Workspace` w ON w.userId = u.id AND w.status = \'ACTIVE\'
-             LEFT JOIN "Plan" p ON p.id = w.planId
-             WHERE u.role = \'USER\'
-               AND (u.email LIKE :s1 OR u.name LIKE :s2)
+             LEFT JOIN `Workspace` w ON w.userId = u.id AND w.status = 'ACTIVE'
+             LEFT JOIN \"Plan\" p ON p.id = w.planId
+             WHERE $where
              ORDER BY u.createdAt DESC
-             LIMIT 200',
-            [':s1' => $searchParam, ':s2' => $searchParam]
+             LIMIT 200",
+            $params
         );
 
         Response::json($rows ?: []);
@@ -2739,10 +2821,16 @@ class AdminController
         $lastName  = $eu['lastName'] ?? '';
         $fullName  = trim("$firstName $lastName") ?: explode('@', $email)[0];
 
-        $basePass = preg_replace('/[^a-z0-9]/i', '', $firstName ?: explode('@', $email)[0]);
-        $plainPassword = ucfirst(strtolower($basePass)) . date('Y') . '!';
-        $passwordHash  = password_hash($plainPassword, PASSWORD_BCRYPT);
+        $fullName = trim((string)($req->body['name'] ?? '')) ?: $fullName;
+        $customPass = trim((string)($req->body['password'] ?? ''));
+        if ($customPass !== '') {
+            $plainPassword = $customPass;
+            $passwordHash  = password_hash($plainPassword, PASSWORD_BCRYPT);
+        }
+        $recoveryEmail = trim((string)($req->body['recoveryEmail'] ?? '')) ?: ($eu['recoveryEmail'] ?? null);
+        $recoveryPhone = trim((string)($req->body['recoveryPhone'] ?? '')) ?: ($eu['recoveryPhone'] ?? null);
 
+        $basePass = preg_replace('/[^a-z0-9]/i', '', $firstName ?: explode('@', $email)[0]);
         $baseRef     = strtoupper(preg_replace('/[^a-z0-9]/i', '', $basePass));
         $referralCode = substr($baseRef, 0, 12) . date('Y');
         // Ensure unique referral code
@@ -2768,14 +2856,22 @@ class AdminController
             [
                 ':name'     => $fullName,
                 ':email'    => $email,
-                ':recEmail' => $eu['recoveryEmail'] ?? null,
-                ':recPhone' => $eu['recoveryPhone'] ?? null,
+                ':recEmail' => $recoveryEmail,
+                ':recPhone' => $recoveryPhone,
                 ':hash'     => $passwordHash,
                 ':code'     => $referralCode,
                 ':actDate1' => $activationDate . ' 00:00:00',
                 ':actDate2' => $activationDate . ' 00:00:00',
             ]
         );
+
+        if ($recoveryEmail || $recoveryPhone) {
+            try {
+                GoogleWorkspaceService::updateRecovery($email, $recoveryEmail, $recoveryPhone);
+            } catch (Throwable $re) {
+                Logger::warn("[importExistingUser] Failed updating recovery on Google account: " . $re->getMessage());
+            }
+        }
 
         // Create Workspace with renewal date
         $wsStatus = (strtoupper($eu['status'] ?? 'ACTIVE') === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
@@ -2934,6 +3030,182 @@ class AdminController
         $fakeReq = clone $req;
         $fakeReq->body['ids'] = $ids;
         $this->bulkImportExistingUsers($fakeReq);
+    }
+
+    public function createManualExistingUser(Request $req): void
+    {
+        $rawEmail = strtolower(trim((string) ($req->body['email'] ?? $req->body['username'] ?? '')));
+        if (!$rawEmail) {
+            Response::error('Username or email is required', 400);
+        }
+
+        if (!str_contains($rawEmail, '@')) {
+            $email = $rawEmail . '@' . APP_DOMAIN;
+            $username = $rawEmail;
+        } else {
+            $email = $rawEmail;
+            $username = explode('@', $rawEmail)[0];
+        }
+
+        $existingUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
+        if ($existingUser) {
+            Response::error("An active user with email {$email} already exists.", 409);
+        }
+
+        $fullName = trim((string) ($req->body['name'] ?? '')) ?: $username;
+        $nameParts = explode(' ', $fullName, 2);
+        $firstName = $nameParts[0] ?? $username;
+        $lastName  = $nameParts[1] ?? '.';
+
+        $customPass = trim((string) ($req->body['password'] ?? ''));
+        $basePass = preg_replace('/[^a-z0-9]/i', '', $firstName ?: $username);
+        $defaultPass = ucfirst(strtolower($basePass)) . date('Y') . '!';
+        $plainPassword = $customPass ?: $defaultPass;
+        $passwordHash = password_hash($plainPassword, PASSWORD_BCRYPT);
+
+        $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? '')) ?: null;
+        $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? '')) ?: null;
+        $planId = !empty($req->body['planId']) ? (int) $req->body['planId'] : null;
+        $activationDate = (string) ($req->body['activationDate'] ?? date('Y-m-d'));
+        $lastPaymentDate = (string) ($req->body['lastPaymentDate'] ?? date('Y-m-d'));
+        $lastPaymentAmt = (float) ($req->body['lastPaymentAmount'] ?? 0);
+        $renewalDate = (string) ($req->body['renewalDate'] ?? date('Y-m-d', strtotime($lastPaymentDate . ' +1 year')));
+        $notes = (string) ($req->body['notes'] ?? '');
+        $status = strtoupper((string) ($req->body['status'] ?? 'ACTIVE')) === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
+        $ou = (string) ($req->body['ou'] ?? '/');
+
+        // Provision on Google Workspace (or link if already exists)
+        try {
+            GoogleWorkspaceService::createUser($email, $firstName, $lastName, $ou, $plainPassword);
+            if ($recoveryEmail || $recoveryPhone) {
+                try {
+                    GoogleWorkspaceService::updateRecovery($email, $recoveryEmail, $recoveryPhone);
+                } catch (Throwable $re) {
+                    Logger::warn("[createManualExistingUser] Failed to set recovery info: " . $re->getMessage());
+                }
+            }
+        } catch (Throwable $ge) {
+            $msg = $ge->getMessage();
+            if (!str_contains($msg, 'Entity already exists') && !str_contains($msg, 'duplicate')) {
+                Logger::warn("[createManualExistingUser] Google Workspace warning: " . $msg);
+            }
+        }
+
+        // Referral code
+        $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $basePass));
+        if (strlen($baseRef) < 4) $baseRef = str_pad($baseRef, 4, 'U');
+        else $baseRef = substr($baseRef, 0, 4);
+        $referralCode = $baseRef . date('Y');
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $conflict = Database::queryOne('SELECT id FROM `User` WHERE referralCode = :code', [':code' => $referralCode]);
+            if (!$conflict) break;
+            $referralCode = $baseRef . mt_rand(1000, 9999);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $userId = Database::insert(
+            'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
+             VALUES (:name, :email, :recEmail, :recPhone, :hash, \'USER\', :code, 0, 1, 1, :actDate1, :actDate2)',
+            [
+                ':name'     => $fullName,
+                ':email'    => $email,
+                ':recEmail' => $recoveryEmail,
+                ':recPhone' => $recoveryPhone,
+                ':hash'     => $passwordHash,
+                ':code'     => $referralCode,
+                ':actDate1' => $activationDate . ' 00:00:00',
+                ':actDate2' => $activationDate . ' 00:00:00',
+            ]
+        );
+
+        // Create Workspace
+        $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
+        Database::insert(
+            'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
+             VALUES (:uid, :domain, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
+            [
+                ':uid'     => $userId,
+                ':domain'  => $domainPart,
+                ':email'   => $email,
+                ':pid'     => $planId,
+                ':status'  => $status,
+                ':ou'      => $ou,
+                ':renewal' => $renewalDate . ' 00:00:00',
+                ':now1'    => $now,
+                ':now2'    => $now,
+            ]
+        );
+
+        // Historical order
+        if ($lastPaymentAmt > 0) {
+            Database::insert(
+                'INSERT INTO `Order` (userId, planId, amount, currency, status, paymentId, gatewayTxId, createdAt, updatedAt)
+                 VALUES (:uid, :pid, :amt, \'INR\', \'PAID\', :payId, \'MANUAL_IMPORT\', :payDate, :payDate)',
+                [
+                    ':uid'     => $userId,
+                    ':pid'     => $planId,
+                    ':amt'     => $lastPaymentAmt,
+                    ':payId'   => 'MANUAL-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
+                    ':payDate' => $lastPaymentDate . ' 12:00:00',
+                ]
+            );
+        }
+
+        // Upsert into ExistingUser
+        $existingRecord = Database::queryOne('SELECT id FROM `ExistingUser` WHERE username = :u', [':u' => $email]);
+        if ($existingRecord) {
+            Database::execute(
+                'UPDATE `ExistingUser` SET linkedUserId = :uid, firstName = :fn, lastName = :ln, activePlanId = :pid, status = :st, recoveryEmail = :re, recoveryPhone = :rp, notes = :notes, updatedAt = :now WHERE id = :id',
+                [
+                    ':uid'   => $userId,
+                    ':fn'    => $firstName,
+                    ':ln'    => $lastName,
+                    ':pid'   => $planId,
+                    ':st'    => $status,
+                    ':re'    => $recoveryEmail,
+                    ':rp'    => $recoveryPhone,
+                    ':notes' => $notes,
+                    ':now'   => $now,
+                    ':id'    => $existingRecord['id'],
+                ]
+            );
+            $euId = (int) $existingRecord['id'];
+        } else {
+            $euId = (int) Database::insert(
+                'INSERT INTO `ExistingUser` (username, firstName, lastName, status, activePlanId, ou, recoveryEmail, recoveryPhone, linkedUserId, notes, createdAt, updatedAt)
+                 VALUES (:u, :fn, :ln, :st, :pid, :ou, :re, :rp, :uid, :notes, :now1, :now2)',
+                [
+                    ':u'     => $email,
+                    ':fn'    => $firstName,
+                    ':ln'    => $lastName,
+                    ':st'    => $status,
+                    ':pid'   => $planId,
+                    ':ou'    => $ou,
+                    ':re'    => $recoveryEmail,
+                    ':rp'    => $recoveryPhone,
+                    ':uid'   => $userId,
+                    ':notes' => $notes,
+                    ':now1'  => $now,
+                    ':now2'  => $now,
+                ]
+            );
+        }
+
+        AuditService::log('MANUAL_USER_ADDED', null, $req->ip ?? '', [
+            'userId' => $userId,
+            'email'  => $email,
+            'planId' => $planId,
+            'status' => $status,
+        ]);
+
+        Response::json([
+            'success'       => true,
+            'id'            => $euId,
+            'userId'        => $userId,
+            'email'         => $email,
+            'plainPassword' => $plainPassword,
+            'message'       => "User {$email} successfully created with full details!",
+        ]);
     }
 
     // ── Assign user to distributor ─────────────────────────────────────────────
@@ -5030,6 +5302,524 @@ class AdminController
             'success'    => true,
             'defaultCc'  => $meta['defaultCc'] ?? [],
             'defaultBcc' => $meta['defaultBcc'] ?? [],
+        ]);
+    }
+
+    // ── Renewals & Storage Follow-ups ─────────────────────────────────────────
+
+    public function getRenewalsFollowups(Request $req): void
+    {
+        $limit  = min(500, max(1, (int) ($req->query['limit'] ?? 50)));
+        $skip   = max(0, (int) ($req->query['skip'] ?? 0));
+        $search = trim((string) ($req->query['search'] ?? ''));
+        $filter = trim((string) ($req->query['filter'] ?? 'all'));
+        $status = trim((string) ($req->query['status'] ?? ''));
+
+        $now = date('Y-m-d H:i:s');
+        $in7days = date('Y-m-d H:i:s', strtotime('+7 days'));
+        $in15days = date('Y-m-d H:i:s', strtotime('+15 days'));
+        $in30days = date('Y-m-d H:i:s', strtotime('+30 days'));
+
+        $where = "u.role != 'SUPERADMIN' AND u.deletedAt IS NULL";
+        $params = [];
+
+        if ($search !== '') {
+            $where .= " AND (u.name LIKE :s1 OR u.email LIKE :s2 OR u.phone LIKE :s3 OR u.recoveryEmail LIKE :s4 OR p.name LIKE :s5 OR uf.notes LIKE :s6 OR u.recoveryPhone LIKE :s7 OR u.id LIKE :s8 OR w.domainUsername LIKE :s9 OR u.referralCode LIKE :s10)";
+            $params[':s1'] = "%$search%";
+            $params[':s2'] = "%$search%";
+            $params[':s3'] = "%$search%";
+            $params[':s4'] = "%$search%";
+            $params[':s5'] = "%$search%";
+            $params[':s6'] = "%$search%";
+            $params[':s7'] = "%$search%";
+            $params[':s8'] = "%$search%";
+            $params[':s9'] = "%$search%";
+            $params[':s10'] = "%$search%";
+        }
+
+        if ($status !== '' && $status !== 'all') {
+            $where .= " AND uf.status = :fstatus";
+            $params[':fstatus'] = $status;
+        }
+
+        if ($filter === 'expiring_7') {
+            $where .= " AND w.renewalDate IS NOT NULL AND w.renewalDate BETWEEN '$now' AND '$in7days'";
+        } elseif ($filter === 'expiring_15') {
+            $where .= " AND w.renewalDate IS NOT NULL AND w.renewalDate BETWEEN '$now' AND '$in15days'";
+        } elseif ($filter === 'expiring_30') {
+            $where .= " AND w.renewalDate IS NOT NULL AND w.renewalDate BETWEEN '$now' AND '$in30days'";
+        } elseif ($filter === 'overdue') {
+            $where .= " AND w.renewalDate IS NOT NULL AND w.renewalDate < '$now'";
+        } elseif ($filter === 'high_storage') {
+            $where .= " AND (u.storageUsed > 0 AND u.storageLimit > 0 AND (u.storageUsed / u.storageLimit) >= 0.8)";
+        } elseif ($filter === 'pending_followup') {
+            $where .= " AND (uf.status IS NULL OR uf.status = 'PENDING' OR uf.status = 'IN_DISCUSSION')";
+        } elseif ($filter === 'renewed') {
+            $where .= " AND uf.status = 'RENEWED'";
+        }
+
+        // Summary KPI counts across all domain accounts
+        $kpiExpiring7 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in7days'"
+        );
+        $kpiExpiring15 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in15days'"
+        );
+        $kpiExpiring30 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in30days'"
+        );
+        $kpiOverdue = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND w.renewalDate IS NOT NULL AND w.renewalDate < '$now'"
+        );
+        $kpiHighStorage = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND u.storageUsed > 0 AND u.storageLimit > 0 AND (u.storageUsed / u.storageLimit) >= 0.8"
+        );
+        $kpiPendingFollowup = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `UserFollowup` uf ON uf.userId = u.id
+             WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND (uf.status IS NULL OR uf.status = 'PENDING' OR uf.status = 'IN_DISCUSSION')"
+        );
+        $kpiTotalStorageUsed = (float) (Database::scalar(
+            "SELECT SUM(u.storageUsed) FROM `User` u WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL"
+        ) ?? 0);
+        $kpiTotalSharedDrives = (int) Database::scalar(
+            "SELECT SUM(u.sharedDrivesCount) FROM `User` u WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL"
+        );
+
+        $totalFiltered = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `UserFollowup` uf ON uf.userId = u.id
+             WHERE $where",
+            $params
+        );
+
+        $rows = Database::query(
+            "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone, u.role, u.isDisabled, u.createdAt,
+                    u.storageUsed, u.storageLimit, u.sharedDrivesCount, u.sharedDrivesStorage,
+                    w.status AS wsStatus, w.renewalDate, w.billingPeriod, w.autoRenew, w.graceExpiry,
+                    p.name AS planName, p.storageGB AS planStorageGB,
+                    uf.id AS followupId, uf.status AS followupStatus, uf.contactMethod, uf.notes AS followupNotes,
+                    uf.nextFollowupDate, uf.lastContactedAt,
+                    a.name AS adminName
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             LEFT JOIN `UserFollowup` uf ON uf.userId = u.id
+             LEFT JOIN `User` a ON a.id = uf.adminId
+             WHERE $where
+             ORDER BY
+               CASE
+                 WHEN w.renewalDate IS NOT NULL AND w.renewalDate < '$now' THEN 1
+                 WHEN w.renewalDate IS NOT NULL AND w.renewalDate <= '$in7days' THEN 2
+                 WHEN w.renewalDate IS NOT NULL AND w.renewalDate <= '$in30days' THEN 3
+                 ELSE 4
+               END ASC,
+               w.renewalDate ASC,
+               u.createdAt DESC
+             LIMIT :lim OFFSET :skip",
+            array_merge($params, [':lim' => $limit, ':skip' => $skip])
+        );
+
+        $users = [];
+        foreach ($rows as $r) {
+            $planGb = (int) ($r['planStorageGB'] ?? 0);
+            $limitBytes = (int) ($r['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
+            $usedBytes  = (int) ($r['storageUsed'] ?? 0);
+            $storagePct = $limitBytes > 0 ? round(($usedBytes / $limitBytes) * 100, 2) : 0;
+
+            $daysUntil = null;
+            $isOverdue = false;
+            if (!empty($r['renewalDate'])) {
+                $renTime = strtotime($r['renewalDate']);
+                $diffSec = $renTime - time();
+                $daysUntil = (int) round($diffSec / 86400);
+                $isOverdue = $diffSec < 0;
+            }
+
+            $users[] = [
+                'id'                  => (int) $r['id'],
+                'name'                => $r['name'],
+                'email'               => $r['email'],
+                'phone'               => $r['phone'],
+                'recoveryEmail'       => $r['recoveryEmail'],
+                'recoveryPhone'       => $r['recoveryPhone'],
+                'role'                => $r['role'],
+                'status'              => $r['wsStatus'] ?? ($r['isDisabled'] ? 'SUSPENDED' : 'ACTIVE'),
+                'isDisabled'          => (bool) $r['isDisabled'],
+                'plan'                => $r['planName'] ?? '500GB Cloud Storage',
+                'planStorageGB'       => $planGb ?: 500,
+                'storageUsed'         => $usedBytes,
+                'storageLimit'        => $limitBytes,
+                'storagePercent'      => $storagePct,
+                'sharedDrivesCount'   => (int) ($r['sharedDrivesCount'] ?? 0),
+                'sharedDrivesStorage' => (int) ($r['sharedDrivesStorage'] ?? 0),
+                'renewalDate'         => $r['renewalDate'],
+                'daysUntilRenewal'    => $daysUntil,
+                'isOverdue'           => $isOverdue,
+                'billingPeriod'       => $r['billingPeriod'] ?? 'yearly',
+                'autoRenew'           => (bool) ($r['autoRenew'] ?? false),
+                'graceExpiry'         => $r['graceExpiry'],
+                'followup'            => [
+                    'id'               => $r['followupId'] ? (int) $r['followupId'] : null,
+                    'status'           => $r['followupStatus'] ?? 'PENDING',
+                    'contactMethod'    => $r['contactMethod'],
+                    'notes'            => $r['followupNotes'],
+                    'nextFollowupDate' => $r['nextFollowupDate'],
+                    'lastContactedAt'  => $r['lastContactedAt'],
+                    'adminName'        => $r['adminName'],
+                ],
+            ];
+        }
+
+        Response::json([
+            'summary' => [
+                'totalUsers'            => $totalFiltered,
+                'expiringIn7Days'       => $kpiExpiring7,
+                'expiringIn15Days'      => $kpiExpiring15,
+                'expiringIn30Days'      => $kpiExpiring30,
+                'overdue'               => $kpiOverdue,
+                'highStorage'           => $kpiHighStorage,
+                'pendingFollowups'      => $kpiPendingFollowup,
+                'totalStorageUsedBytes' => $kpiTotalStorageUsed,
+                'totalSharedDrives'     => $kpiTotalSharedDrives,
+            ],
+            'users'      => $users,
+            'total'      => $totalFiltered,
+            'page'       => (int) floor($skip / $limit) + 1,
+            'totalPages' => (int) ceil($totalFiltered / $limit),
+        ]);
+    }
+
+    public function getUserFollowups(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $user = Database::queryOne(
+            "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
+                    u.storageUsed, u.storageLimit, u.sharedDrivesCount, u.sharedDrivesStorage,
+                    w.renewalDate, w.billingPeriod, w.autoRenew, p.name AS planName, p.storageGB
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE u.id = :id",
+            [':id' => $userId]
+        );
+        if (!$user) Response::error('User not found', 404);
+
+        $followup = Database::queryOne(
+            "SELECT uf.*, a.name AS adminName FROM `UserFollowup` uf
+             LEFT JOIN `User` a ON a.id = uf.adminId
+             WHERE uf.userId = :uid",
+            [':uid' => $userId]
+        );
+
+        $notes = Database::query(
+            "SELECT ufn.*, COALESCE(a.name, ufn.adminName) AS adminName
+             FROM `UserFollowupNote` ufn
+             LEFT JOIN `User` a ON a.id = ufn.adminId
+             WHERE ufn.userId = :uid
+             ORDER BY ufn.createdAt DESC",
+            [':uid' => $userId]
+        );
+
+        Response::json([
+            'user'     => $user,
+            'followup' => $followup ?: [
+                'status'           => 'PENDING',
+                'contactMethod'    => null,
+                'notes'            => null,
+                'nextFollowupDate' => null,
+                'lastContactedAt'  => null,
+            ],
+            'notes'    => $notes,
+        ]);
+    }
+
+    public function saveUserFollowup(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $adminId = (int) ($req->user['userId'] ?? 0);
+        $adminUser = Database::queryOne('SELECT name FROM `User` WHERE id = :id', [':id' => $adminId]);
+        $adminName = $adminUser['name'] ?? 'Admin';
+
+        $status        = strtoupper(trim((string) ($req->body['status'] ?? 'PENDING')));
+        $contactMethod = strtoupper(trim((string) ($req->body['contactMethod'] ?? '')));
+        $note          = trim((string) ($req->body['note'] ?? ''));
+        $nextDate      = !empty($req->body['nextFollowupDate']) ? date('Y-m-d H:i:s', strtotime((string)$req->body['nextFollowupDate'])) : null;
+        $markContacted = !empty($req->body['markContacted']) || in_array($status, ['CONTACTED', 'IN_DISCUSSION'], true);
+        $phone         = trim((string) ($req->body['phone'] ?? ''));
+
+        if ($phone !== '') {
+            Database::execute('UPDATE `User` SET phone = :p WHERE id = :id', [':p' => $phone, ':id' => $userId]);
+        }
+
+        $validStatuses = ['PENDING', 'CONTACTED', 'IN_DISCUSSION', 'RENEWED', 'DECLINED', 'CHURNED'];
+        if (!in_array($status, $validStatuses, true)) {
+            $status = 'PENDING';
+        }
+
+        $existing = Database::queryOne('SELECT id, notes FROM `UserFollowup` WHERE userId = :uid', [':uid' => $userId]);
+        $now = date('Y-m-d H:i:s');
+        $followupId = 0;
+
+        if ($existing) {
+            $followupId = (int) $existing['id'];
+            $lastContacted = $markContacted ? $now : null;
+            $updateSql = 'UPDATE `UserFollowup` SET
+                adminId = :aid,
+                status = :st,
+                contactMethod = :cm,
+                notes = :nt,
+                nextFollowupDate = :nfd,
+                updatedAt = :now' . ($markContacted ? ', lastContactedAt = :lca' : '') . '
+                WHERE id = :id';
+            $params = [
+                ':aid' => $adminId,
+                ':st'  => $status,
+                ':cm'  => $contactMethod ?: null,
+                ':nt'  => $note ?: $existing['notes'],
+                ':nfd' => $nextDate,
+                ':now' => $now,
+                ':id'  => $followupId,
+            ];
+            if ($markContacted) {
+                $params[':lca'] = $lastContacted;
+            }
+            Database::execute($updateSql, $params);
+        } else {
+            $followupId = Database::insert(
+                'INSERT INTO `UserFollowup` (userId, adminId, status, contactMethod, notes, nextFollowupDate, lastContactedAt, createdAt, updatedAt)
+                 VALUES (:uid, :aid, :st, :cm, :nt, :nfd, :lca, :ca, :ua)',
+                [
+                    ':uid' => $userId,
+                    ':aid' => $adminId,
+                    ':st'  => $status,
+                    ':cm'  => $contactMethod ?: null,
+                    ':nt'  => $note ?: null,
+                    ':nfd' => $nextDate,
+                    ':lca' => $markContacted ? $now : null,
+                    ':ca'  => $now,
+                    ':ua'  => $now,
+                ]
+            );
+        }
+
+        if ($note !== '' || $status !== '') {
+            Database::insert(
+                'INSERT INTO `UserFollowupNote` (followupId, userId, adminId, adminName, note, status, contactMethod, createdAt)
+                 VALUES (:fid, :uid, :aid, :an, :note, :st, :cm, :now)',
+                [
+                    ':fid'  => $followupId,
+                    ':uid'  => $userId,
+                    ':aid'  => $adminId,
+                    ':an'   => $adminName,
+                    ':note' => $note ?: "Status updated to $status",
+                    ':st'   => $status,
+                    ':cm'   => $contactMethod ?: null,
+                    ':now'  => $now,
+                ]
+            );
+        }
+
+        AuditService::log('ADMIN_SAVED_USER_FOLLOWUP', $adminId, $req->ip, [
+            'targetUserId'  => $userId,
+            'status'        => $status,
+            'contactMethod' => $contactMethod,
+            'nextDate'      => $nextDate,
+        ]);
+
+        Response::json([
+            'success'    => true,
+            'followupId' => $followupId,
+            'status'     => $status,
+            'message'    => 'Follow-up saved successfully',
+        ]);
+    }
+
+    public function sendRenewalReminder(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $user = Database::queryOne(
+            "SELECT u.id, u.name, u.email, u.recoveryEmail, u.storageUsed, u.storageLimit,
+                    w.renewalDate, w.billingPeriod, p.name AS planName, p.storageGB, p.yearlyPrice, p.priceINR
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE u.id = :id",
+            [':id' => $userId]
+        );
+        if (!$user) Response::error('User not found', 404);
+
+        $adminId = (int) ($req->user['userId'] ?? 0);
+        $adminUser = Database::queryOne('SELECT name FROM `User` WHERE id = :id', [':id' => $adminId]);
+        $adminName = $adminUser['name'] ?? 'Support Team';
+
+        $planName = $user['planName'] ?? '500GB Cloud Storage';
+        $renewalDateStr = !empty($user['renewalDate']) ? date('d M Y', strtotime($user['renewalDate'])) : 'upcoming';
+        $usedGb = round(((int)($user['storageUsed'] ?? 0)) / (1024 * 1024 * 1024), 1);
+        $totalGb = (int)($user['storageGB'] ?? 500);
+
+        $destEmails = array_values(array_filter([$user['email'], $user['recoveryEmail'] ?? null]));
+        if (empty($destEmails)) {
+            Response::error('No valid recipient email on user account', 400);
+        }
+
+        $subject = "Urgent: WebMyDrive Plan Renewal Reminder ($planName)";
+        $renewUrl = (defined('SITE_URL') ? SITE_URL : 'https://test.webmydrive.com') . '/user/plans';
+
+        $htmlContent = "
+        <div style='font-family: Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;'>
+            <div style='text-align: center; margin-bottom: 24px;'>
+                <h1 style='color: #2563eb; font-size: 24px; font-weight: 800; margin: 0;'>WebMyDrive</h1>
+                <p style='color: #64748b; font-size: 13px; margin: 4px 0 0;'>Secure Google Workspace Cloud Storage</p>
+            </div>
+            <div style='background: #f8fafc; border-radius: 8px; padding: 20px; margin-bottom: 20px; border: 1px solid #e2e8f0;'>
+                <h2 style='font-size: 18px; margin: 0 0 12px; color: #0f172a;'>Hi " . htmlspecialchars($user['name'] ?: 'Valued Customer') . ",</h2>
+                <p style='font-size: 14px; line-height: 1.6; margin: 0 0 16px; color: #334155;'>
+                    This is a reminder from our team that your <strong>$planName</strong> is due for renewal on <strong>$renewalDateStr</strong>.
+                </p>
+                <div style='background: #ffffff; border-radius: 6px; padding: 12px; margin-bottom: 16px; border: 1px solid #cbd5e1;'>
+                    <p style='margin: 4px 0; font-size: 13px;'><strong>Storage Utilized:</strong> $usedGb GB of $totalGb GB</p>
+                    <p style='margin: 4px 0; font-size: 13px;'><strong>Renewal Due Date:</strong> $renewalDateStr</p>
+                    <p style='margin: 4px 0; font-size: 13px;'><strong>Status:</strong> Action Required</p>
+                </div>
+                <div style='text-align: center; margin: 24px 0;'>
+                    <a href='$renewUrl' style='display: inline-block; background: #2563eb; color: #ffffff; font-weight: 600; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 8px;'>Renew Your Plan Now →</a>
+                </div>
+            </div>
+            <p style='font-size: 12px; color: #64748b; line-height: 1.5; margin: 0;'>
+                If you have already processed your renewal or have questions regarding your plan or storage upgrades, please reply to this email or contact support.
+            </p>
+        </div>";
+
+        $plainContent = "Hi " . ($user['name'] ?: 'Customer') . ",\n\nYour WebMyDrive plan ($planName) is due for renewal on $renewalDateStr.\nStorage: $usedGb GB / $totalGb GB\n\nRenew your plan here: $renewUrl\n\nThank you,\nWebMyDrive Support Team";
+
+        $sentCount = 0;
+        foreach ($destEmails as $em) {
+            if (EmailService::send($em, $subject, $htmlContent, $plainContent)) {
+                $sentCount++;
+            }
+        }
+
+        if ($sentCount === 0) {
+            Response::error('Failed to send reminder email. Please verify mail service settings.', 500);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $existing = Database::queryOne('SELECT id, status FROM `UserFollowup` WHERE userId = :uid', [':uid' => $userId]);
+        $newStatus = ($existing && in_array($existing['status'], ['IN_DISCUSSION', 'RENEWED'], true))
+            ? $existing['status']
+            : 'CONTACTED';
+
+        if ($existing) {
+            Database::execute(
+                'UPDATE `UserFollowup` SET status = :st, contactMethod = :cm, lastContactedAt = :lca, updatedAt = :now WHERE id = :id',
+                [':st' => $newStatus, ':cm' => 'EMAIL', ':lca' => $now, ':now' => $now, ':id' => $existing['id']]
+            );
+            $fid = (int) $existing['id'];
+        } else {
+            $fid = Database::insert(
+                'INSERT INTO `UserFollowup` (userId, adminId, status, contactMethod, notes, lastContactedAt, createdAt, updatedAt)
+                 VALUES (:uid, :aid, :st, :cm, :nt, :lca, :ca, :ua)',
+                [
+                    ':uid' => $userId,
+                    ':aid' => $adminId,
+                    ':st'  => $newStatus,
+                    ':cm'  => 'EMAIL',
+                    ':nt'  => 'Automated renewal reminder email sent',
+                    ':lca' => $now,
+                    ':ca'  => $now,
+                    ':ua'  => $now,
+                ]
+            );
+        }
+
+        Database::insert(
+            'INSERT INTO `UserFollowupNote` (followupId, userId, adminId, adminName, note, status, contactMethod, createdAt)
+             VALUES (:fid, :uid, :aid, :an, :note, :st, :cm, :now)',
+            [
+                ':fid'  => $fid,
+                ':uid'  => $userId,
+                ':aid'  => $adminId,
+                ':an'   => $adminName,
+                ':note' => 'Sent renewal reminder email to: ' . implode(', ', $destEmails),
+                ':st'   => $newStatus,
+                ':cm'   => 'EMAIL',
+                ':now'  => $now,
+            ]
+        );
+
+        AuditService::log('ADMIN_SENT_RENEWAL_REMINDER', $adminId, $req->ip, [
+            'targetUserId' => $userId,
+            'recipients'   => $destEmails,
+            'plan'         => $planName,
+        ]);
+
+        Response::json([
+            'success'    => true,
+            'recipients' => $destEmails,
+            'message'    => 'Renewal reminder email sent successfully to ' . implode(', ', $destEmails),
+        ]);
+    }
+
+    public function syncUserStorage(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) Response::error('Invalid user ID', 400);
+
+        $wsEmail = $this->resolveWorkspaceEmailForUser($userId);
+        if (!$wsEmail) {
+            Response::error('User does not have an active Google Workspace account', 400);
+        }
+
+        $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
+        $usedBytes = $storageInfo ? (int) $storageInfo['used'] : 0;
+
+        $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
+        $driveCount = is_array($drives) ? count($drives) : 0;
+        $driveStorage = 0;
+        if (is_array($drives)) {
+            foreach ($drives as $d) {
+                $driveStorage += (int) ($d['storageUsed'] ?? 0);
+            }
+        }
+
+        Database::execute(
+            'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds WHERE id = :id',
+            [
+                ':used' => $usedBytes,
+                ':sdc'  => $driveCount,
+                ':sds'  => $driveStorage,
+                ':id'   => $userId,
+            ]
+        );
+
+        Response::json([
+            'success'             => true,
+            'storageUsed'         => $usedBytes,
+            'sharedDrivesCount'   => $driveCount,
+            'sharedDrivesStorage' => $driveStorage,
+            'breakdown'           => $storageInfo ? [
+                'drive'      => $storageInfo['drive'],
+                'driveTrash' => $storageInfo['driveTrash'],
+                'mail'       => $storageInfo['mail'],
+            ] : null,
+            'drives'              => $drives ?? [],
         ]);
     }
 }

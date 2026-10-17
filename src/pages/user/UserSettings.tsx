@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { APP_DOMAIN } from "@/lib/api-config";
+import { getGoogleAppAuthUrl } from "@/lib/utils";
 import {
     Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle
@@ -885,7 +886,7 @@ export default function UserSettings() {
             return;
         }
 
-        let finalMembers = [...driveMembers];
+        const finalMembers = [...driveMembers];
         const pendingEmail = memberInputEmail.trim();
         if (pendingEmail && pendingEmail.includes("@") && pendingEmail.includes(".")) {
             if (!finalMembers.some(m => m.email.toLowerCase() === pendingEmail.toLowerCase())) {
@@ -1620,7 +1621,7 @@ export default function UserSettings() {
                                                 <Link to="/user/plans">Upgrade Plan</Link>
                                             </Button>
                                             <Button size="sm" variant="outline" className="h-8 text-xs border-red-500/30 text-red-600 hover:bg-red-500/10" asChild>
-                                                <a href="https://drive.google.com/drive/quota" target="_blank" rel="noopener noreferrer">
+                                                <a href={getGoogleAppAuthUrl("https://drive.google.com/drive/quota", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
                                                     Clean Up Drive <ExternalLink className="w-3.5 h-3.5 ml-1" />
                                                 </a>
                                             </Button>
@@ -1760,7 +1761,7 @@ export default function UserSettings() {
                                                         size="sm"
                                                         className="text-xs gap-1.5 h-8 text-primary hover:text-primary"
                                                     >
-                                                        <a href="https://drive.google.com/drive/u/0/shared-drives" target="_blank" rel="noopener noreferrer">
+                                                        <a href={getGoogleAppAuthUrl("https://drive.google.com/drive/shared-drives", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
                                                             <span>View all in Drive</span>
                                                             <ExternalLink className="w-3.5 h-3.5" />
                                                         </a>
@@ -1792,7 +1793,7 @@ export default function UserSettings() {
                                                                     </div>
                                                                     <div className="flex items-center gap-2 shrink-0">
                                                                         <Button asChild size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
-                                                                            <a href={`https://drive.google.com/drive/u/0/folders/${d.id}`} target="_blank" rel="noopener noreferrer">
+                                                                            <a href={getGoogleAppAuthUrl(`https://drive.google.com/drive/folders/${d.id}`, user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
                                                                                 <span>Open in Drive</span>
                                                                                 <ExternalLink className="w-3.5 h-3.5" />
                                                                             </a>
@@ -1869,7 +1870,7 @@ export default function UserSettings() {
                                         asChild
                                         className="gap-2 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm w-full sm:w-auto"
                                     >
-                                        <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+                                        <a href={getGoogleAppAuthUrl("https://drive.google.com", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
                                             <span>Open Google Drive</span>
                                             <ExternalLink className="w-4 h-4" />
                                         </a>
@@ -1929,7 +1930,7 @@ export default function UserSettings() {
                                                 size="sm"
                                                 className="gap-2"
                                             >
-                                                <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+                                                <a href={getGoogleAppAuthUrl("https://drive.google.com", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
                                                     <ExternalLink className="w-4 h-4" /> Open Google Drive
                                                 </a>
                                             </Button>
@@ -1980,7 +1981,7 @@ export default function UserSettings() {
                                                         <td className="py-3 px-4 text-right text-muted-foreground tabular-nums">{formatBytes(d.storageUsed)}</td>
                                                         <td className="py-3 px-4 text-right">
                                                             <a
-                                                                href={`https://drive.google.com/drive/u/0/folders/${d.id}`}
+                                                                href={getGoogleAppAuthUrl(`https://drive.google.com/drive/folders/${d.id}`, user.workspaceEmail || user.email)}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-border hover:border-primary/50 text-xs font-medium text-foreground hover:text-primary transition-colors bg-surface-1"
