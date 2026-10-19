@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import {
   Download, CheckCircle2, Loader2, Copy,
   Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload, Zap,
-  UserPlus, Search, Eye, EyeOff,
+  UserPlus, Search, Eye, EyeOff, Edit2, KeyRound, ShieldCheck, Calendar, CreditCard, Sparkles, Mail, Phone,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -635,6 +635,291 @@ function AddManualUserModal({
   );
 }
 
+// ── Edit Current / Existing User Modal ───────────────────────────────────────
+
+function EditExistingUserModal({
+  user,
+  plans,
+  open,
+  onClose,
+  onDone,
+}: {
+  user: ExistingUser | null;
+  plans: Plan[];
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [status, setStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryPhone, setRecoveryPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [renewalDate, setRenewalDate] = useState("");
+  const [ou, setOu] = useState("/");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setName(user.fullName || user.username.split("@")[0]);
+      setPlanId(user.activePlanId ? String(user.activePlanId) : "");
+      setStatus(user.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE");
+      setRecoveryEmail(user.recoveryEmail ?? "");
+      setRecoveryPhone(user.recoveryPhone ?? "");
+      setPassword("");
+      setShowPassword(false);
+      setRenewalDate(user.googleCreatedAt ? addOneYear(user.googleCreatedAt.slice(0, 10)) : today());
+      setOu(user.ou ?? "/");
+      setNotes(user.notes ?? "");
+    }
+  }, [user]);
+
+  if (!open || !user) return null;
+
+  const handleGeneratePassword = () => {
+    const raw = (name || user.username || "User").replace(/[^a-zA-Z0-9]/g, "");
+    const base = raw ? raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase() : "User";
+    const pass = `${base}${new Date().getFullYear()}!${Math.floor(100 + Math.random() * 900)}`;
+    setPassword(pass);
+    setShowPassword(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload: any = {
+        name: name.trim(),
+        planId: planId ? parseInt(planId) : null,
+        status,
+        recoveryEmail: recoveryEmail.trim() || null,
+        recoveryPhone: recoveryPhone.trim() || null,
+        ou: ou.trim() || "/",
+        notes: notes.trim(),
+      };
+      if (renewalDate) {
+        payload.renewalDate = renewalDate;
+      }
+      if (password.trim()) {
+        payload.password = password.trim();
+      }
+
+      const res = await api.put(`/admin/existing-users/${user.id}`, payload);
+      toast.success(res.message || "User details updated successfully!");
+      if (res.googleSynced) {
+        toast.info("Changes synchronized with Google Workspace");
+      }
+      onDone();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update user");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Edit2 className="w-5 h-5 text-primary" />
+            Edit User: {user.username}
+          </DialogTitle>
+          <DialogDescription>
+            Modify account credentials, plan allocation, renewal dates, and Google Workspace security details.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+          {/* Section 1: User & Login Details */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider">Account Credentials</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Full Name</Label>
+                <Input
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="e.g. John Doe"
+                  className="h-9 text-sm bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Account Email (Google Workspace)</Label>
+                <Input
+                  value={user.username}
+                  disabled
+                  className="h-9 text-sm font-mono bg-muted/50 cursor-not-allowed opacity-80"
+                />
+              </div>
+            </div>
+
+            {/* Password Reset */}
+            <div className="border-t border-border/60 pt-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-500" />
+                  Reset Password (optional)
+                </Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGeneratePassword}
+                  className="h-6 text-[11px] gap-1 px-2 border-border"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-500" />
+                  Generate Strong Password
+                </Button>
+              </div>
+              <div className="relative">
+                <Input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Leave blank to keep current password unchanged"
+                  className="h-9 text-sm font-mono pr-10 bg-background"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Updates both portal login credentials and Google Workspace account password.
+              </p>
+            </div>
+          </div>
+
+          {/* Section 2: Backup ID & Recovery Info */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Backup ID &amp; Recovery Info
+              </p>
+              <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">
+                Google Recovery Sync
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+                  Backup ID (Recovery Email)
+                </Label>
+                <Input
+                  type="email"
+                  value={recoveryEmail}
+                  onChange={e => setRecoveryEmail(e.target.value)}
+                  placeholder="personal@gmail.com"
+                  className="h-9 text-sm bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-muted-foreground" />
+                  Backup Phone (Recovery Mobile)
+                </Label>
+                <Input
+                  type="tel"
+                  value={recoveryPhone}
+                  onChange={e => setRecoveryPhone(e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="h-9 text-sm bg-background"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Plan, Renewal & Status */}
+          <div className="bg-surface-2/60 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border space-y-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <CreditCard className="w-3.5 h-3.5 text-primary" /> Plan &amp; Subscription Details
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Allocated Plan</Label>
+                <select
+                  value={planId}
+                  onChange={e => setPlanId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">— No plan selected —</option>
+                  {plans.map(p => (
+                    <option key={p.id} value={String(p.id)}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+                  Renewal Date
+                </Label>
+                <Input
+                  type="date"
+                  value={renewalDate}
+                  onChange={e => setRenewalDate(e.target.value)}
+                  className="h-9 text-sm bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Account Status</Label>
+                <select
+                  value={status}
+                  onChange={e => setStatus(e.target.value as any)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="ACTIVE">ACTIVE (Enabled)</option>
+                  <option value="SUSPENDED">SUSPENDED (Disabled)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Org Unit & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Organizational Unit (OU)</Label>
+              <Input
+                value={ou}
+                onChange={e => setOu(e.target.value)}
+                placeholder="/ or /Users"
+                className="h-9 text-sm bg-background"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Admin Notes (optional)</Label>
+              <Input
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                placeholder="Internal notes about this user…"
+                className="h-9 text-sm bg-background"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-border">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving} className="gap-2 min-w-32 text-xs">
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+              {saving ? "Saving Changes…" : "Save Changes"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ImportUsersPage() {
@@ -646,6 +931,7 @@ export default function ImportUsersPage() {
   const [search, setSearch] = useState("");
   const [modalUser, setModalUser] = useState<ExistingUser | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editExistingUser, setEditExistingUser] = useState<ExistingUser | null>(null);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -779,6 +1065,15 @@ export default function ImportUsersPage() {
           setShowResults(true);
           load();
         }}
+      />
+
+      {/* Edit Current / Existing User modal */}
+      <EditExistingUserModal
+        user={editExistingUser}
+        plans={plans}
+        open={!!editExistingUser}
+        onClose={() => setEditExistingUser(null)}
+        onDone={load}
       />
 
       {/* Header */}
@@ -915,7 +1210,7 @@ export default function ImportUsersPage() {
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Plan</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">OU</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Last Sign In</th>
-                  <th className="px-4 py-3 w-28"></th>
+                  <th className="px-4 py-3 text-right font-medium text-muted-foreground w-40">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -952,15 +1247,27 @@ export default function ImportUsersPage() {
                         : <span className="italic">Never</span>}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setModalUser(u)}
-                        className="gap-1.5 h-7 text-xs"
-                      >
-                        <Download className="w-3 h-3" />
-                        Import
-                      </Button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditExistingUser(u)}
+                          className="gap-1 h-7 text-xs text-muted-foreground hover:text-foreground"
+                          title="Edit user details (Backup ID, password, plan, status, etc.)"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setModalUser(u)}
+                          className="gap-1.5 h-7 text-xs"
+                        >
+                          <Download className="w-3 h-3" />
+                          Import
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -986,6 +1293,7 @@ export default function ImportUsersPage() {
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Plan</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Portal Account</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Imported</th>
+                  <th className="px-4 py-3 text-right font-medium text-muted-foreground w-28">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1020,6 +1328,17 @@ export default function ImportUsersPage() {
                       {u.importedAt
                         ? safeDistanceToNow(u.importedAt)
                         : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditExistingUser(u)}
+                        className="gap-1.5 h-7 text-xs"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        Edit
+                      </Button>
                     </td>
                   </tr>
                 ))}

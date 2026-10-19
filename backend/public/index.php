@@ -198,6 +198,7 @@ $router->post('/api/admin/existing-users/:id/import', [AdminController::class, '
 $router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/create-manual', [AdminController::class, 'createManualExistingUser'], $adminOnly);
+$router->put('/api/admin/existing-users/:id', [AdminController::class, 'updateExistingUser'], $adminOnly);
 $router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
 $router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
 $router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);

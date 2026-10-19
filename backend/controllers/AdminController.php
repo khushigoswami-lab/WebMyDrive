@@ -884,7 +884,10 @@ class AdminController
         $firstName = trim((string) ($req->body['firstName'] ?? ''));
         $lastName  = trim((string) ($req->body['lastName']  ?? ''));
         $fullName  = trim((string) ($req->body['name'] ?? "$firstName $lastName"));
-        $phone     = trim((string) ($req->body['phone'] ?? '')) ?: null;
+        if (!$fullName && ($firstName || $lastName)) {
+            $fullName = trim("$firstName $lastName");
+        }
+        $phone         = trim((string) ($req->body['phone'] ?? '')) ?: null;
         $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? '')) ?: null;
         $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? '')) ?: null;
 
@@ -892,18 +895,85 @@ class AdminController
             Response::error('Invalid recovery email address format', 400);
         }
 
+        $planId      = !empty($req->body['planId']) ? (int) $req->body['planId'] : null;
+        $renewalDate = !empty($req->body['renewalDate']) ? date('Y-m-d H:i:s', strtotime((string)$req->body['renewalDate'])) : null;
+        $customPass  = trim((string) ($req->body['password'] ?? ''));
+        $status      = isset($req->body['status']) ? (strtoupper(trim((string)$req->body['status'])) === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE') : null;
+
         $now = date('Y-m-d H:i:s');
-        Database::execute(
-            'UPDATE `User` SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
-            [
-                ':name'  => $fullName ?: $user['name'],
-                ':phone' => $phone,
-                ':re'    => $recoveryEmail,
-                ':rp'    => $recoveryPhone,
-                ':now'   => $now,
-                ':id'    => $id,
-            ]
-        );
+        $userUpdateSql = 'UPDATE `User` SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now';
+        $userParams = [
+            ':name'  => $fullName ?: $user['name'],
+            ':phone' => $phone,
+            ':re'    => $recoveryEmail,
+            ':rp'    => $recoveryPhone,
+            ':now'   => $now,
+            ':id'    => $id,
+        ];
+
+        if ($status !== null) {
+            $userUpdateSql .= ', isDisabled = :dis';
+            $userParams[':dis'] = ($status === 'SUSPENDED') ? 1 : 0;
+        }
+
+        if ($customPass !== '' && strlen($customPass) >= 6) {
+            $userUpdateSql .= ', passwordHash = :pass';
+            $userParams[':pass'] = password_hash($customPass, PASSWORD_BCRYPT);
+        }
+
+        if ($planId) {
+            $planRow = Database::queryOne('SELECT storageGB FROM `Plan` WHERE id = :pid', [':pid' => $planId]);
+            if ($planRow && (int)$planRow['storageGB'] > 0) {
+                $userUpdateSql .= ', storageLimit = :slim';
+                $userParams[':slim'] = (int)$planRow['storageGB'] * 1024 * 1024 * 1024;
+            }
+        }
+
+        $userUpdateSql .= ' WHERE id = :id';
+        Database::execute($userUpdateSql, $userParams);
+
+        // Update Workspace (planId, renewalDate, status)
+        $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1', [':uid' => $id]);
+        if ($ws) {
+            $wsSql = 'UPDATE `Workspace` SET updatedAt = :now';
+            $wsParams = [':now' => $now, ':wid' => $ws['id']];
+            if ($planId) {
+                $wsSql .= ', planId = :pid';
+                $wsParams[':pid'] = $planId;
+            }
+            if ($renewalDate) {
+                $wsSql .= ', renewalDate = :rd';
+                $wsParams[':rd'] = $renewalDate;
+            }
+            if ($status !== null) {
+                $wsSql .= ', status = :st';
+                $wsParams[':st'] = $status;
+            }
+            $wsSql .= ' WHERE id = :wid';
+            Database::execute($wsSql, $wsParams);
+        }
+
+        // Sync to ExistingUser record if exists
+        $eu = Database::queryOne('SELECT id FROM `ExistingUser` WHERE linkedUserId = :uid OR username = :em', [':uid' => $id, ':em' => $user['email']]);
+        if ($eu) {
+            $euSql = 'UPDATE `ExistingUser` SET recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now';
+            $euParams = [':re' => $recoveryEmail, ':rp' => $recoveryPhone, ':now' => $now, ':euid' => $eu['id']];
+            if ($firstName || $lastName) {
+                $euSql .= ', firstName = :fn, lastName = :ln';
+                $euParams[':fn'] = $firstName ?: explode('@', $user['email'])[0];
+                $euParams[':ln'] = $lastName;
+            }
+            if ($planId) {
+                $euSql .= ', activePlanId = :pid';
+                $euParams[':pid'] = $planId;
+            }
+            if ($status !== null) {
+                $euSql .= ', status = :st';
+                $euParams[':st'] = $status;
+            }
+            $euSql .= ' WHERE id = :euid';
+            Database::execute($euSql, $euParams);
+        }
 
         // Sync to Google Workspace if provisioned
         $wsEmail = $user['email'];
@@ -918,6 +988,16 @@ class AdminController
             if ($recoveryEmail || $recoveryPhone) {
                 GoogleWorkspaceService::updateRecovery($wsEmail, $recoveryEmail, $recoveryPhone);
             }
+            if ($customPass !== '' && strlen($customPass) >= 8) {
+                GoogleWorkspaceService::updatePassword($wsEmail, $customPass);
+            }
+            if ($status !== null) {
+                if ($status === 'SUSPENDED') {
+                    GoogleWorkspaceService::suspendUser($wsEmail);
+                } else {
+                    GoogleWorkspaceService::unsuspendUser($wsEmail);
+                }
+            }
             $googleSynced = true;
         }
 
@@ -925,6 +1005,9 @@ class AdminController
             'targetUserId' => $id,
             'email'        => $user['email'],
             'name'         => $fullName,
+            'planId'       => $planId,
+            'status'       => $status,
+            'passwordReset'=> $customPass !== '',
             'googleSynced' => $googleSynced,
         ]);
 
@@ -3463,6 +3546,164 @@ class AdminController
             'email'         => $email,
             'plainPassword' => $plainPassword,
             'message'       => "User {$email} successfully created with full details!",
+        ]);
+    }
+
+    public function updateExistingUser(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('Existing user ID required', 400);
+
+        $caller = $req->user;
+        $callerRole = strtoupper($caller['role'] ?? '');
+        if ($callerRole !== 'SUPERADMIN') {
+            $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
+            if (empty($callerRights['canEditProfile'])) {
+                Response::error('Forbidden: You do not have permission to edit users', 403);
+            }
+        }
+
+        $eu = Database::queryOne('SELECT * FROM `ExistingUser` WHERE id = :id', [':id' => $id]);
+        if (!$eu) Response::error('ExistingUser record not found', 404);
+
+        $fullName  = trim((string) ($req->body['name'] ?? ''));
+        $firstName = trim((string) ($req->body['firstName'] ?? ''));
+        $lastName  = trim((string) ($req->body['lastName']  ?? ''));
+        if ($fullName && (!$firstName && !$lastName)) {
+            $parts = explode(' ', $fullName, 2);
+            $firstName = $parts[0] ?? '';
+            $lastName  = $parts[1] ?? '';
+        }
+        if (!$fullName && ($firstName || $lastName)) {
+            $fullName = trim("$firstName $lastName");
+        }
+
+        $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? '')) ?: null;
+        $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? '')) ?: null;
+        if ($recoveryEmail && !filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Invalid recovery email address format', 400);
+        }
+
+        $planId      = !empty($req->body['planId']) ? (int) $req->body['planId'] : ($eu['activePlanId'] ? (int)$eu['activePlanId'] : null);
+        $status      = strtoupper(trim((string) ($req->body['status'] ?? $eu['status'] ?? 'ACTIVE')));
+        $status      = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+        $ou          = trim((string) ($req->body['ou'] ?? $eu['ou'] ?? '/')) ?: '/';
+        $notes       = trim((string) ($req->body['notes'] ?? $eu['notes'] ?? ''));
+        $renewalDate = !empty($req->body['renewalDate']) ? date('Y-m-d H:i:s', strtotime((string)$req->body['renewalDate'])) : null;
+        $customPass  = trim((string) ($req->body['password'] ?? ''));
+
+        $now = date('Y-m-d H:i:s');
+
+        // 1. Update ExistingUser table
+        Database::execute(
+            'UPDATE `ExistingUser` SET firstName = :fn, lastName = :ln, recoveryEmail = :re, recoveryPhone = :rp, activePlanId = :pid, status = :st, ou = :ou, notes = :nt, updatedAt = :now WHERE id = :id',
+            [
+                ':fn'  => $firstName ?: $eu['firstName'],
+                ':ln'  => $lastName ?: $eu['lastName'],
+                ':re'  => $recoveryEmail,
+                ':rp'  => $recoveryPhone,
+                ':pid' => $planId,
+                ':st'  => $status,
+                ':ou'  => $ou,
+                ':nt'  => $notes,
+                ':now' => $now,
+                ':id'  => $id,
+            ]
+        );
+
+        // 2. If linked to portal User, update User & Workspace
+        $linkedId = $eu['linkedUserId'];
+        if (!$linkedId) {
+            $portalUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $eu['username']]);
+            if ($portalUser) {
+                $linkedId = (int) $portalUser['id'];
+                Database::execute('UPDATE `ExistingUser` SET linkedUserId = :uid WHERE id = :id', [':uid' => $linkedId, ':id' => $id]);
+            }
+        }
+
+        if ($linkedId) {
+            // Update User
+            $userUpdateSql = 'UPDATE `User` SET name = :name, recoveryEmail = :re, recoveryPhone = :rp, isDisabled = :dis, updatedAt = :now';
+            $userParams = [
+                ':name' => $fullName ?: ($eu['firstName'] . ' ' . $eu['lastName']),
+                ':re'   => $recoveryEmail,
+                ':rp'   => $recoveryPhone,
+                ':dis'  => ($status === 'SUSPENDED') ? 1 : 0,
+                ':now'  => $now,
+                ':uid'  => $linkedId,
+            ];
+            if ($customPass !== '' && strlen($customPass) >= 6) {
+                $userUpdateSql .= ', passwordHash = :pass';
+                $userParams[':pass'] = password_hash($customPass, PASSWORD_BCRYPT);
+            }
+            if ($planId) {
+                $planRow = Database::queryOne('SELECT storageGB FROM `Plan` WHERE id = :pid', [':pid' => $planId]);
+                if ($planRow && (int)$planRow['storageGB'] > 0) {
+                    $userUpdateSql .= ', storageLimit = :slim';
+                    $userParams[':slim'] = (int)$planRow['storageGB'] * 1024 * 1024 * 1024;
+                }
+            }
+            $userUpdateSql .= ' WHERE id = :uid';
+            Database::execute($userUpdateSql, $userParams);
+
+            // Update Workspace
+            $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1', [':uid' => $linkedId]);
+            if ($ws) {
+                $wsSql = 'UPDATE `Workspace` SET status = :st, orgUnitPath = :ou, updatedAt = :now';
+                $wsParams = [
+                    ':st'  => $status,
+                    ':ou'  => $ou,
+                    ':now' => $now,
+                    ':wid' => $ws['id'],
+                ];
+                if ($planId) {
+                    $wsSql .= ', planId = :pid';
+                    $wsParams[':pid'] = $planId;
+                }
+                if ($renewalDate) {
+                    $wsSql .= ', renewalDate = :rd';
+                    $wsParams[':rd'] = $renewalDate;
+                }
+                $wsSql .= ' WHERE id = :wid';
+                Database::execute($wsSql, $wsParams);
+            }
+        }
+
+        // 3. Sync to Google Workspace if provisioned
+        $wsEmail = $eu['username'];
+        $googleSynced = false;
+        if (GoogleWorkspaceService::isProvisioned($wsEmail)) {
+            if ($firstName || $lastName) {
+                GoogleWorkspaceService::updateName($wsEmail, $firstName ?: explode('@', $wsEmail)[0], $lastName);
+            }
+            if ($recoveryEmail || $recoveryPhone) {
+                GoogleWorkspaceService::updateRecovery($wsEmail, $recoveryEmail, $recoveryPhone);
+            }
+            if ($customPass !== '' && strlen($customPass) >= 8) {
+                GoogleWorkspaceService::updatePassword($wsEmail, $customPass);
+            }
+            if ($status === 'SUSPENDED') {
+                GoogleWorkspaceService::suspendUser($wsEmail);
+            } else {
+                GoogleWorkspaceService::unsuspendUser($wsEmail);
+            }
+            $googleSynced = true;
+        }
+
+        AuditService::log('ADMIN_EXISTING_USER_UPDATED', $req->user['userId'] ?? null, $req->ip, [
+            'existingUserId' => $id,
+            'username'       => $eu['username'],
+            'linkedUserId'   => $linkedId,
+            'planId'         => $planId,
+            'status'         => $status,
+            'passwordReset'  => $customPass !== '',
+            'googleSynced'   => $googleSynced,
+        ]);
+
+        Response::json([
+            'success'      => true,
+            'message'      => 'User updated successfully',
+            'googleSynced' => $googleSynced,
         ]);
     }
 
