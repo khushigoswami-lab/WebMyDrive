@@ -126,7 +126,7 @@ export default function AdminLogin() {
                 <input
                   id="admin-email"
                   type="email"
-                  placeholder={`admin@${APP_DOMAIN}`}
+                  placeholder="admin@webmydrive.com"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   autoComplete="username"

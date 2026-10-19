@@ -41,7 +41,7 @@ function env(string $key, mixed $default = null): mixed
 define('APP_ENV',            env('NODE_ENV', 'development'));    // 'production' | 'development'
 define('APP_PORT',           (int) env('PORT', 4000));
 define('ALLOWED_ORIGINS',    env('ALLOWED_ORIGINS', ''));        // comma-separated list
-define('APP_DOMAIN',         env('APP_DOMAIN', 'edgecom.co.in')); // Default domain for the app
+define('APP_DOMAIN',         env('APP_DOMAIN', 'webmydrive.com')); // Default domain for the app
 
 // ── Database (MySQL) ─────────────────────────────────────────────────────────
 define('DB_HOST',     env('DB_HOST', 'localhost'));

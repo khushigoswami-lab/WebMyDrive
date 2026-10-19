@@ -100,7 +100,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         if (isAdmin) sessionStorage.setItem("wmd_admin_auth", "true");
 
         const rawEmail = data?.user?.email || prev.email;
-        const wsEmail = data?.user?.workspaceEmail || (rawEmail && (rawEmail.includes("@webmydrive.com") || rawEmail.includes("@edgecom.co.in")) ? rawEmail : null);
+        const wsEmail = data?.user?.workspaceEmail || (rawEmail && rawEmail.includes("@webmydrive.com") ? rawEmail : null);
 
         setUser((prev) => ({
             ...prev,

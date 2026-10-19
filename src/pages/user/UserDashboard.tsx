@@ -176,7 +176,7 @@ export default function UserDashboard() {
     const isProOrEnterprise = /pro|professional|premium|enterprise/i.test(currentPlanName);
     const isHighestPlan = currentPlanName.toLowerCase().includes("enterprise plus");
 
-    const targetGoogleEmail = user.workspaceEmail || (user.email && (user.email.includes("@webmydrive.com") || user.email.includes("@edgecom.co.in")) ? user.email : user.email);
+    const targetGoogleEmail = user.workspaceEmail || (user.email && user.email.includes("@webmydrive.com") ? user.email : user.email);
 
     const getGoogleAppUrl = (url: string) => {
         return getGoogleAppAuthUrl(url, targetGoogleEmail);

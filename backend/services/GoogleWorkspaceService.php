@@ -745,7 +745,7 @@ class GoogleWorkspaceService
             $client->setApplicationName('WebMyDrive');
             $client->setAuthConfig(self::getCredentialsFile());
             $client->setScopes(['https://www.googleapis.com/auth/admin.directory.user']);
-            $client->setSubject('support@edgecom.co.in');
+            $client->setSubject(self::getAdminEmail());
             $service = new Google_Service_Directory($client);
 
             $user    = $service->users->get($workspaceEmail, ['fields' => 'isEnrolledIn2Sv']);
@@ -830,7 +830,7 @@ class GoogleWorkspaceService
                 $createdAt = $u->getCreationTime();
 
                 $username = strtolower($u->getPrimaryEmail());
-                if (!str_ends_with($username, '@' . APP_DOMAIN) && !str_ends_with($username, '@webmydrive.com')) {
+                if (!str_ends_with($username, '@webmydrive.com')) {
                     continue;
                 }
 

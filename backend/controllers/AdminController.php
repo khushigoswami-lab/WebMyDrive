@@ -248,7 +248,7 @@ class AdminController
 
         // Get total count for pagination
         $totalUsers = (int) Database::scalar(
-            "SELECT COUNT(*) FROM `User` u WHERE $userWhere",
+            "SELECT COUNT(*) FROM `User` u LEFT JOIN `Workspace` w ON w.userId = u.id LEFT JOIN `Plan` p ON p.id = w.planId WHERE $userWhere",
             $params
         );
 
@@ -2980,7 +2980,7 @@ class AdminController
 
         foreach ($googleUsers as $gu) {
             $email = strtolower(trim($gu['username']));
-            if (!$email) continue;
+            if (!$email || !str_ends_with($email, '@webmydrive.com')) continue;
 
             $existing = Database::queryOne(
                 'SELECT id, linkedUserId FROM `ExistingUser` WHERE username = :u',
@@ -3080,10 +3080,11 @@ class AdminController
     public function getExistingUsers(Request $req): void
     {
         $rows = Database::query(
-            'SELECT eu.*, p.name AS planName
+            "SELECT eu.*, p.name AS planName
              FROM `ExistingUser` eu
              LEFT JOIN `Plan` p ON p.id = eu.activePlanId
-             ORDER BY eu.status ASC, eu.firstName ASC'
+             WHERE eu.username LIKE '%@webmydrive.com'
+             ORDER BY eu.status ASC, eu.firstName ASC"
         );
 
         $pending = [];

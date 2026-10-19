@@ -287,9 +287,9 @@ class AuthController
         } catch (Throwable $ignored) {}
 
         $workspaceEmail = null;
-        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || str_contains($user['email'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
+        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
             $workspaceEmail = $user['email'];
-        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || str_contains($user['displayEmail'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
+        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
             $workspaceEmail = $user['displayEmail'];
         }
         if (!$workspaceEmail && !empty($user['email'])) {
@@ -537,14 +537,14 @@ class AuthController
         ] : null;
 
         $workspaceEmail = null;
-        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || str_contains($user['email'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
+        if (!empty($user['email']) && (str_contains($user['email'], '@webmydrive.com') || (defined('APP_DOMAIN') && str_contains($user['email'], '@' . APP_DOMAIN)))) {
             $workspaceEmail = $user['email'];
         } elseif (!empty($user['wsMeta'])) {
             $meta = @json_decode($user['wsMeta'], true) ?: [];
             if (!empty($meta['email'])) {
                 $workspaceEmail = $meta['email'];
             }
-        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || str_contains($user['displayEmail'], '@edgecom.co.in') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
+        } elseif (!empty($user['displayEmail']) && (str_contains($user['displayEmail'], '@webmydrive.com') || (defined('APP_DOMAIN') && str_contains($user['displayEmail'], '@' . APP_DOMAIN)))) {
             $workspaceEmail = $user['displayEmail'];
         }
         if (!$workspaceEmail && !empty($user['email'])) {
