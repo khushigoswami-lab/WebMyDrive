@@ -248,7 +248,10 @@ class AdminController
 
         // Get total count for pagination
         $totalUsers = (int) Database::scalar(
-            "SELECT COUNT(*) FROM `User` u LEFT JOIN `Workspace` w ON w.userId = u.id LEFT JOIN `Plan` p ON p.id = w.planId WHERE $userWhere",
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE $userWhere",
             $params
         );
 
@@ -274,7 +277,7 @@ class AdminController
         $distParams = [];
         $distWhere = '1=1';
         if ($search) {
-            $distWhere = '(email LIKE :ds1 OR name LIKE :ds2 OR phone LIKE :ds3 OR company LIKE :ds4 OR referralCode LIKE :ds5 OR promoCode LIKE :ds6 OR id LIKE :ds7)';
+            $distWhere = '(email LIKE :ds1 OR name LIKE :ds2 OR displayEmail LIKE :ds3 OR referralCode LIKE :ds4 OR tier LIKE :ds5 OR gstin LIKE :ds6 OR id LIKE :ds7)';
             $distParams[':ds1'] = "%$search%";
             $distParams[':ds2'] = "%$search%";
             $distParams[':ds3'] = "%$search%";
@@ -1688,7 +1691,9 @@ class AdminController
         }
 
         $total = (int) Database::scalar(
-            "SELECT COUNT(*) FROM \"Order\" o WHERE $where",
+            "SELECT COUNT(*) FROM \"Order\" o
+             LEFT JOIN \"User\" u ON u.id = o.userId
+             WHERE $where",
             $params
         );
 
@@ -5909,7 +5914,7 @@ class AdminController
         $params = [];
 
         if ($search !== '') {
-            $where .= " AND (u.name LIKE :s1 OR u.email LIKE :s2 OR u.phone LIKE :s3 OR u.recoveryEmail LIKE :s4 OR p.name LIKE :s5 OR uf.notes LIKE :s6 OR u.recoveryPhone LIKE :s7 OR u.id LIKE :s8 OR w.domainUsername LIKE :s9 OR u.referralCode LIKE :s10)";
+            $where .= " AND (u.name LIKE :s1 OR u.email LIKE :s2 OR u.phone LIKE :s3 OR u.recoveryEmail LIKE :s4 OR p.name LIKE :s5 OR uf.notes LIKE :s6 OR u.recoveryPhone LIKE :s7 OR u.id LIKE :s8 OR u.referralCode LIKE :s9)";
             $params[':s1'] = "%$search%";
             $params[':s2'] = "%$search%";
             $params[':s3'] = "%$search%";
@@ -5919,7 +5924,6 @@ class AdminController
             $params[':s7'] = "%$search%";
             $params[':s8'] = "%$search%";
             $params[':s9'] = "%$search%";
-            $params[':s10'] = "%$search%";
         }
 
         if ($status !== '' && $status !== 'all') {
@@ -5987,6 +5991,7 @@ class AdminController
         $totalFiltered = (int) Database::scalar(
             "SELECT COUNT(*) FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
              LEFT JOIN `UserFollowup` uf ON uf.userId = u.id
              WHERE $where",
             $params
