@@ -12,6 +12,9 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { APP_DOMAIN } from "@/lib/api-config";
+
+// Domain appended when someone signs in with just a username
+const LOGIN_DOMAIN = "webmydrive.com";
 import { WmdLogo } from "@/components/WmdLogo";
 
 
@@ -81,7 +84,9 @@ export default function Login() {
     };
 
     const getLoginEmail = () => {
-        return username.trim().toLowerCase();
+        const u = username.trim().toLowerCase();
+        if (u.includes("@")) return u;
+        return u + "@" + LOGIN_DOMAIN;
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
@@ -96,6 +101,11 @@ export default function Login() {
         const ref = pendingRef || localStorage.getItem("wmd_pending_ref");
         localStorage.removeItem("wmd_pending_ref");
         setPendingRef(null);
+
+        // Clear stale role tokens from any previous session in this browser
+        localStorage.removeItem("wmd_dist_token");
+        localStorage.removeItem("wmd_user_token");
+        sessionStorage.removeItem("wmd_admin_auth");
 
         if (role === "ADMIN" || role === "SUPERADMIN") {
             sessionStorage.setItem("wmd_admin_auth", "true");
@@ -262,8 +272,10 @@ export default function Login() {
         <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
             {/* Tech grid pattern & subtle ambient glow */}
             <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
-            <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-500/10 dark:bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-indigo-500/10 dark:bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#0b8fb8]/10 dark:bg-[#0b8fb8]/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-[#c0246a]/10 dark:bg-[#c0246a]/15 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="absolute top-1/3 left-1/2 w-72 h-72 bg-[#fda02f]/10 dark:bg-[#fda02f]/10 rounded-full blur-3xl pointer-events-none" />
 
             {/* Top theme switch */}
             <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
@@ -277,7 +289,8 @@ export default function Login() {
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className={`relative z-10 w-full max-w-md ${shake ? "animate-shake" : ""}`}
             >
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+                <div className="relative overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+                    <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f]" />
 
                     {/* Referral banner */}
                     {mode === "login" && pendingRef && (
@@ -312,7 +325,7 @@ export default function Login() {
                                     <WmdLogo size="md" />
                                 </div>
                             ) : (
-                                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/25 flex items-center justify-center">
+                                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#0b8fb8] to-[#c0246a] text-white shadow-lg shadow-[#0b8fb8]/25 flex items-center justify-center">
                                     <KeyRound className="w-7 h-7" />
                                 </div>
                             )}
@@ -355,20 +368,23 @@ export default function Login() {
                         <form onSubmit={handleLogin} className="space-y-4">
                             {/* Email or User ID */}
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Username or Email</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">User ID</Label>
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder="e.g. username or user@webmydrive.com"
+                                        placeholder="yourname"
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.trim())}
+                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
                                         autoComplete="username"
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
+                                    <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
+                                        @{LOGIN_DOMAIN}
+                                    </span>
                                 </div>
                             </div>
 
@@ -376,11 +392,11 @@ export default function Login() {
                             <div className="space-y-1.5">
                                 <div className="flex items-center justify-between">
                                     <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Password</Label>
-                                    <button type="button" onClick={enterForgot} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer">
+                                    <button type="button" onClick={enterForgot} className="text-xs font-semibold text-[#0b8fb8] dark:text-[#4cc6ee] hover:text-[#086b8c] dark:hover:text-[#4cc6ee] transition-colors cursor-pointer">
                                         Forgot Password?
                                     </button>
                                 </div>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Lock className="w-4 h-4" />
                                     </span>
@@ -405,7 +421,7 @@ export default function Login() {
 
                             <Button
                                 type="submit"
-                                className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-base shadow-lg shadow-blue-500/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
+                                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-extrabold text-base shadow-lg shadow-[#0b8fb8]/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
                                 disabled={loading}
                             >
                                 {loading ? (
@@ -427,19 +443,22 @@ export default function Login() {
                     {mode === "forgot" && forgotStep === 1 && (
                         <form onSubmit={handleRequestOtp} className="space-y-4">
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your Email or WebMyDrive ID</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your WebMyDrive ID</Label>
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder={`e.g. user@${APP_DOMAIN}`}
+                                        placeholder="yourname"
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.trim())}
+                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
+                                    <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
+                                        @{LOGIN_DOMAIN}
+                                    </span>
                                 </div>
                             </div>
 
@@ -463,7 +482,7 @@ export default function Login() {
                             <div className="pt-1 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-base shadow-lg shadow-blue-500/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
                                     disabled={loading || !username.trim()}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send OTP"}
@@ -484,13 +503,13 @@ export default function Login() {
                     {/* ── Forgot password — Step 2: OTP + New password ── */}
                     {mode === "forgot" && forgotStep === 2 && (
                         <form onSubmit={handleVerifyOtp} className="space-y-4">
-                            <div className="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800 text-xs sm:text-sm text-center text-slate-700 dark:text-slate-300">
-                                OTP sent to <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{forgotMaskedEmail}</span>
+                            <div className="p-3.5 rounded-xl bg-[#0b8fb8]/10 dark:bg-[#086b8c]/40 border border-[#0b8fb8]/80 dark:border-[#086b8c] text-xs sm:text-sm text-center text-slate-700 dark:text-slate-300">
+                                OTP sent to <span className="font-mono font-bold text-[#0b8fb8] dark:text-[#4cc6ee]">{forgotMaskedEmail}</span>
                             </div>
 
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">6-Digit Verification Code</Label>
-                                <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-13 flex items-center">
+                                <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-13 flex items-center">
                                     <input
                                         type="text"
                                         inputMode="numeric"
@@ -506,7 +525,7 @@ export default function Login() {
 
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">New Password</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Lock className="w-4 h-4" />
                                     </span>
@@ -530,7 +549,7 @@ export default function Login() {
 
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Confirm Password</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Lock className="w-4 h-4" />
                                     </span>
@@ -548,7 +567,7 @@ export default function Login() {
                             <div className="pt-1 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-base shadow-lg shadow-blue-500/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
                                     disabled={loading}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Reset Password"}
@@ -556,7 +575,7 @@ export default function Login() {
                                 <button
                                     type="button"
                                     onClick={() => { setForgotStep(1); setError(""); setForgotNoRecovery(false); }}
-                                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 text-center hover:underline cursor-pointer"
+                                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-[#0b8fb8] text-center hover:underline cursor-pointer"
                                     disabled={loading}
                                 >
                                     Didn't receive it? Send again
@@ -579,7 +598,7 @@ export default function Login() {
                         <form onSubmit={handleForceChange} className="space-y-4">
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">New Password</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Lock className="w-4 h-4" />
                                     </span>
@@ -603,7 +622,7 @@ export default function Login() {
 
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Confirm Password</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Lock className="w-4 h-4" />
                                     </span>
@@ -621,7 +640,7 @@ export default function Login() {
                             <div className="pt-2 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-base shadow-lg shadow-blue-500/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
                                     disabled={loading}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save & Continue"}
@@ -641,10 +660,6 @@ export default function Login() {
 
                     {/* Trust footer & admin switcher */}
                     <div className="mt-7 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2 text-center">
-                        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>256-Bit SSL Encrypted • WebMyDrive Portal</span>
-                        </div>
                         <div className="flex items-center justify-center gap-3 text-xs text-slate-400 pt-1">
                             <button
                                 type="button"
@@ -653,18 +668,9 @@ export default function Login() {
                             >
                                 Back to Home
                             </button>
-                            <span>•</span>
-                            <a
-                                href="/admin/login"
-                                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                            >
-                                Admin Login
-                            </a>
                         </div>
                     </div>
                 </div>
-
-                <p className="text-center mt-6 text-xs text-slate-400 dark:text-slate-500">© 2026 WebMyDrive. All rights reserved.</p>
             </motion.div>
         </div>
     );

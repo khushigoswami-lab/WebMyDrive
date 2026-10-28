@@ -218,11 +218,7 @@ export function Footer() {
         </div>
 
         {/* Bottom Bar */}
-        <div className="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>
-            &copy; {new Date().getFullYear()} WebMyDrive • TechnoDoc Services. All rights reserved.
-          </p>
-
+        <div className="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-center sm:justify-end gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-5">
             <a href="#" className="hover:text-slate-400 transition-colors">Privacy</a>
             <span>•</span>

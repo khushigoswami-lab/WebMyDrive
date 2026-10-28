@@ -19,38 +19,6 @@ function randomCode(): string {
 export default function UserReferrals() {
     const { user } = useUser();
 
-    const isAlsoDistributor = !!localStorage.getItem("wmd_dist_token");
-
-    const switchToDistributor = (destination: string) => {
-        const distToken = localStorage.getItem("wmd_dist_token");
-        if (!distToken) return;
-        localStorage.setItem("wmd_user_token", localStorage.getItem("token") || "");
-        localStorage.setItem("token", distToken);
-        sessionStorage.setItem("wmd_user_role", "distributor");
-        window.location.href = import.meta.env.BASE_URL.replace(/\/$/, "") + destination;
-    };
-
-    if (isAlsoDistributor) {
-        return (
-            <UserLayout>
-                <div className="max-w-xl mx-auto py-16 px-4 flex flex-col items-center text-center gap-6">
-                    <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-                        <Users className="w-8 h-8 text-primary" />
-                    </div>
-                    <div>
-                        <h2 className="text-xl font-bold text-foreground mb-2">You're a Distributor</h2>
-                        <p className="text-sm text-muted-foreground max-w-sm">
-                            Your referral network, commission history, and referral link are managed in your Distributor panel — not here.
-                        </p>
-                    </div>
-                    <Button onClick={() => switchToDistributor("/distributor/referrals")} className="gap-2">
-                        <ArrowRightLeft className="w-4 h-4" />
-                        Switch to Distributor Panel
-                    </Button>
-                </div>
-            </UserLayout>
-        );
-    }
     const [copied, setCopied] = useState(false);
     const linkRef = useRef<HTMLInputElement>(null);
 
@@ -182,7 +150,7 @@ export default function UserReferrals() {
                     {[
                         { label: "Total Wallet Credits", value: `₹${walletBalance.toFixed(2)}`, icon: Wallet, color: "text-green-600", bg: "bg-green-100 dark:bg-green-900/30" },
                         { label: "Successful Referrals", value: `${totalReferrals}`, icon: Users, color: "text-primary", bg: "bg-primary/10" },
-                        { label: "Credit Rate", value: "5%", icon: TrendingUp, color: "text-indigo-500", bg: "bg-indigo-100 dark:bg-indigo-900/30" }
+                        { label: "Credit Rate", value: "5%", icon: TrendingUp, color: "text-brand-magenta", bg: "bg-brand-magenta/10 dark:bg-brand-magenta/30" }
                     ].map((stat, i) => (
                         <Card key={i} className="border-border shadow-sm">
                             <CardContent className="p-6 flex items-center gap-4">
@@ -478,8 +446,8 @@ export default function UserReferrals() {
                                                 <Badge
                                                     variant="outline"
                                                     className={ref.level === 2
-                                                        ? "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/30 dark:text-violet-300"
-                                                        : "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-300"
+                                                        ? "bg-brand-magenta/10 text-brand-magenta border-brand-magenta/20 dark:bg-brand-magenta/30 dark:text-brand-magenta"
+                                                        : "bg-primary/10 text-primary-dim border-primary/20 dark:bg-primary/30 dark:text-primary-glow"
                                                     }
                                                 >
                                                     {ref.levelLabel || (ref.level === 2 ? "Upline (L2)" : "Direct (L1)")}

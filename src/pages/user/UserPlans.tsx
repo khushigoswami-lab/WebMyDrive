@@ -158,6 +158,12 @@ export default function UserPlans() {
     const [upgradePreviewLoading, setUpgradePreviewLoading] = useState(false);
     const [upgradePaymentLoading, setUpgradePaymentLoading] = useState(false);
     const [useWallet, setUseWallet] = useState(true);
+    const [customWalletAmount, setCustomWalletAmount] = useState<string>("");
+    const [showInlineVoucher, setShowInlineVoucher] = useState(false);
+    const [inlineVoucherCode, setInlineVoucherCode] = useState("");
+    const [inlineVoucherPreview, setInlineVoucherPreview] = useState<any>(null);
+    const [inlineVoucherLoading, setInlineVoucherLoading] = useState(false);
+    const [inlineVoucherRedeeming, setInlineVoucherRedeeming] = useState(false);
 
     // Downgrade modal
     const [downgradeTargetPlan, setDowngradeTargetPlan] = useState<Plan | null>(null);
@@ -264,7 +270,7 @@ export default function UserPlans() {
                         setAppliedCode("");
                         setCodeInput("");
                     }
-                } catch { }
+                } catch { /* ignore */ }
             } else if (initialRef && !discount) {
                 validatePromoCode(initialRef, true);
             }
@@ -284,8 +290,12 @@ export default function UserPlans() {
 
     const originalPriceFor = (plan: Plan) => {
         const shortName = getShortPlanName(plan.name);
-        const monthlyBase = plan.priceMonthlyINR ?? MONTHLY_BASE_PRICES[shortName] ?? MONTHLY_BASE_PRICES[plan.name] ?? plan.price;
-        return isYearly ? roundDiscountedPrice(monthlyBase as number) : monthlyBase;
+        const monthlyBase = Number(plan.priceMonthlyINR ?? MONTHLY_BASE_PRICES[shortName] ?? MONTHLY_BASE_PRICES[plan.name] ?? plan.price);
+        const rawAnnual = Number(plan.priceINR) || 0;
+        const yearlyPerMonth = rawAnnual > 0
+            ? Math.round((rawAnnual < monthlyBase ? rawAnnual * 12 : rawAnnual) / 12)
+            : roundDiscountedPrice(monthlyBase);
+        return isYearly ? yearlyPerMonth : monthlyBase;
     };
 
     const discountedPrice = (plan: Plan) => {
@@ -322,15 +332,60 @@ export default function UserPlans() {
         setUpgradeAppliedPromo(code);
     };
 
+    const handleInlineCheckVoucher = async () => {
+        const clean = inlineVoucherCode.trim().toUpperCase();
+        if (!clean) return toast.error("Enter a voucher code first");
+        setInlineVoucherLoading(true);
+        setInlineVoucherPreview(null);
+        try {
+            const data = await api.get(`/user/preview-voucher?code=${encodeURIComponent(clean)}`);
+            setInlineVoucherPreview(data);
+            toast.success(`Voucher verified: ₹${Number(data.value).toLocaleString("en-IN")}`);
+        } catch (e: any) {
+            toast.error(e?.message || "Invalid or expired voucher code");
+        } finally {
+            setInlineVoucherLoading(false);
+        }
+    };
+
+    const handleInlineRedeemVoucher = async () => {
+        if (!inlineVoucherPreview?.code) return;
+        setInlineVoucherRedeeming(true);
+        try {
+            const res = await api.post("/user/redeem-voucher", { code: inlineVoucherPreview.code });
+            toast.success(`🎉 ₹${res.credited?.toLocaleString("en-IN")} credited to your wallet!`);
+            setInlineVoucherCode("");
+            setInlineVoucherPreview(null);
+            setShowInlineVoucher(false);
+            setUseWallet(true);
+            setCustomWalletAmount("");
+            if (upgradeTargetPlan) {
+                await fetchUpgradePreview(upgradeTargetPlan.id, upgradeBillingPeriod, upgradeAppliedPromo);
+            }
+            if (refreshUser) await refreshUser();
+        } catch (e: any) {
+            toast.error(e?.message || "Failed to redeem voucher");
+        } finally {
+            setInlineVoucherRedeeming(false);
+        }
+    };
+
     const handleUpgradePayment = async () => {
         if (!upgradeTargetPlan || !upgradePreview) return;
         setUpgradePaymentLoading(true);
         try {
+            const maxPossible = Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal);
+            const parsedCustom = customWalletAmount.trim() !== "" ? Math.max(0, Number(customWalletAmount)) : null;
+            const effectiveWalletAmount = useWallet
+                ? (parsedCustom !== null ? Math.min(parsedCustom, maxPossible) : maxPossible)
+                : 0;
+
             const initData = await api.post("/user/initiate-upgrade", {
                 planId: upgradeTargetPlan.id,
                 billingPeriod: upgradeBillingPeriod,
                 promoCode: upgradeAppliedPromo || undefined,
-                useWallet: useWallet,
+                useWallet: useWallet && effectiveWalletAmount > 0,
+                walletAmount: effectiveWalletAmount,
             });
 
             if (initData.paidWithWallet) {
@@ -514,7 +569,7 @@ export default function UserPlans() {
                         try {
                             const ctx = JSON.parse(storedCtx);
                             if (ctx.role === "DISTRIBUTOR") distId = Number(ctx.id);
-                        } catch { }
+                        } catch { /* ignore */ }
                     }
                     const regRes = await api.post("/auth/register", {
                         email: emailInput,
@@ -578,22 +633,22 @@ export default function UserPlans() {
 
     // ── Plan grid shared between both views ───────────────────────────────────
     const billingToggle = (
-        <div className="bg-primary rounded-xl p-6 md:p-8 text-white flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="bg-gradient-to-br from-primary via-primary to-brand-magenta rounded-xl p-6 md:p-8 text-white flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
                 <h1 className="text-2xl md:text-3xl font-bold mb-2">
                     {currentPlan?.hasPlan ? "Manage Your Plan" : "Choose Your Plan"}
                 </h1>
-                <p className="text-blue-100 max-w-lg text-sm md:text-base">
+                <p className="text-white/85 max-w-lg text-sm md:text-base">
                     {currentPlan?.hasPlan
                         ? "Upgrade for more storage, or schedule a downgrade at your next renewal."
                         : "Upgrade your storage and unlock full WebMyDrive features."}
                 </p>
             </div>
             <div className="bg-white/10 p-1 rounded-lg inline-flex items-center backdrop-blur-sm border border-white/20 shrink-0">
-                <button onClick={() => setIsYearly(false)} className={`px-5 py-2 rounded-md text-sm font-medium transition-colors ${!isYearly ? "bg-white text-primary font-bold shadow-sm" : "text-white/80 hover:text-white hover:bg-white/10"}`}>
+                <button onClick={() => setIsYearly(false)} className={`px-5 py-2 rounded-md text-sm font-medium transition-colors ${!isYearly ? "bg-white text-[#0b8fb8] font-bold shadow-sm" : "text-white/80 hover:text-white hover:bg-white/10"}`}>
                     Monthly
                 </button>
-                <button onClick={() => setIsYearly(true)} className={`px-5 py-2 rounded-md text-sm font-medium transition-colors ${isYearly ? "bg-white text-primary font-bold shadow-sm" : "text-white/80 hover:text-white hover:bg-white/10"}`}>
+                <button onClick={() => setIsYearly(true)} className={`px-5 py-2 rounded-md text-sm font-medium transition-colors ${isYearly ? "bg-white text-[#0b8fb8] font-bold shadow-sm" : "text-white/80 hover:text-white hover:bg-white/10"}`}>
                     Yearly
                 </button>
             </div>
@@ -677,15 +732,13 @@ export default function UserPlans() {
                 ) : error ? (
                     <div className="text-center py-24 text-destructive">{error}</div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                         {plans.map((plan) => {
                             const features = parseFeatures(plan.features);
                             const action = getPlanAction(plan);
                             const isCurrentPlan = action === "current";
                             const isDowngradeScheduled = currentPlan?.nextPlanId === plan.id;
-                            const shortName = getShortPlanName(plan.name);
-                            const monthlyBase = plan.priceMonthlyINR ?? MONTHLY_BASE_PRICES[shortName] ?? MONTHLY_BASE_PRICES[plan.name] ?? plan.price;
-                            const displayPrice = isYearly ? roundDiscountedPrice(monthlyBase as number) : monthlyBase;
+                            const displayPrice = originalPriceFor(plan);
 
                             return (
                                 <div
@@ -734,6 +787,10 @@ export default function UserPlans() {
                                                     setUpgradeAppliedPromo("");
                                                     setUpgradePreview(null);
                                                     setUseWallet(true);
+                                                    setCustomWalletAmount("");
+                                                    setShowInlineVoucher(false);
+                                                    setInlineVoucherCode("");
+                                                    setInlineVoucherPreview(null);
                                                 }}
                                                 className="w-full mb-6 font-semibold"
                                             >
@@ -758,16 +815,16 @@ export default function UserPlans() {
                                                     <li key={idx} className={cn(
                                                         "flex flex-col sm:flex-row sm:items-center justify-between text-sm gap-1 sm:gap-4",
                                                         isMcp
-                                                            ? "text-purple-600 dark:text-purple-400 font-medium"
+                                                            ? "text-brand-magenta dark:text-brand-magenta font-medium"
                                                             : isApi
-                                                                ? "text-blue-600 dark:text-blue-400 font-medium"
+                                                                ? "text-primary dark:text-primary-glow font-medium"
                                                                 : "text-muted-foreground"
                                                     )}>
                                                         <div className="flex items-start sm:items-center">
-                                                            <Check className={cn("w-4 h-4 mr-3 shrink-0 mt-0.5 sm:mt-0", isMcp ? "text-purple-500" : isApi ? "text-blue-500" : "text-primary")} />
+                                                            <Check className={cn("w-4 h-4 mr-3 shrink-0 mt-0.5 sm:mt-0", isMcp ? "text-brand-magenta" : isApi ? "text-primary" : "text-primary")} />
                                                             <span className="leading-snug flex items-center gap-1.5">
-                                                                {isMcp && <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
-                                                                {isApi && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                                                {isMcp && <span className="w-1.5 h-1.5 rounded-full bg-brand-magenta animate-pulse" />}
+                                                                {isApi && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
                                                                 {f.label}
                                                             </span>
                                                         </div>
@@ -795,7 +852,7 @@ export default function UserPlans() {
             <div className="flex flex-col items-center justify-center py-2">
                 <div className="flex items-center justify-center min-h-[40px]">
                     {discount?.isBannerOnly ? (
-                        <div className="flex items-center gap-2 px-6 py-2 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800 font-medium shadow-sm">
+                        <div className="flex items-center gap-2 px-6 py-2 bg-primary/10 border border-primary/20 rounded-lg text-sm text-primary-dim font-medium shadow-sm">
                             <span>{discount.role === "DISTRIBUTOR" ? "Referred by Distributor" : "Referred by User"}</span>
                         </div>
                     ) : appliedCode ? (
@@ -811,8 +868,7 @@ export default function UserPlans() {
                                 value={codeInput}
                                 onChange={e => setCodeInput(e.target.value)}
                                 placeholder="Referral Code"
-                                style={{ backgroundColor: "#fff", color: "#0f172a", border: "1px solid #cbd5e1", borderRadius: 8, height: 40, padding: "0 14px", fontSize: 14, width: 240, outline: "none" }}
-                                className="referral-input"
+                                className="referral-input bg-card text-foreground border border-border rounded-lg h-10 px-3.5 text-sm w-60 outline-none placeholder:text-muted-foreground"
                             />
                             <Button disabled={validatingCode} onClick={handleApplyCode} className="shadow-sm h-10 px-4">
                                 {validatingCode ? <Loader2 className="w-4 h-4 animate-spin" /> : "Apply"}
@@ -829,7 +885,7 @@ export default function UserPlans() {
                 ) : error ? (
                     <div className="text-center py-24" style={{ color: "#ef4444" }}>{error}</div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                         {plans.map((plan) => {
                             const features = parseFeatures(plan.features);
                             const originalPrice = originalPriceFor(plan);
@@ -866,8 +922,8 @@ export default function UserPlans() {
                                                         <div className="flex items-start sm:items-center">
                                                             <Check className="w-4 h-4 mr-3 shrink-0 mt-0.5 sm:mt-0" style={{ color: isMcp ? "#7c3aed" : isApi ? "#2563eb" : "var(--primary)" }} />
                                                             <span className="leading-snug flex items-center gap-1.5">
-                                                                {isMcp && <span className="inline-block w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />}
-                                                                {isApi && <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500" />}
+                                                                {isMcp && <span className="inline-block w-1.5 h-1.5 rounded-full bg-brand-magenta animate-pulse" />}
+                                                                {isApi && <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary" />}
                                                                 {f.label}
                                                             </span>
                                                         </div>
@@ -885,8 +941,8 @@ export default function UserPlans() {
             </div>
 
             <div className="mt-16 mb-8 text-center py-10">
-                <p className="text-2xl font-normal text-slate-700">Ready to get started with Google Workspace?</p>
-                <p className="text-lg mt-4 text-slate-600">Choose a plan above to subscribe and activate your account</p>
+                <p className="text-2xl font-normal text-slate-700 dark:text-slate-200">Ready to get started with Google Workspace?</p>
+                <p className="text-lg mt-4 text-slate-600 dark:text-slate-400">Choose a plan above to subscribe and activate your account</p>
                 <a href="/activate" className="inline-block mt-5 text-xl font-semibold text-[#1fb6ff] hover:text-[#0ea5e9] hover:underline transition-colors">
                     Already purchased, click here to Activate the account
                 </a>
@@ -902,10 +958,10 @@ export default function UserPlans() {
                     <WmdLogo size="sm" />
                 </div>
                 <nav className="hidden md:flex items-center gap-8 text-gray-600 font-medium text-sm">
-                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/#features")}>Features</span>
+                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/", { state: { scrollTo: "features" } })}>Features</span>
                     <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/plans")}>Pricing</span>
-                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/#faq")}>FAQ</span>
-                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/#contact")}>Contact</span>
+                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/", { state: { scrollTo: "faq" } })}>FAQ</span>
+                    <span className="cursor-pointer hover:text-[#1fb6ff] transition-colors" onClick={() => navigate("/", { state: { scrollTo: "contact" } })}>Contact</span>
                 </nav>
                 <div className="flex items-center gap-4">
                     {user?.email ? (
@@ -964,31 +1020,165 @@ export default function UserPlans() {
                     <p className="text-xs text-green-600 -mt-1">"{upgradeAppliedPromo}" applied — {upgradePreview.discountPct}% off</p>
                 )}
 
-                {/* Wallet credit deduction toggle */}
-                {upgradePreview && (upgradePreview.walletBalance ?? 0) > 0 && (
-                    <div className="flex items-center justify-between p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-sm">
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
-                                <Wallet className="w-4 h-4" />
+                {/* Wallet credit deduction toggle & Inline Voucher Redemption */}
+                {upgradePreview && (
+                    <div className="space-y-2.5">
+                        {(upgradePreview.walletBalance ?? 0) > 0 ? (
+                            <div className="p-3.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-2.5 text-sm">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+                                            <Wallet className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <p className="font-semibold text-foreground text-xs sm:text-sm leading-tight">
+                                                Apply Wallet Credits
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                                                Available balance: <strong className="text-emerald-600 font-semibold">₹{(upgradePreview.walletBalance ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <label className="relative inline-flex items-center cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={useWallet}
+                                            onChange={e => setUseWallet(e.target.checked)}
+                                            className="sr-only peer"
+                                        />
+                                        <div className="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                                    </label>
+                                </div>
+
+                                {useWallet && (() => {
+                                    const maxPossible = Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal);
+                                    return (
+                                        <div className="pt-2 border-t border-emerald-500/20 space-y-2 text-xs">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <span className="text-muted-foreground font-medium">Credits to spend on this upgrade:</span>
+                                                <div className="flex items-center gap-1.5">
+                                                    <div className="flex items-center gap-1 bg-background px-2.5 py-1 rounded border border-border">
+                                                        <span className="text-muted-foreground font-semibold">₹</span>
+                                                        <input
+                                                            type="number"
+                                                            min={1}
+                                                            max={maxPossible}
+                                                            placeholder={String(maxPossible)}
+                                                            value={customWalletAmount}
+                                                            onChange={e => setCustomWalletAmount(e.target.value)}
+                                                            className="w-24 bg-transparent text-right font-mono font-semibold focus:outline-none"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            {/* Quick presets */}
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[10px] text-muted-foreground">Quick select:</span>
+                                                {maxPossible >= 500 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCustomWalletAmount("500")}
+                                                        className="px-2 py-0.5 rounded text-[11px] font-medium border border-border hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors"
+                                                    >
+                                                        ₹500
+                                                    </button>
+                                                )}
+                                                {maxPossible >= 1000 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCustomWalletAmount("1000")}
+                                                        className="px-2 py-0.5 rounded text-[11px] font-medium border border-border hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors"
+                                                    >
+                                                        ₹1,000
+                                                    </button>
+                                                )}
+                                                {maxPossible >= 2000 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCustomWalletAmount("2000")}
+                                                        className="px-2 py-0.5 rounded text-[11px] font-medium border border-border hover:bg-emerald-500/10 hover:border-emerald-500/30 transition-colors"
+                                                    >
+                                                        ₹2,000
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCustomWalletAmount(String(maxPossible))}
+                                                    className="px-2 py-0.5 rounded text-[11px] font-medium border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                                                >
+                                                    Use Max (₹{maxPossible.toLocaleString("en-IN")})
+                                                </button>
+                                            </div>
+                                            <p className="text-[10px] text-muted-foreground">
+                                                Unspent wallet credits stay in your account and remain valid for 24 months.
+                                            </p>
+                                        </div>
+                                    );
+                                })()}
                             </div>
-                            <div>
-                                <p className="font-semibold text-foreground text-xs sm:text-sm leading-tight">
-                                    Apply Wallet Credits
-                                </p>
-                                <p className="text-[11px] text-muted-foreground mt-0.5">
-                                    Available balance: <strong className="text-emerald-600 font-semibold">₹{(upgradePreview.walletBalance ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                                </p>
-                            </div>
+                        ) : null}
+
+                        {/* Inline voucher redemption accordion */}
+                        <div className="rounded-lg border border-border bg-surface-2/40 p-2.5 space-y-2 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => setShowInlineVoucher(!showInlineVoucher)}
+                                className="w-full flex items-center justify-between text-muted-foreground hover:text-foreground font-medium text-left"
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    <Tag className="w-3.5 h-3.5 text-primary" />
+                                    Have a prepaid voucher? Redeem directly here
+                                </span>
+                                <span className="text-primary text-[11px] underline">
+                                    {showInlineVoucher ? "Close" : "Redeem Voucher"}
+                                </span>
+                            </button>
+
+                            {showInlineVoucher && (
+                                <div className="pt-2 border-t border-border space-y-2">
+                                    <div className="flex gap-1.5">
+                                        <Input
+                                            placeholder="Enter voucher code (e.g. QA-WALLET-2000)"
+                                            value={inlineVoucherCode}
+                                            onChange={e => {
+                                                setInlineVoucherCode(e.target.value.toUpperCase());
+                                                setInlineVoucherPreview(null);
+                                            }}
+                                            className="font-mono uppercase text-xs h-8 bg-background flex-1"
+                                            onKeyDown={e => e.key === "Enter" && handleInlineCheckVoucher()}
+                                        />
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={handleInlineCheckVoucher}
+                                            disabled={inlineVoucherLoading || !inlineVoucherCode.trim()}
+                                            className="h-8 text-xs shrink-0"
+                                        >
+                                            {inlineVoucherLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "Verify"}
+                                        </Button>
+                                    </div>
+                                    {inlineVoucherPreview && (
+                                        <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
+                                            <div>
+                                                <p className="font-mono font-bold text-xs">{inlineVoucherPreview.code}</p>
+                                                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                                                    +₹{Number(inlineVoucherPreview.value).toLocaleString("en-IN")} Credit
+                                                </p>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={handleInlineRedeemVoucher}
+                                                disabled={inlineVoucherRedeeming}
+                                                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                                            >
+                                                {inlineVoucherRedeeming ? <Loader2 className="w-3 h-3 animate-spin" /> : "Add to Wallet"}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
-                        <label className="relative inline-flex items-center cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={useWallet}
-                                onChange={e => setUseWallet(e.target.checked)}
-                                className="sr-only peer"
-                            />
-                            <div className="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
-                        </label>
                     </div>
                 )}
 
@@ -998,10 +1188,13 @@ export default function UserPlans() {
                         <Loader2 className="w-6 h-6 animate-spin text-primary" />
                     </div>
                 ) : upgradePreview ? (() => {
+                    const maxPossible = Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal);
+                    const parsedCustom = customWalletAmount.trim() !== "" ? Math.max(0, Number(customWalletAmount)) : null;
                     const walletDed = useWallet
-                        ? Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal)
+                        ? (parsedCustom !== null ? Math.min(parsedCustom, maxPossible) : maxPossible)
                         : 0;
                     const finalPayable = Math.max(0, Math.round((upgradePreview.upgradeTotal - walletDed) * 100) / 100);
+                    const remainingInWallet = Math.max(0, (upgradePreview.walletBalance ?? 0) - walletDed);
 
                     return (
                         <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-2 text-sm">
@@ -1028,12 +1221,20 @@ export default function UserPlans() {
                                 <span>₹{upgradePreview.upgradeGST.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
                             </div>
                             {walletDed > 0 && (
-                                <div className="flex justify-between text-emerald-600 font-medium">
-                                    <span className="flex items-center gap-1">
-                                        <Wallet className="w-3.5 h-3.5" /> Less: Wallet credits applied
-                                    </span>
-                                    <span>−₹{walletDed.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
-                                </div>
+                                <>
+                                    <div className="flex justify-between text-emerald-600 font-medium">
+                                        <span className="flex items-center gap-1">
+                                            <Wallet className="w-3.5 h-3.5" /> Less: Wallet credits applied
+                                        </span>
+                                        <span>−₹{walletDed.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    </div>
+                                    <div className="flex justify-between text-xs text-muted-foreground bg-emerald-500/5 px-2.5 py-1.5 rounded border border-emerald-500/10">
+                                        <span>Remaining wallet balance after upgrade:</span>
+                                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                            ₹{remainingInWallet.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
+                                </>
                             )}
                             <div className="flex justify-between font-bold text-base border-t border-border pt-2">
                                 <span>Total to pay</span>
@@ -1045,35 +1246,44 @@ export default function UserPlans() {
                     );
                 })() : null}
 
-                <div className="flex justify-end gap-2 pt-1">
-                    <Button variant="outline" onClick={() => setUpgradeTargetPlan(null)} disabled={upgradePaymentLoading}>Cancel</Button>
-                    <Button
-                        onClick={handleUpgradePayment}
-                        disabled={!upgradePreview || upgradePreviewLoading || upgradePaymentLoading}
-                        className={cn(
-                            "gap-1.5",
-                            upgradePreview && useWallet && (upgradePreview.walletBalance ?? 0) >= upgradePreview.upgradeTotal && "bg-emerald-600 hover:bg-emerald-700 text-white"
-                        )}
-                    >
-                        {upgradePaymentLoading ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : upgradePreview && useWallet && (upgradePreview.walletBalance ?? 0) >= upgradePreview.upgradeTotal ? (
-                            <Wallet className="w-4 h-4" />
-                        ) : (
-                            <CreditCard className="w-4 h-4" />
-                        )}
-                        {upgradePreview ? (() => {
-                            const walletDed = useWallet
-                                ? Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal)
-                                : 0;
-                            const finalPayable = Math.max(0, Math.round((upgradePreview.upgradeTotal - walletDed) * 100) / 100);
-                            if (finalPayable === 0 && walletDed > 0) {
-                                return `Pay with Wallet (₹${walletDed.toLocaleString("en-IN", { maximumFractionDigits: 0 })})`;
-                            }
-                            return `Pay ₹${finalPayable.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
-                        })() : "Pay"}
-                    </Button>
-                </div>
+                {(() => {
+                    if (!upgradePreview) return null;
+                    const maxPossible = Math.min(upgradePreview.walletBalance ?? 0, upgradePreview.upgradeTotal);
+                    const parsedCustom = customWalletAmount.trim() !== "" ? Math.max(0, Number(customWalletAmount)) : null;
+                    const walletDed = useWallet
+                        ? (parsedCustom !== null ? Math.min(parsedCustom, maxPossible) : maxPossible)
+                        : 0;
+                    const finalPayable = Math.max(0, Math.round((upgradePreview.upgradeTotal - walletDed) * 100) / 100);
+                    const isFullyWalletPaid = finalPayable === 0 && walletDed > 0;
+
+                    return (
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button variant="outline" onClick={() => setUpgradeTargetPlan(null)} disabled={upgradePaymentLoading}>Cancel</Button>
+                            <Button
+                                onClick={handleUpgradePayment}
+                                disabled={upgradePreviewLoading || upgradePaymentLoading}
+                                className={cn(
+                                    "gap-1.5",
+                                    isFullyWalletPaid && "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                )}
+                            >
+                                {upgradePaymentLoading ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : isFullyWalletPaid ? (
+                                    <Wallet className="w-4 h-4" />
+                                ) : (
+                                    <CreditCard className="w-4 h-4" />
+                                )}
+                                {isFullyWalletPaid
+                                    ? `Pay with Wallet (₹${walletDed.toLocaleString("en-IN", { maximumFractionDigits: 0 })})`
+                                    : walletDed > 0
+                                    ? `Pay ₹${finalPayable.toLocaleString("en-IN", { maximumFractionDigits: 0 })} (₹${walletDed.toLocaleString("en-IN", { maximumFractionDigits: 0 })} from Wallet)`
+                                    : `Pay ₹${finalPayable.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+                                }
+                            </Button>
+                        </div>
+                    );
+                })()}
             </DialogContent>
         </Dialog>
     );
@@ -1146,7 +1356,7 @@ export default function UserPlans() {
                                 onError={(msg) => toast.error(msg)}
                                 distributorId={(() => {
                                     const storedCtx = sessionStorage.getItem("wmd_ref_context");
-                                    if (storedCtx) { try { const ctx = JSON.parse(storedCtx); if (ctx.role === "DISTRIBUTOR") return Number(ctx.id); } catch { } }
+                                    if (storedCtx) { try { const ctx = JSON.parse(storedCtx); if (ctx.role === "DISTRIBUTOR") return Number(ctx.id); } catch { /* ignore */ } }
                                     return undefined;
                                 })()}
                             />
@@ -1200,7 +1410,7 @@ export default function UserPlans() {
                                                 <p className="text-xs text-gray-500">Try one of these instead:</p>
                                                 <div className="flex flex-wrap gap-2">
                                                     {idSuggestions.map((s) => (
-                                                        <button key={s} onClick={() => handleSuggestionSelect(s)} className="px-3 py-1.5 text-xs rounded-full bg-blue-50 border border-blue-200 text-blue-700 hover:bg-[#1fb6ff] hover:text-white hover:border-[#1fb6ff] transition-all font-mono font-medium">{s}</button>
+                                                        <button key={s} onClick={() => handleSuggestionSelect(s)} className="px-3 py-1.5 text-xs rounded-full bg-primary/10 border border-primary/20 text-primary-dim hover:bg-[#1fb6ff] hover:text-white hover:border-[#1fb6ff] transition-all font-mono font-medium">{s}</button>
                                                     ))}
                                                 </div>
                                             </div>
@@ -1280,7 +1490,7 @@ export default function UserPlans() {
                         --plan-feature-value-color: hsl(var(--foreground));
                     }
                 `}</style>
-                <div className="max-w-6xl mx-auto pt-4 md:pt-6">
+                <div className="max-w-7xl mx-auto pt-4 md:pt-6">
                     {currentPlanLoading ? (
                         <div className="flex justify-center py-24"><Loader2 className="w-10 h-10 animate-spin text-primary" /></div>
                     ) : currentPlan?.hasPlan ? (

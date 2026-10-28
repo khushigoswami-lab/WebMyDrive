@@ -174,7 +174,7 @@ export default function DistributorEarnings() {
                                         </div>
                                         <span className="text-xs text-muted-foreground w-8">{b.share}</span>
                                     </div>
-                                    <p className="text-xs text-muted-foreground">{b.count} transaction{b.count > 1 ? "s" : ""}</p>
+                                    <p className="text-xs text-muted-foreground">{b.count} transaction{Number(b.count) > 1 ? "s" : ""}</p>
                                 </div>
                             ))}
                         </CardContent>

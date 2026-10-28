@@ -21,7 +21,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { APP_DOMAIN } from "@/lib/api-config";
-import { getGoogleAppAuthUrl } from "@/lib/utils";
 import {
     Dialog, DialogContent, DialogDescription,
     DialogFooter, DialogHeader, DialogTitle
@@ -30,6 +29,8 @@ import { Progress } from "@/components/ui/progress";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserAliasesModal from "@/components/user/UserAliasesModal";
+import { MIGRATION_TOOL_URL } from "@/lib/migration";
+import LinkOtherGmail from "@/components/user/LinkOtherGmail";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -63,7 +64,7 @@ function StorageRing({ used, limit }: { used: number; limit: number }) {
     const r = 52;
     const circ = 2 * Math.PI * r;
     const dash = pct * circ;
-    const color = pct > 0.9 ? "#ef4444" : pct > 0.7 ? "#f59e0b" : "#3b82f6";
+    const color = pct > 0.9 ? "#ef4444" : pct > 0.7 ? "#f59e0b" : "#1eb2e3";
 
     return (
         <div className="flex flex-col items-center gap-3">
@@ -924,6 +925,675 @@ export default function UserSettings() {
     const sharedLimit = (storageData?.limit && storageData.limit > 0) ? storageData.limit : (500 * 1024 * 1024 * 1024);
 
     // ── Render ────────────────────────────────────────────────────────────────
+    const emailSignatureSection = (
+        <>
+                        {/* Gmail Signature Card (Tasks 11 & 12) */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                            <PenTool className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Official Gmail Email Signature</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Design and personalize your signature appended to outgoing emails from your @{APP_DOMAIN} address
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-5">
+                                {signatureScopeNeeded ? (
+                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
+                                        <div className="flex items-start gap-2.5">
+                                            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                                            <div className="space-y-1">
+                                                <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">Gmail Settings Scope Required in Google Admin Console</h4>
+                                                <p className="text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
+                                                    To sync email signatures live to Gmail, the Google Workspace administrator needs to add the Gmail Settings scope:
+                                                </p>
+                                                <code className="inline-block mt-1 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/20 font-mono text-[11px] text-amber-950 dark:text-amber-100 select-all">
+                                                    https://www.googleapis.com/auth/gmail.settings.basic
+                                                </code>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 pt-1">
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 text-xs border-amber-500/40 hover:bg-amber-500/10 text-amber-900 dark:text-amber-100"
+                                            >
+                                                <a href="https://mail.google.com/mail/u/0/#settings/general" target="_blank" rel="noopener noreferrer">
+                                                    <span>Open Gmail Signature Settings</span>
+                                                    <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+                                                </a>
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-8 text-xs"
+                                                onClick={fetchSignatureAndForwarding}
+                                            >
+                                                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${signatureLoading ? "animate-spin" : ""}`} />
+                                                Check Again
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        {/* Editor Mode Selector */}
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-surface-2/60 border border-border/60">
+                                            <div>
+                                                <Label className="text-xs font-semibold text-foreground">Signature Editor Mode</Label>
+                                                <p className="text-[10px] text-muted-foreground">Customize your signature using easy form fields or write normal text.</p>
+                                            </div>
+                                            <div className="flex items-center gap-1 bg-surface-3 p-1 rounded-lg border border-border/80">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSigEditorMode("builder")}
+                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
+                                                        sigEditorMode === "builder"
+                                                            ? "bg-primary text-primary-foreground shadow-xs"
+                                                            : "text-muted-foreground hover:text-foreground"
+                                                    }`}
+                                                >
+                                                    Visual Builder
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSigEditorMode("simple")}
+                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
+                                                        sigEditorMode === "simple"
+                                                            ? "bg-primary text-primary-foreground shadow-xs"
+                                                            : "text-muted-foreground hover:text-foreground"
+                                                    }`}
+                                                >
+                                                    Simple Text
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {sigEditorMode === "builder" ? (
+                                            <div className="space-y-4">
+                                                {/* Style Selector */}
+                                                <div className="space-y-1.5">
+                                                    <Label className="text-xs font-semibold">Choose Layout Style</Label>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {[
+                                                            { id: "corporate", label: "Corporate Clean" },
+                                                            { id: "minimal", label: "Modern Minimal" },
+                                                            { id: "compact", label: "Compact Line" },
+                                                        ].map(st => (
+                                                            <Button
+                                                                key={st.id}
+                                                                type="button"
+                                                                variant={sigStyle === st.id ? "default" : "outline"}
+                                                                size="sm"
+                                                                className="h-7 text-xs"
+                                                                onClick={() => updateBuilderField("style", st.id)}
+                                                            >
+                                                                {st.label}
+                                                            </Button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* Visual Form Inputs */}
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Your Full Name</Label>
+                                                        <Input
+                                                            value={sigName || gmailDisplayName || user.name || ""}
+                                                            onChange={e => updateBuilderField("name", e.target.value)}
+                                                            placeholder="e.g. Alex Smith"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Job Title / Role</Label>
+                                                        <Input
+                                                            value={sigTitle}
+                                                            onChange={e => updateBuilderField("title", e.target.value)}
+                                                            placeholder="e.g. Operations Specialist"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Company / Organization</Label>
+                                                        <Input
+                                                            value={sigCompany}
+                                                            onChange={e => updateBuilderField("company", e.target.value)}
+                                                            placeholder="e.g. WebMyDrive Cloud"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Phone / Mobile Number</Label>
+                                                        <Input
+                                                            value={sigPhone}
+                                                            onChange={e => updateBuilderField("phone", e.target.value)}
+                                                            placeholder="e.g. +91 98765 43210"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Website / Link</Label>
+                                                        <Input
+                                                            value={sigWebsite}
+                                                            onChange={e => updateBuilderField("website", e.target.value)}
+                                                            placeholder="e.g. webmydrive.com"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-[11px] font-medium text-foreground">Sign-off / Footer Note</Label>
+                                                        <Input
+                                                            value={sigNote}
+                                                            onChange={e => updateBuilderField("note", e.target.value)}
+                                                            placeholder="e.g. Sent with Google Workspace"
+                                                            className="text-xs h-8"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="space-y-2">
+                                                <Label className="text-xs font-semibold">Write Your Signature in Plain Text</Label>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    Simply type your closing and contact details. Line breaks will be preserved automatically.
+                                                </p>
+                                                <textarea
+                                                    rows={5}
+                                                    value={sigSimpleText}
+                                                    onChange={e => {
+                                                        const text = e.target.value;
+                                                        setSigSimpleText(text);
+                                                        if (text.trim()) {
+                                                            const formatted = `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #1e293b; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</div>`;
+                                                            setGmailSignature(formatted);
+                                                        } else {
+                                                            setGmailSignature("");
+                                                        }
+                                                    }}
+                                                    placeholder={`Kind regards,\n${user.name || "Your Name"}\n${user.email || ""}\n+91 98765 43210`}
+                                                    className="w-full p-3 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-sans leading-relaxed"
+                                                />
+                                            </div>
+                                        )}
+
+                                        {/* Live Email Preview Box (Always Visible) */}
+                                        <div className="space-y-1.5 pt-2">
+                                            <div className="flex items-center justify-between">
+                                                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                    <Mail className="w-3.5 h-3.5 text-primary" />
+                                                    Live Email Preview
+                                                </Label>
+                                                <span className="text-[10px] text-muted-foreground">
+                                                    How recipients see this signature in Gmail
+                                                </span>
+                                            </div>
+
+                                            <div className="p-4 rounded-xl border border-border bg-card/70 shadow-xs min-h-[120px] flex flex-col justify-center">
+                                                {gmailSignature ? (
+                                                    <div
+                                                        className="prose prose-sm dark:prose-invert max-w-none text-foreground"
+                                                        dangerouslySetInnerHTML={{ __html: gmailSignature }}
+                                                    />
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground italic text-center py-4">
+                                                        No signature configured yet. Fill in your details above to build your signature.
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+                                            {gmailSignature ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={handleClearSignature}
+                                                    disabled={signatureSaving}
+                                                    className="gap-1.5 text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+                                                >
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                    Disable / Remove Signature
+                                                </Button>
+                                            ) : (
+                                                <span className="text-[11px] text-muted-foreground italic">
+                                                    No signature currently active
+                                                </span>
+                                            )}
+                                            <Button
+                                                onClick={handleSaveSignature}
+                                                disabled={signatureSaving}
+                                                className="gap-1.5 text-xs h-8"
+                                            >
+                                                {signatureSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                                Save & Sync to Gmail
+                                            </Button>
+                                        </div>
+                                    </>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Email Forwarding Card (Task 28) */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                            <Send className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Automatic Email Forwarding</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Manage automatic mail forwarding directly from WebMyDrive without opening Gmail settings
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        {autoForwarding.enabled ? (
+                                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center gap-1.5">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                Forwarding Active
+                                            </span>
+                                        ) : (
+                                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
+                                                Forwarding Disabled
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-5">
+                                {/* 1. Active Auto-Forwarding Rule Controller */}
+                                <div className={`p-4 rounded-xl border transition-all ${
+                                    autoForwarding.enabled
+                                        ? "bg-emerald-500/[0.04] border-emerald-500/30"
+                                        : "bg-surface-2/40 border-border/70"
+                                }`}>
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
+                                        <div className="space-y-0.5">
+                                            <div className="flex items-center gap-2">
+                                                <h4 className="text-sm font-semibold text-foreground">Auto-Forwarding Rule</h4>
+                                                {autoForwarding.enabled ? (
+                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-md">
+                                                        Active
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
+                                                        Disabled
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">
+                                                {autoForwarding.enabled
+                                                    ? `Currently forwarding all incoming emails to ${autoForwarding.email}.`
+                                                    : "When enabled, incoming emails received by your WebMyDrive account will automatically be forwarded to your selected destination."}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            {autoForwarding.enabled ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={autoForwardingSaving}
+                                                    onClick={() => handleSaveAutoForwarding(false)}
+                                                    className="h-8 text-xs text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5"
+                                                >
+                                                    {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                                                    Disable Forwarding
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    </div>
+
+                                    {/* Forwarding Settings Configuration Controls */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs font-medium text-foreground">
+                                                Forward incoming mail to:
+                                            </Label>
+                                            {forwardingAddresses.length === 0 ? (
+                                                <p className="text-xs text-amber-600 bg-amber-500/10 p-2.5 rounded-lg border border-amber-500/20">
+                                                    No forwarding addresses added yet. Add a destination address below first.
+                                                </p>
+                                            ) : (
+                                                <select
+                                                    value={forwardingTargetEmail}
+                                                    onChange={e => setForwardingTargetEmail(e.target.value)}
+                                                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                                                >
+                                                    {forwardingAddresses.map((item, idx) => (
+                                                        <option key={idx} value={item.forwardingEmail}>
+                                                            {item.forwardingEmail} {item.verificationStatus === 'accepted' ? '(Verified)' : '(Pending Confirmation)'}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            )}
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            <Label className="text-xs font-medium text-foreground">
+                                                WebMyDrive Gmail inbox copy action:
+                                            </Label>
+                                            <select
+                                                value={forwardingDisposition}
+                                                onChange={e => setForwardingDisposition(e.target.value as any)}
+                                                className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                                            >
+                                                <option value="leaveInInbox">Keep WebMyDrive Mail's copy in the Inbox (Recommended)</option>
+                                                <option value="markRead">Mark WebMyDrive Mail's copy as read</option>
+                                                <option value="archive">Archive WebMyDrive Mail's copy</option>
+                                                <option value="trash">Delete WebMyDrive Mail's copy (Move to Trash)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-3 mt-1">
+                                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                                            <span>Configured and applied directly to Google Workspace from WebMyDrive.</span>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={autoForwardingSaving || forwardingAddresses.length === 0}
+                                            onClick={() => handleSaveAutoForwarding(true)}
+                                            className="h-8 text-xs gap-1.5 bg-primary hover:bg-primary-dim text-white shrink-0 ml-auto"
+                                        >
+                                            {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                            {autoForwarding.enabled ? "Update Forwarding Rule" : "Save & Enable Forwarding"}
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {/* 2. Configured Forwarding Addresses List */}
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs font-semibold text-foreground">Configured Forwarding Destinations</Label>
+                                        <span className="text-[11px] text-muted-foreground">
+                                            {forwardingAddresses.length} address{forwardingAddresses.length === 1 ? '' : 'es'}
+                                        </span>
+                                    </div>
+
+                                    {forwardingLoading ? (
+                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                    ) : forwardingAddresses.length === 0 ? (
+                                        <p className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60">
+                                            No forwarding addresses configured yet. Add your external email below.
+                                        </p>
+                                    ) : (
+                                        <div className="rounded-xl border border-border divide-y divide-border/60">
+                                            {forwardingAddresses.map((item, idx) => {
+                                                const isTarget = autoForwarding.enabled && autoForwarding.email.toLowerCase() === item.forwardingEmail.toLowerCase();
+                                                const isVerified = item.verificationStatus === 'accepted';
+                                                return (
+                                                    <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 gap-2.5 text-xs bg-card hover:bg-surface-2/30 transition-colors">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                                                                isTarget
+                                                                    ? "bg-emerald-500/10 text-emerald-600"
+                                                                    : "bg-surface-2 text-muted-foreground"
+                                                            }`}>
+                                                                <Mail className="w-3.5 h-3.5" />
+                                                            </div>
+                                                            <div>
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="font-mono font-medium text-foreground">{item.forwardingEmail}</span>
+                                                                    {isTarget && (
+                                                                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                                                                            Active Target
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="flex items-center gap-2 pt-0.5">
+                                                                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                                                        isVerified
+                                                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                                                            : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                                                                    }`}>
+                                                                        {isVerified ? 'Verified' : 'Pending Confirmation'}
+                                                                    </span>
+                                                                    {!isVerified && (
+                                                                        <span className="text-[10px] text-muted-foreground">
+                                                                            (Google emailed a verification link to this address)
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                                                            {!isTarget && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={autoForwardingSaving}
+                                                                    onClick={() => {
+                                                                        setForwardingTargetEmail(item.forwardingEmail);
+                                                                        handleSaveAutoForwarding(true, item.forwardingEmail);
+                                                                    }}
+                                                                    className="h-7 text-[11px] gap-1 px-2.5 text-primary border-primary/30 hover:bg-primary/10"
+                                                                >
+                                                                    Forward to this
+                                                                </Button>
+                                                            )}
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                disabled={forwardingDeletingEmail === item.forwardingEmail}
+                                                                onClick={() => handleDeleteForwarding(item.forwardingEmail)}
+                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                                                title="Delete forwarding address"
+                                                            >
+                                                                {forwardingDeletingEmail === item.forwardingEmail ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* 3. Add New Forwarding Address Form */}
+                                <div className="space-y-2 pt-1 border-t border-border/50">
+                                    <Label className="text-xs font-semibold text-foreground">Add Forwarding Address</Label>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Google security requires sending a one-time verification link to any external destination before forwarding mail to it. Once clicked, you can activate forwarding with one click from WebMyDrive.
+                                    </p>
+                                    <form onSubmit={handleAddForwarding} className="flex flex-col sm:flex-row gap-2 pt-1">
+                                        <Input
+                                            type="email"
+                                            value={forwardingInput}
+                                            onChange={e => setForwardingInput(e.target.value)}
+                                            placeholder="forward-to@example.com"
+                                            className="text-xs h-9 flex-1"
+                                            required
+                                        />
+                                        <Button
+                                            type="submit"
+                                            disabled={forwardingAdding}
+                                            className="h-9 text-xs gap-1.5 shrink-0"
+                                        >
+                                            {forwardingAdding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                            Add Forwarding Address
+                                        </Button>
+                                    </form>
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* ── Task 31: Send-As Account Setup Card ────────────── */}
+                        <Card className="border-border shadow-sm">
+                            <CardHeader className="pb-3 border-b border-border/50">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-brand-magenta/10 text-brand-magenta flex items-center justify-center font-bold">
+                                            <AtSign className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                            <CardTitle className="text-base font-semibold">Send As (Custom Sender Addresses)</CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Send emails from alternative addresses (like aliases, support@, or sales@) directly from your Gmail inbox
+                                            </CardDescription>
+                                        </div>
+                                    </div>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="pt-4 space-y-4">
+                                <form onSubmit={handleAddSendAs} className="space-y-3 p-3.5 rounded-xl border border-border/70 bg-surface-2/30">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium">Send-As Email Address</Label>
+                                            <Input
+                                                type="email"
+                                                value={sendAsEmailInput}
+                                                onChange={e => setSendAsEmailInput(e.target.value)}
+                                                placeholder={`alias@${APP_DOMAIN}`}
+                                                className="text-xs h-8"
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium">Outbound Display Name</Label>
+                                            <Input
+                                                type="text"
+                                                value={sendAsNameInput}
+                                                onChange={e => setSendAsNameInput(e.target.value)}
+                                                placeholder="e.g. Support Team / Billing Dept"
+                                                className="text-xs h-8"
+                                                required
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                        <div className="space-y-1">
+                                            <Label className="text-xs font-medium text-muted-foreground">Optional Reply-To Address</Label>
+                                            <Input
+                                                type="email"
+                                                value={sendAsReplyToInput}
+                                                onChange={e => setSendAsReplyToInput(e.target.value)}
+                                                placeholder="replies@example.com (optional)"
+                                                className="text-xs h-8"
+                                            />
+                                        </div>
+                                        <div className="flex items-center justify-between sm:justify-end gap-3 pt-1">
+                                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={sendAsTreatAsAlias}
+                                                    onChange={e => setSendAsTreatAsAlias(e.target.checked)}
+                                                    className="rounded border-border"
+                                                />
+                                                <span>Treat as alias</span>
+                                            </label>
+                                            <Button
+                                                type="submit"
+                                                disabled={sendAsSubmitting}
+                                                className="h-8 text-xs gap-1.5 shrink-0 bg-brand-magenta hover:bg-brand-magenta text-white"
+                                            >
+                                                {sendAsSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                                                Add Send-As Address
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </form>
+
+                                <div className="space-y-2 pt-1">
+                                    <Label className="text-xs font-semibold">Configured Sender Identities in Gmail</Label>
+                                    {sendAsLoading ? (
+                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+                                    ) : sendAsList.length === 0 ? (
+                                        <div className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60 space-y-1">
+                                            <p className="font-medium">No custom Send-As addresses configured yet.</p>
+                                            <p className="text-[11px]">Add an email alias from your WebMyDrive account above to send emails as that identity.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="rounded-xl border border-border divide-y divide-border/60">
+                                            {sendAsList.map((item, idx) => (
+                                                <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 text-xs bg-card gap-2">
+                                                    <div className="flex items-start gap-2.5">
+                                                        <div className="w-7 h-7 rounded-md bg-brand-magenta/10 text-brand-magenta flex items-center justify-center shrink-0 mt-0.5">
+                                                            <Mail className="w-3.5 h-3.5" />
+                                                        </div>
+                                                        <div>
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <span className="font-mono font-semibold text-foreground">{item.sendAsEmail}</span>
+                                                                {item.isPrimary && (
+                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                                                        Primary
+                                                                    </span>
+                                                                )}
+                                                                {item.isDefault && (
+                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                                                        Default Sender
+                                                                    </span>
+                                                                )}
+                                                                {item.treatAsAlias && (
+                                                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
+                                                                        Alias
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-muted-foreground text-[11px] mt-0.5">
+                                                                Display Name: <strong className="text-foreground font-medium">{item.displayName || "Not set"}</strong>
+                                                                {item.replyToAddress && (
+                                                                    <span className="ml-2">| Reply-To: <span className="font-mono">{item.replyToAddress}</span></span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                                                        {!item.isDefault && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => handleSetDefaultSendAs(item.sendAsEmail)}
+                                                                className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                                                            >
+                                                                <Star className="w-3 h-3" />
+                                                                Set Default
+                                                            </Button>
+                                                        )}
+                                                        {!item.isPrimary && (
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                onClick={() => handleDeleteSendAs(item.sendAsEmail)}
+                                                                className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                                                                title="Delete Send-As address"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </CardContent>
+                        </Card>
+        </>
+    );
+
     return (
         <UserLayout>
             <div className="space-y-6 w-full relative">
@@ -939,6 +1609,7 @@ export default function UserSettings() {
                         <TabsTrigger value="workspace"     className="gap-1.5 px-4 py-2"><Briefcase className="w-4 h-4" /> Workspace</TabsTrigger>
                         <TabsTrigger value="email"         className="gap-1.5 px-4 py-2"><Mail      className="w-4 h-4" /> Email & Signature</TabsTrigger>
                         <TabsTrigger value="notifications" className="gap-1.5 px-4 py-2"><Bell      className="w-4 h-4" /> Notifications</TabsTrigger>
+                        <TabsTrigger value="link-account"  className="gap-1.5 px-4 py-2"><ArrowRightLeft className="w-4 h-4" /> Link your other account</TabsTrigger>
                     </TabsList>
 
                     {/* ── Profile ─────────────────────────────────────────── */}
@@ -1239,7 +1910,7 @@ export default function UserSettings() {
                                         </p>
                                         <div className="flex items-center gap-2">
                                             {!autoRenew && (
-                                                <Button size="sm" onClick={handleEnableAutoRenewal} disabled={autoRenewLoading} className="h-7 text-xs px-3 bg-blue-600 hover:bg-blue-700 text-white">
+                                                <Button size="sm" onClick={handleEnableAutoRenewal} disabled={autoRenewLoading} className="h-7 text-xs px-3 bg-primary hover:bg-primary-dim text-white">
                                                     {autoRenewLoading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
                                                     Enable Auto-Renewal
                                                 </Button>
@@ -1288,11 +1959,11 @@ export default function UserSettings() {
                                                 "flex items-center gap-2.5 rounded-xl border p-3 text-xs leading-relaxed",
                                                 pwTarget === "both"
                                                     ? "border-amber-400/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-                                                    : "border-blue-400/30 bg-blue-500/10 text-blue-900 dark:text-blue-200",
+                                                    : "border-primary-glow/30 bg-primary/10 text-primary-dim dark:text-primary-glow",
                                             ].join(" ")}>
                                                 {pwTarget === "both"
                                                     ? <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                                                    : <Info className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                                                    : <Info className="w-4 h-4 shrink-0 text-primary dark:text-primary-glow" />
                                                 }
                                                 <span>
                                                     {pwTarget === "both"
@@ -1440,7 +2111,7 @@ export default function UserSettings() {
                             <CardHeader className="pb-3 border-b border-border/50">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
                                             <Monitor className="w-4 h-4" />
                                         </div>
                                         <div>
@@ -1554,7 +2225,7 @@ export default function UserSettings() {
                             <CardHeader className="pb-3 border-b border-border/50">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
                                             <KeyRound className="w-4 h-4" />
                                         </div>
                                         <div>
@@ -1621,7 +2292,7 @@ export default function UserSettings() {
                                                 <Link to="/user/plans">Upgrade Plan</Link>
                                             </Button>
                                             <Button size="sm" variant="outline" className="h-8 text-xs border-red-500/30 text-red-600 hover:bg-red-500/10" asChild>
-                                                <a href={getGoogleAppAuthUrl("https://drive.google.com/drive/quota", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
+                                                <a href="https://drive.google.com/drive/quota" target="_blank" rel="noopener noreferrer">
                                                     Clean Up Drive <ExternalLink className="w-3.5 h-3.5 ml-1" />
                                                 </a>
                                             </Button>
@@ -1761,7 +2432,7 @@ export default function UserSettings() {
                                                         size="sm"
                                                         className="text-xs gap-1.5 h-8 text-primary hover:text-primary"
                                                     >
-                                                        <a href={getGoogleAppAuthUrl("https://drive.google.com/drive/shared-drives", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
+                                                        <a href="https://drive.google.com/drive/u/0/shared-drives" target="_blank" rel="noopener noreferrer">
                                                             <span>View all in Drive</span>
                                                             <ExternalLink className="w-3.5 h-3.5" />
                                                         </a>
@@ -1783,7 +2454,7 @@ export default function UserSettings() {
                                                                         <div className="min-w-0">
                                                                             <div className="flex items-center gap-2 flex-wrap">
                                                                                 <h4 className="text-sm sm:text-base font-semibold text-foreground truncate">{d.name}</h4>
-                                                                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                                                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:text-primary-glow border border-primary/20">
                                                                                     Shared Drive
                                                                                 </span>
 
@@ -1793,7 +2464,7 @@ export default function UserSettings() {
                                                                     </div>
                                                                     <div className="flex items-center gap-2 shrink-0">
                                                                         <Button asChild size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
-                                                                            <a href={getGoogleAppAuthUrl(`https://drive.google.com/drive/folders/${d.id}`, user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
+                                                                            <a href={`https://drive.google.com/drive/u/0/folders/${d.id}`} target="_blank" rel="noopener noreferrer">
                                                                                 <span>Open in Drive</span>
                                                                                 <ExternalLink className="w-3.5 h-3.5" />
                                                                             </a>
@@ -1845,7 +2516,7 @@ export default function UserSettings() {
                     {/* ── Workspace ───────────────────────────────────────── */}
                     <TabsContent value="workspace" className="space-y-4">
                         {/* Google Drive Quick Launcher Card */}
-                        <Card className="border-border/80 shadow-sm bg-gradient-to-br from-card via-card to-blue-500/[0.04] dark:to-blue-500/[0.08] overflow-hidden">
+                        <Card className="border-border/80 shadow-sm bg-gradient-to-br from-card via-card to-primary/[0.04] dark:to-primary/[0.08] overflow-hidden">
                             <CardContent className="p-5 sm:p-6">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                     <div className="flex items-start gap-3.5">
@@ -1870,7 +2541,7 @@ export default function UserSettings() {
                                         asChild
                                         className="gap-2 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm w-full sm:w-auto"
                                     >
-                                        <a href={getGoogleAppAuthUrl("https://drive.google.com", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
+                                        <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
                                             <span>Open Google Drive</span>
                                             <ExternalLink className="w-4 h-4" />
                                         </a>
@@ -1930,7 +2601,7 @@ export default function UserSettings() {
                                                 size="sm"
                                                 className="gap-2"
                                             >
-                                                <a href={getGoogleAppAuthUrl("https://drive.google.com", user.workspaceEmail || user.email)} target="_blank" rel="noopener noreferrer">
+                                                <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
                                                     <ExternalLink className="w-4 h-4" /> Open Google Drive
                                                 </a>
                                             </Button>
@@ -1981,7 +2652,7 @@ export default function UserSettings() {
                                                         <td className="py-3 px-4 text-right text-muted-foreground tabular-nums">{formatBytes(d.storageUsed)}</td>
                                                         <td className="py-3 px-4 text-right">
                                                             <a
-                                                                href={getGoogleAppAuthUrl(`https://drive.google.com/drive/folders/${d.id}`, user.workspaceEmail || user.email)}
+                                                                href={`https://drive.google.com/drive/u/0/folders/${d.id}`}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-border hover:border-primary/50 text-xs font-medium text-foreground hover:text-primary transition-colors bg-surface-1"
@@ -2013,9 +2684,6 @@ export default function UserSettings() {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
-                                            Task 36 • Data Recovery
-                                        </span>
                                         <Button
                                             variant="outline"
                                             size="sm"
@@ -2104,679 +2772,7 @@ export default function UserSettings() {
 
                     {/* ── Email & Signature ─────────────────────────────────── */}
                     <TabsContent value="email" className="space-y-4">
-                        {/* Gmail Signature Card (Tasks 11 & 12) */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader className="pb-3 border-b border-border/50">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-                                            <PenTool className="w-4 h-4" />
-                                        </div>
-                                        <div>
-                                            <CardTitle className="text-base font-semibold">Official Gmail Email Signature</CardTitle>
-                                            <CardDescription className="text-xs">
-                                                Design and personalize your signature appended to outgoing emails from your @{APP_DOMAIN} address
-                                            </CardDescription>
-                                        </div>
-                                    </div>
-                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                                        Tasks 11 & 12 • Gmail Sync
-                                    </span>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="pt-4 space-y-5">
-                                {signatureScopeNeeded ? (
-                                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
-                                        <div className="flex items-start gap-2.5">
-                                            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                                            <div className="space-y-1">
-                                                <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">Gmail Settings Scope Required in Google Admin Console</h4>
-                                                <p className="text-xs text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
-                                                    To sync email signatures live to Gmail, the Google Workspace administrator needs to add the Gmail Settings scope:
-                                                </p>
-                                                <code className="inline-block mt-1 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/20 font-mono text-[11px] text-amber-950 dark:text-amber-100 select-all">
-                                                    https://www.googleapis.com/auth/gmail.settings.basic
-                                                </code>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-2 pt-1">
-                                            <Button
-                                                asChild
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 text-xs border-amber-500/40 hover:bg-amber-500/10 text-amber-900 dark:text-amber-100"
-                                            >
-                                                <a href="https://mail.google.com/mail/u/0/#settings/general" target="_blank" rel="noopener noreferrer">
-                                                    <span>Open Gmail Signature Settings</span>
-                                                    <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
-                                                </a>
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                className="h-8 text-xs"
-                                                onClick={fetchSignatureAndForwarding}
-                                            >
-                                                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${signatureLoading ? "animate-spin" : ""}`} />
-                                                Check Again
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <>
-                                        {/* Editor Mode Selector */}
-                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-surface-2/60 border border-border/60">
-                                            <div>
-                                                <Label className="text-xs font-semibold text-foreground">Signature Editor Mode</Label>
-                                                <p className="text-[10px] text-muted-foreground">Customize your signature using easy form fields or write normal text.</p>
-                                            </div>
-                                            <div className="flex items-center gap-1 bg-surface-3 p-1 rounded-lg border border-border/80">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setSigEditorMode("builder")}
-                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
-                                                        sigEditorMode === "builder"
-                                                            ? "bg-primary text-primary-foreground shadow-xs"
-                                                            : "text-muted-foreground hover:text-foreground"
-                                                    }`}
-                                                >
-                                                    Visual Builder
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setSigEditorMode("simple")}
-                                                    className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
-                                                        sigEditorMode === "simple"
-                                                            ? "bg-primary text-primary-foreground shadow-xs"
-                                                            : "text-muted-foreground hover:text-foreground"
-                                                    }`}
-                                                >
-                                                    Simple Text
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {sigEditorMode === "builder" ? (
-                                            <div className="space-y-4">
-                                                {/* Style Selector */}
-                                                <div className="space-y-1.5">
-                                                    <Label className="text-xs font-semibold">Choose Layout Style</Label>
-                                                    <div className="flex flex-wrap gap-2">
-                                                        {[
-                                                            { id: "corporate", label: "Corporate Clean" },
-                                                            { id: "minimal", label: "Modern Minimal" },
-                                                            { id: "compact", label: "Compact Line" },
-                                                        ].map(st => (
-                                                            <Button
-                                                                key={st.id}
-                                                                type="button"
-                                                                variant={sigStyle === st.id ? "default" : "outline"}
-                                                                size="sm"
-                                                                className="h-7 text-xs"
-                                                                onClick={() => updateBuilderField("style", st.id)}
-                                                            >
-                                                                {st.label}
-                                                            </Button>
-                                                        ))}
-                                                    </div>
-                                                </div>
-
-                                                {/* Visual Form Inputs */}
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Your Full Name</Label>
-                                                        <Input
-                                                            value={sigName || gmailDisplayName || user.name || ""}
-                                                            onChange={e => updateBuilderField("name", e.target.value)}
-                                                            placeholder="e.g. Alex Smith"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Job Title / Role</Label>
-                                                        <Input
-                                                            value={sigTitle}
-                                                            onChange={e => updateBuilderField("title", e.target.value)}
-                                                            placeholder="e.g. Operations Specialist"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Company / Organization</Label>
-                                                        <Input
-                                                            value={sigCompany}
-                                                            onChange={e => updateBuilderField("company", e.target.value)}
-                                                            placeholder="e.g. WebMyDrive Cloud"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Phone / Mobile Number</Label>
-                                                        <Input
-                                                            value={sigPhone}
-                                                            onChange={e => updateBuilderField("phone", e.target.value)}
-                                                            placeholder="e.g. +91 98765 43210"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Website / Link</Label>
-                                                        <Input
-                                                            value={sigWebsite}
-                                                            onChange={e => updateBuilderField("website", e.target.value)}
-                                                            placeholder="e.g. webmydrive.com"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <Label className="text-[11px] font-medium text-foreground">Sign-off / Footer Note</Label>
-                                                        <Input
-                                                            value={sigNote}
-                                                            onChange={e => updateBuilderField("note", e.target.value)}
-                                                            placeholder="e.g. Sent with Google Workspace"
-                                                            className="text-xs h-8"
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className="space-y-2">
-                                                <Label className="text-xs font-semibold">Write Your Signature in Plain Text</Label>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                    Simply type your closing and contact details. Line breaks will be preserved automatically.
-                                                </p>
-                                                <textarea
-                                                    rows={5}
-                                                    value={sigSimpleText}
-                                                    onChange={e => {
-                                                        const text = e.target.value;
-                                                        setSigSimpleText(text);
-                                                        if (text.trim()) {
-                                                            const formatted = `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #1e293b; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</div>`;
-                                                            setGmailSignature(formatted);
-                                                        } else {
-                                                            setGmailSignature("");
-                                                        }
-                                                    }}
-                                                    placeholder={`Kind regards,\n${user.name || "Your Name"}\n${user.email || ""}\n+91 98765 43210`}
-                                                    className="w-full p-3 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-sans leading-relaxed"
-                                                />
-                                            </div>
-                                        )}
-
-                                        {/* Live Email Preview Box (Always Visible) */}
-                                        <div className="space-y-1.5 pt-2">
-                                            <div className="flex items-center justify-between">
-                                                <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                                    <Mail className="w-3.5 h-3.5 text-primary" />
-                                                    Live Email Preview
-                                                </Label>
-                                                <span className="text-[10px] text-muted-foreground">
-                                                    How recipients see this signature in Gmail
-                                                </span>
-                                            </div>
-
-                                            <div className="p-4 rounded-xl border border-border bg-card/70 shadow-xs min-h-[120px] flex flex-col justify-center">
-                                                {gmailSignature ? (
-                                                    <div
-                                                        className="prose prose-sm dark:prose-invert max-w-none text-foreground"
-                                                        dangerouslySetInnerHTML={{ __html: gmailSignature }}
-                                                    />
-                                                ) : (
-                                                    <p className="text-xs text-muted-foreground italic text-center py-4">
-                                                        No signature configured yet. Fill in your details above to build your signature.
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
-                                            {gmailSignature ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={handleClearSignature}
-                                                    disabled={signatureSaving}
-                                                    className="gap-1.5 text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
-                                                >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                    Disable / Remove Signature
-                                                </Button>
-                                            ) : (
-                                                <span className="text-[11px] text-muted-foreground italic">
-                                                    No signature currently active
-                                                </span>
-                                            )}
-                                            <Button
-                                                onClick={handleSaveSignature}
-                                                disabled={signatureSaving}
-                                                className="gap-1.5 text-xs h-8"
-                                            >
-                                                {signatureSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                                                Save & Sync to Gmail
-                                            </Button>
-                                        </div>
-                                    </>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* Email Forwarding Card (Task 28) */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader className="pb-3 border-b border-border/50">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
-                                            <Send className="w-4 h-4" />
-                                        </div>
-                                        <div>
-                                            <CardTitle className="text-base font-semibold">Automatic Email Forwarding</CardTitle>
-                                            <CardDescription className="text-xs">
-                                                Manage automatic mail forwarding directly from WebMyDrive without opening Gmail settings
-                                            </CardDescription>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        {autoForwarding.enabled ? (
-                                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center gap-1.5">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                                Forwarding Active
-                                            </span>
-                                        ) : (
-                                            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
-                                                Forwarding Disabled
-                                            </span>
-                                        )}
-                                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                                            Task 28 • Routing
-                                        </span>
-                                    </div>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="pt-4 space-y-5">
-                                {/* 1. Active Auto-Forwarding Rule Controller */}
-                                <div className={`p-4 rounded-xl border transition-all ${
-                                    autoForwarding.enabled
-                                        ? "bg-emerald-500/[0.04] border-emerald-500/30"
-                                        : "bg-surface-2/40 border-border/70"
-                                }`}>
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
-                                        <div className="space-y-0.5">
-                                            <div className="flex items-center gap-2">
-                                                <h4 className="text-sm font-semibold text-foreground">Auto-Forwarding Rule</h4>
-                                                {autoForwarding.enabled ? (
-                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-md">
-                                                        Active
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
-                                                        Disabled
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p className="text-xs text-muted-foreground">
-                                                {autoForwarding.enabled
-                                                    ? `Currently forwarding all incoming emails to ${autoForwarding.email}.`
-                                                    : "When enabled, incoming emails received by your WebMyDrive account will automatically be forwarded to your selected destination."}
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                            {autoForwarding.enabled ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    disabled={autoForwardingSaving}
-                                                    onClick={() => handleSaveAutoForwarding(false)}
-                                                    className="h-8 text-xs text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5"
-                                                >
-                                                    {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                                                    Disable Forwarding
-                                                </Button>
-                                            ) : null}
-                                        </div>
-                                    </div>
-
-                                    {/* Forwarding Settings Configuration Controls */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
-                                        <div className="space-y-1.5">
-                                            <Label className="text-xs font-medium text-foreground">
-                                                Forward incoming mail to:
-                                            </Label>
-                                            {forwardingAddresses.length === 0 ? (
-                                                <p className="text-xs text-amber-600 bg-amber-500/10 p-2.5 rounded-lg border border-amber-500/20">
-                                                    No forwarding addresses added yet. Add a destination address below first.
-                                                </p>
-                                            ) : (
-                                                <select
-                                                    value={forwardingTargetEmail}
-                                                    onChange={e => setForwardingTargetEmail(e.target.value)}
-                                                    className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                                >
-                                                    {forwardingAddresses.map((item, idx) => (
-                                                        <option key={idx} value={item.forwardingEmail}>
-                                                            {item.forwardingEmail} {item.verificationStatus === 'accepted' ? '(Verified)' : '(Pending Confirmation)'}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            )}
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                            <Label className="text-xs font-medium text-foreground">
-                                                WebMyDrive Gmail inbox copy action:
-                                            </Label>
-                                            <select
-                                                value={forwardingDisposition}
-                                                onChange={e => setForwardingDisposition(e.target.value as any)}
-                                                className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                            >
-                                                <option value="leaveInInbox">Keep WebMyDrive Mail's copy in the Inbox (Recommended)</option>
-                                                <option value="markRead">Mark WebMyDrive Mail's copy as read</option>
-                                                <option value="archive">Archive WebMyDrive Mail's copy</option>
-                                                <option value="trash">Delete WebMyDrive Mail's copy (Move to Trash)</option>
-                                            </select>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-3 mt-1">
-                                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                                            <span>Configured and applied directly to Google Workspace from WebMyDrive.</span>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={autoForwardingSaving || forwardingAddresses.length === 0}
-                                            onClick={() => handleSaveAutoForwarding(true)}
-                                            className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0 ml-auto"
-                                        >
-                                            {autoForwardingSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                                            {autoForwarding.enabled ? "Update Forwarding Rule" : "Save & Enable Forwarding"}
-                                        </Button>
-                                    </div>
-                                </div>
-
-                                {/* 2. Configured Forwarding Addresses List */}
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <Label className="text-xs font-semibold text-foreground">Configured Forwarding Destinations</Label>
-                                        <span className="text-[11px] text-muted-foreground">
-                                            {forwardingAddresses.length} address{forwardingAddresses.length === 1 ? '' : 'es'}
-                                        </span>
-                                    </div>
-
-                                    {forwardingLoading ? (
-                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-                                    ) : forwardingAddresses.length === 0 ? (
-                                        <p className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60">
-                                            No forwarding addresses configured yet. Add your external email below.
-                                        </p>
-                                    ) : (
-                                        <div className="rounded-xl border border-border divide-y divide-border/60">
-                                            {forwardingAddresses.map((item, idx) => {
-                                                const isTarget = autoForwarding.enabled && autoForwarding.email.toLowerCase() === item.forwardingEmail.toLowerCase();
-                                                const isVerified = item.verificationStatus === 'accepted';
-                                                return (
-                                                    <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 gap-2.5 text-xs bg-card hover:bg-surface-2/30 transition-colors">
-                                                        <div className="flex items-center gap-2.5">
-                                                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
-                                                                isTarget
-                                                                    ? "bg-emerald-500/10 text-emerald-600"
-                                                                    : "bg-surface-2 text-muted-foreground"
-                                                            }`}>
-                                                                <Mail className="w-3.5 h-3.5" />
-                                                            </div>
-                                                            <div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <span className="font-mono font-medium text-foreground">{item.forwardingEmail}</span>
-                                                                    {isTarget && (
-                                                                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
-                                                                            Active Target
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                                <div className="flex items-center gap-2 pt-0.5">
-                                                                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                                                                        isVerified
-                                                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                                                                            : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-                                                                    }`}>
-                                                                        {isVerified ? 'Verified' : 'Pending Confirmation'}
-                                                                    </span>
-                                                                    {!isVerified && (
-                                                                        <span className="text-[10px] text-muted-foreground">
-                                                                            (Google emailed a verification link to this address)
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="flex items-center gap-1.5 self-end sm:self-auto">
-                                                            {!isTarget && (
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    disabled={autoForwardingSaving}
-                                                                    onClick={() => {
-                                                                        setForwardingTargetEmail(item.forwardingEmail);
-                                                                        handleSaveAutoForwarding(true, item.forwardingEmail);
-                                                                    }}
-                                                                    className="h-7 text-[11px] gap-1 px-2.5 text-blue-600 border-blue-500/30 hover:bg-blue-500/10"
-                                                                >
-                                                                    Forward to this
-                                                                </Button>
-                                                            )}
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                variant="ghost"
-                                                                disabled={forwardingDeletingEmail === item.forwardingEmail}
-                                                                onClick={() => handleDeleteForwarding(item.forwardingEmail)}
-                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                                                                title="Delete forwarding address"
-                                                            >
-                                                                {forwardingDeletingEmail === item.forwardingEmail ? (
-                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                                ) : (
-                                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                                )}
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* 3. Add New Forwarding Address Form */}
-                                <div className="space-y-2 pt-1 border-t border-border/50">
-                                    <Label className="text-xs font-semibold text-foreground">Add Forwarding Address</Label>
-                                    <p className="text-[11px] text-muted-foreground">
-                                        Google security requires sending a one-time verification link to any external destination before forwarding mail to it. Once clicked, you can activate forwarding with one click from WebMyDrive.
-                                    </p>
-                                    <form onSubmit={handleAddForwarding} className="flex flex-col sm:flex-row gap-2 pt-1">
-                                        <Input
-                                            type="email"
-                                            value={forwardingInput}
-                                            onChange={e => setForwardingInput(e.target.value)}
-                                            placeholder="forward-to@example.com"
-                                            className="text-xs h-9 flex-1"
-                                            required
-                                        />
-                                        <Button
-                                            type="submit"
-                                            disabled={forwardingAdding}
-                                            className="h-9 text-xs gap-1.5 shrink-0"
-                                        >
-                                            {forwardingAdding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                                            Add Forwarding Address
-                                        </Button>
-                                    </form>
-                                </div>
-                            </CardContent>
-                        </Card>
-
-                        {/* ── Task 31: Send-As Account Setup Card ────────────── */}
-                        <Card className="border-border shadow-sm">
-                            <CardHeader className="pb-3 border-b border-border/50">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold">
-                                            <AtSign className="w-4 h-4" />
-                                        </div>
-                                        <div>
-                                            <CardTitle className="text-base font-semibold">Send As (Custom Sender Addresses)</CardTitle>
-                                            <CardDescription className="text-xs">
-                                                Send emails from alternative addresses (like aliases, support@, or sales@) directly from your Gmail inbox
-                                            </CardDescription>
-                                        </div>
-                                    </div>
-                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
-                                        Task 31 • Send As
-                                    </span>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="pt-4 space-y-4">
-                                <form onSubmit={handleAddSendAs} className="space-y-3 p-3.5 rounded-xl border border-border/70 bg-surface-2/30">
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <div className="space-y-1">
-                                            <Label className="text-xs font-medium">Send-As Email Address</Label>
-                                            <Input
-                                                type="email"
-                                                value={sendAsEmailInput}
-                                                onChange={e => setSendAsEmailInput(e.target.value)}
-                                                placeholder={`alias@${APP_DOMAIN}`}
-                                                className="text-xs h-8"
-                                                required
-                                            />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-xs font-medium">Outbound Display Name</Label>
-                                            <Input
-                                                type="text"
-                                                value={sendAsNameInput}
-                                                onChange={e => setSendAsNameInput(e.target.value)}
-                                                placeholder="e.g. Support Team / Billing Dept"
-                                                className="text-xs h-8"
-                                                required
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                                        <div className="space-y-1">
-                                            <Label className="text-xs font-medium text-muted-foreground">Optional Reply-To Address</Label>
-                                            <Input
-                                                type="email"
-                                                value={sendAsReplyToInput}
-                                                onChange={e => setSendAsReplyToInput(e.target.value)}
-                                                placeholder="replies@example.com (optional)"
-                                                className="text-xs h-8"
-                                            />
-                                        </div>
-                                        <div className="flex items-center justify-between sm:justify-end gap-3 pt-1">
-                                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={sendAsTreatAsAlias}
-                                                    onChange={e => setSendAsTreatAsAlias(e.target.checked)}
-                                                    className="rounded border-border"
-                                                />
-                                                <span>Treat as alias</span>
-                                            </label>
-                                            <Button
-                                                type="submit"
-                                                disabled={sendAsSubmitting}
-                                                className="h-8 text-xs gap-1.5 shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white"
-                                            >
-                                                {sendAsSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                                                Add Send-As Address
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </form>
-
-                                <div className="space-y-2 pt-1">
-                                    <Label className="text-xs font-semibold">Configured Sender Identities in Gmail</Label>
-                                    {sendAsLoading ? (
-                                        <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-                                    ) : sendAsList.length === 0 ? (
-                                        <div className="text-xs text-muted-foreground py-4 text-center bg-surface-2/40 rounded-lg border border-dashed border-border/60 space-y-1">
-                                            <p className="font-medium">No custom Send-As addresses configured yet.</p>
-                                            <p className="text-[11px]">Add an email alias from your WebMyDrive account above to send emails as that identity.</p>
-                                        </div>
-                                    ) : (
-                                        <div className="rounded-xl border border-border divide-y divide-border/60">
-                                            {sendAsList.map((item, idx) => (
-                                                <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 text-xs bg-card gap-2">
-                                                    <div className="flex items-start gap-2.5">
-                                                        <div className="w-7 h-7 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
-                                                            <Mail className="w-3.5 h-3.5" />
-                                                        </div>
-                                                        <div>
-                                                            <div className="flex items-center gap-2 flex-wrap">
-                                                                <span className="font-mono font-semibold text-foreground">{item.sendAsEmail}</span>
-                                                                {item.isPrimary && (
-                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                                                                        Primary
-                                                                    </span>
-                                                                )}
-                                                                {item.isDefault && (
-                                                                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                                                                        Default Sender
-                                                                    </span>
-                                                                )}
-                                                                {item.treatAsAlias && (
-                                                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
-                                                                        Alias
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <div className="text-muted-foreground text-[11px] mt-0.5">
-                                                                Display Name: <strong className="text-foreground font-medium">{item.displayName || "Not set"}</strong>
-                                                                {item.replyToAddress && (
-                                                                    <span className="ml-2">| Reply-To: <span className="font-mono">{item.replyToAddress}</span></span>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                                                        {!item.isDefault && (
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                onClick={() => handleSetDefaultSendAs(item.sendAsEmail)}
-                                                                className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
-                                                            >
-                                                                <Star className="w-3 h-3" />
-                                                                Set Default
-                                                            </Button>
-                                                        )}
-                                                        {!item.isPrimary && (
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                onClick={() => handleDeleteSendAs(item.sendAsEmail)}
-                                                                className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-500/10"
-                                                                title="Delete Send-As address"
-                                                            >
-                                                                <Trash2 className="w-3.5 h-3.5" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            </CardContent>
-                        </Card>
+                        {emailSignatureSection}
                     </TabsContent>
 
                     {/* ── Notifications ───────────────────────────────────── */}
@@ -2813,6 +2809,12 @@ export default function UserSettings() {
                             </CardContent>
                         </Card>
                     </TabsContent>
+
+                    {/* ── Link your other account ─────────────────────────── */}
+                    <TabsContent value="link-account" className="space-y-4">
+                        {/* Inbound forwarding: other Gmail -> WebMyDrive account */}
+                        <LinkOtherGmail workspaceEmail={user.email || ""} />
+                    </TabsContent>
                 </Tabs>
 
                 {/* ── Create Shared Drive Dialog ─────────────────────── */}
@@ -2827,7 +2829,7 @@ export default function UserSettings() {
                             </DialogDescription>
                         </DialogHeader>
 
-                        <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 p-3 text-xs text-foreground flex items-start gap-2.5">
+                        <div className="rounded-lg bg-primary/10 border border-primary/20 p-3 text-xs text-foreground flex items-start gap-2.5">
                             <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                             <div className="space-y-0.5">
                                 <p className="font-semibold text-foreground">Google Workspace Notice</p>

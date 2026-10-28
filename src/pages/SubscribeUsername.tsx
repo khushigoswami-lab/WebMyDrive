@@ -277,10 +277,12 @@ export default function SubscribeUsernamePage() {
       // Load Zoho Payments widget SDK
       const existingScript = document.getElementById("zpay-sdk");
       const loadWidget = async () => {
+        let ref = "";
+        let successUrl = "";
         try {
           const wsEmail = availability.status === "available" ? availability.email : "";
-          const ref = sessionData.referenceNumber;
-          const successUrl = `${import.meta.env.BASE_URL}payment/success?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(state?.email || "")}&name=${encodeURIComponent(state?.firstName || "")}&ws=${encodeURIComponent(wsEmail)}`;
+          ref = sessionData.referenceNumber;
+          successUrl = `${import.meta.env.BASE_URL}payment/success?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(state?.email || "")}&name=${encodeURIComponent(state?.firstName || "")}&ws=${encodeURIComponent(wsEmail)}`;
 
           if (sessionData.payments_session_id === "mock_session") {
             window.location.href = successUrl;
@@ -304,7 +306,7 @@ export default function SubscribeUsernamePage() {
                 clearInterval(poll);
                 window.location.href = successUrl;
               }
-            } catch {}
+            } catch { /* ignore */ }
           }, 2000);
 
           const result = await zpay.requestPaymentMethod({
@@ -322,32 +324,81 @@ export default function SubscribeUsernamePage() {
             },
           });
 
-          // Widget promise resolved — handle result
+          // Widget promise resolved — Zoho returns widget_closed when user finishes UPI QR payment on phone
+          // Verify backend status before treating it as closed/cancelled
+          const verifyPayment = async () => {
+            for (let i = 0; i < 4; i++) {
+              try {
+                const data = await api.get(`/payment/status?ref=${encodeURIComponent(ref)}`);
+                if (data?.status === "COMPLETED") {
+                  pollStopped = true;
+                  clearInterval(poll);
+                  window.location.href = successUrl;
+                  return true;
+                }
+              } catch { /* ignore */ }
+              if (i < 3) await new Promise((r) => setTimeout(r, 1200));
+            }
+            return false;
+          };
+
+          const isPaid = await verifyPayment();
           pollStopped = true;
           clearInterval(poll);
 
+          if (isPaid) {
+            return;
+          }
+
           if (result?.status === "success" || result?.status === "succeeded") {
             window.location.href = successUrl;
-          } else if (result?.status === "widget_closed" || result?.status === "cancelled") {
-            setIsProcessing(false);
           } else {
-            // Unknown — check one final time if payment actually went through
-            try {
-              const data = await api.get(`/payment/status?ref=${encodeURIComponent(ref)}`);
-              if (data.status === "COMPLETED") {
-                window.location.href = successUrl;
-                return;
-              }
-            } catch {}
             setIsProcessing(false);
+            if (result?.status !== "widget_closed" && result?.status !== "cancelled") {
+              toast.error(result?.message || "Payment was not completed. Please try again.");
+            }
+
+            // The confirmation (webhook) can arrive well after the widget closes.
+            // Keep verifying in the background for up to 2 minutes so the customer
+            // is still taken to the success page once the payment completes.
+            if (result?.status !== "cancelled") {
+              const toastId = `late-pay-${ref}`;
+              toast.loading("Confirming your payment…", { id: toastId });
+              let tries = 0;
+              const lateWatch = setInterval(async () => {
+                tries++;
+                try {
+                  const data = await api.get(`/payment/status?ref=${encodeURIComponent(ref)}`);
+                  if (data?.status === "COMPLETED") {
+                    clearInterval(lateWatch);
+                    toast.dismiss(toastId);
+                    window.location.href = successUrl;
+                    return;
+                  }
+                  if (data?.status === "FAILED") {
+                    clearInterval(lateWatch);
+                    toast.dismiss(toastId);
+                    toast.error("Payment failed. Please try again.");
+                    return;
+                  }
+                } catch { /* ignore */ }
+                if (tries >= 120) {
+                  clearInterval(lateWatch);
+                  toast.dismiss(toastId);
+                }
+              }, 1000);
+            }
           }
         } catch (err: any) {
-          const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-          if (isSafari && (err.message?.toLowerCase().includes("cookie") || err.message?.toLowerCase().includes("tracking") || err.message?.toLowerCase().includes("third-party"))) {
-            toast.error("Safari blocked cross-site payment cookies. Please disable 'Prevent Cross-Site Tracking' in Safari Settings > Privacy, or use Chrome/Firefox.");
-          } else {
-            toast.error(err.message || "Payment failed");
-          }
+          // Final fallback check in catch block
+          try {
+            const data = await api.get(`/payment/status?ref=${encodeURIComponent(ref)}`);
+            if (data?.status === "COMPLETED") {
+              window.location.href = successUrl;
+              return;
+            }
+          } catch { /* ignore */ }
+          toast.error(err.message || "Payment failed");
           setIsProcessing(false);
         }
       };
@@ -403,7 +454,7 @@ export default function SubscribeUsernamePage() {
           {/* Brand & Back Button */}
           <div className="flex items-center gap-3 shrink-0">
             <button
-              onClick={() => navigate("/#pricing")}
+              onClick={() => navigate("/", { state: { scrollTo: "pricing" } })}
               className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer shadow-2xs group"
               title="Return to plans"
               aria-label="Return to plans"

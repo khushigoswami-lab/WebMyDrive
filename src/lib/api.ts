@@ -51,8 +51,15 @@ const handleResponse = async (res: Response) => {
 };
 
 export const api = {
-    async get(endpoint: string) {
-        const res = await fetch(getApiUrl(endpoint), {
+    async get<T = any>(endpoint: string, params?: Record<string, any>): Promise<T> {
+        let url = endpoint;
+        if (params) {
+            const qs = new URLSearchParams();
+            Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") qs.append(k, String(v)); });
+            const q = qs.toString();
+            if (q) url += (url.includes("?") ? "&" : "?") + q;
+        }
+        const res = await fetch(getApiUrl(url), {
             method: "GET",
             headers: getHeaders(),
         });

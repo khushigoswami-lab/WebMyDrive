@@ -19,8 +19,8 @@ class GoogleWorkspaceService
 {
     private static function getApiBase(): string {
         $candidates = [
-            '/home1/wmdadmin/google_api',
             defined('BASE_PATH') ? BASE_PATH . '/google_api' : '',
+            '/home1/wmdadmin/google_api',
             '/var/www/html/google_api',
         ];
 
@@ -33,11 +33,19 @@ class GoogleWorkspaceService
         return '/home1/wmdadmin/google_api';
     }
 
-    private static function getCredentialsFile(): string {
+    public static function getCredentialsFile(): string {
+        $customPath = defined('BASE_PATH') ? BASE_PATH . '/config/google_credentials.json' : '';
+        if ($customPath && file_exists($customPath)) {
+            return $customPath;
+        }
+        $localGapi = defined('BASE_PATH') ? BASE_PATH . '/google_api/credentials.json' : '';
+        if ($localGapi && file_exists($localGapi)) {
+            return $localGapi;
+        }
         return self::getApiBase() . '/credentials.json';
     }
 
-    private static function getAdminEmail(): string {
+    public static function getAdminEmail(): string {
         return env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN);
     }
     private const SCOPES           = [
@@ -271,6 +279,19 @@ class GoogleWorkspaceService
         }
 
         return $tempPassword;
+    }
+
+    /** True if the account already exists in Google Workspace (404 → false). */
+    public static function userExists(string $email): bool
+    {
+        self::boot();
+        try {
+            self::getService()->users->get($email);
+            return true;
+        } catch (Throwable $e) {
+            if ((int) $e->getCode() === 404) return false;
+            throw $e;
+        }
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -830,7 +851,8 @@ class GoogleWorkspaceService
                 $createdAt = $u->getCreationTime();
 
                 $username = strtolower($u->getPrimaryEmail());
-                if (!str_ends_with($username, '@webmydrive.com')) {
+                $expectedDomain = defined('APP_DOMAIN') ? strtolower(APP_DOMAIN) : 'webmydrive.com';
+                if (!str_ends_with($username, '@' . $expectedDomain) && !str_ends_with($username, '@webmydrive.com')) {
                     continue;
                 }
 
@@ -1535,6 +1557,52 @@ class GoogleWorkspaceService
         } catch (Throwable $e) {
             Logger::error("[GWS] updateAutoForwarding FAILED for $workspaceEmail: " . $e->getMessage());
             return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Test connection to Google Admin Console using current or supplied settings.
+     */
+    public static function testConnection(?string $domain = null, ?string $adminEmail = null): array
+    {
+        try {
+            self::boot();
+            $credFile = self::getCredentialsFile();
+            if (!file_exists($credFile)) {
+                return ['connected' => false, 'error' => 'Service account credentials.json file not found on server.'];
+            }
+
+            $targetDomain = $domain ?: (defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com');
+            $targetAdmin  = $adminEmail ?: self::getAdminEmail();
+
+            $client = new Google_Client();
+            $client->setApplicationName('WebMyDrive');
+            $client->setAuthConfig($credFile);
+            $client->setScopes(['https://www.googleapis.com/auth/admin.directory.user']);
+            $client->setSubject($targetAdmin);
+
+            $service = new Google_Service_Directory($client);
+            $res = $service->users->listUsers([
+                'customer'   => 'my_customer',
+                'maxResults' => 5,
+            ]);
+
+            $sampleEmails = [];
+            foreach ($res->getUsers() as $u) {
+                $sampleEmails[] = $u->getPrimaryEmail();
+            }
+
+            return [
+                'connected'    => true,
+                'domain'       => $targetDomain,
+                'adminEmail'   => $targetAdmin,
+                'sampleUsers'  => $sampleEmails,
+            ];
+        } catch (Throwable $e) {
+            return [
+                'connected' => false,
+                'error'     => $e->getMessage(),
+            ];
         }
     }
 }

@@ -154,14 +154,12 @@ class SalesEntryService
                 Logger::info("[SalesEntry] Creator record {$creatorRecordId} created for orderId={$orderId}");
             } catch (Throwable $e) {
                 Logger::error("[SalesEntry] Zoho Creator sync failed for orderId={$orderId}: " . $e->getMessage());
-                if (ZOHO_CREATOR_SYNC_ENABLED) {
-                    throw $e;
-                }
+                $status = 'CREATOR_FAILED';
+                $details['creatorError'] = $e->getMessage();
             }
         } elseif (ZOHO_CREATOR_SYNC_ENABLED) {
-            throw new RuntimeException(
-                'Zoho Creator sync is enabled but missing configuration (owner, app, form, or refresh token).'
-            );
+            $status = 'CREATOR_FAILED';
+            $details['creatorError'] = 'Zoho Creator sync is enabled but missing configuration (owner, app, form, or refresh token).';
         }
 
         if (!$syncedToCreator) {

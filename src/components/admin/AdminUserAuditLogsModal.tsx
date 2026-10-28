@@ -85,22 +85,22 @@ const getEventBadgeClass = (action: string) => {
     return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
   }
   if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("RENEWAL")) {
-    return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+    return "bg-primary/10 text-primary dark:text-primary-glow border-primary/20";
   }
   if (action?.includes("DRIVE") || action?.includes("WORKSPACE") || action?.includes("RESTORE")) {
-    return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20";
+    return "bg-brand-magenta/10 text-brand-magenta dark:text-brand-magenta border-brand-magenta/20";
   }
   if (action?.includes("ADMIN")) {
-    return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+    return "bg-brand-magenta/10 text-brand-magenta dark:text-brand-magenta border-brand-magenta/20";
   }
   return "bg-surface-2 text-foreground border-border";
 };
 
 const getEventIcon = (action: string) => {
   if (action?.includes("LOGIN") || action?.includes("AUTH")) return <KeyRound className="w-3.5 h-3.5 text-emerald-500" />;
-  if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("BILLING")) return <CreditCard className="w-3.5 h-3.5 text-blue-500" />;
-  if (action?.includes("DRIVE") || action?.includes("WORKSPACE")) return <FolderOpen className="w-3.5 h-3.5 text-indigo-500" />;
-  if (action?.includes("ADMIN")) return <Shield className="w-3.5 h-3.5 text-purple-500" />;
+  if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("BILLING")) return <CreditCard className="w-3.5 h-3.5 text-primary" />;
+  if (action?.includes("DRIVE") || action?.includes("WORKSPACE")) return <FolderOpen className="w-3.5 h-3.5 text-brand-magenta" />;
+  if (action?.includes("ADMIN")) return <Shield className="w-3.5 h-3.5 text-brand-magenta" />;
   return <User className="w-3.5 h-3.5 text-muted-foreground" />;
 };
 
@@ -174,7 +174,7 @@ export default function AdminUserAuditLogsModal({
         <DialogHeader className="p-5 pb-3 border-b border-border/60">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 dark:text-blue-400 font-bold shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary dark:text-primary-glow font-bold shrink-0">
                 <History className="w-5 h-5" />
               </div>
               <div>
@@ -240,7 +240,7 @@ export default function AdminUserAuditLogsModal({
             </div>
             <div className="p-2.5 rounded-lg bg-surface-2/60 border border-border/50">
               <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                <Calendar className="w-3 h-3 text-blue-500" /> Last Activity
+                <Calendar className="w-3 h-3 text-primary" /> Last Activity
               </span>
               <p className="text-sm font-semibold text-foreground mt-0.5 truncate">
                 {safeFormatDateTime(logs[0]?.createdAt)}

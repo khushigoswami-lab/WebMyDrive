@@ -51,7 +51,7 @@ const MODULE_OPTIONS: { key: string; label: string; description: string }[] = [
 const LEVEL_CONFIG: Record<PermLevel, { label: string; badgeCls: string }> = {
   full:    { label: "Full (All Access)",  badgeCls: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30" },
   limited: { label: "Limited (No Delete)",badgeCls: "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/30" },
-  read:    { label: "Read Only",          badgeCls: "text-blue-700 dark:text-blue-400 bg-blue-500/10 border-blue-500/30" },
+  read:    { label: "Read Only",          badgeCls: "text-primary-dim dark:text-primary-glow bg-primary/10 border-primary/30" },
   none:    { label: "None (Hidden)",      badgeCls: "text-muted-foreground bg-muted border-border" },
 };
 
@@ -339,7 +339,7 @@ export default function AdminRightsModal({ open, user, onClose, onSaved }: Admin
                 {/* Additional Privileges */}
                 <div className="pt-2 border-t border-border">
                   <h3 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-sky-500" />
+                    <Sliders className="w-4 h-4 text-primary" />
                     Portal Features & Self-Service Privileges
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

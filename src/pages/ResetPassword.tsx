@@ -13,7 +13,7 @@ import { APP_DOMAIN } from "@/lib/api-config";
 export default function ResetPassword() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isDark } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
 
   const token = params.get("token") || "";
 
@@ -93,7 +93,7 @@ export default function ResetPassword() {
 
       {/* Top right theme toggle */}
       <div className="absolute top-6 right-6 z-10">
-        <ThemeSwitch />
+        <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={12} />
       </div>
 
       <motion.div

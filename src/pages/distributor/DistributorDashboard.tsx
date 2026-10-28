@@ -106,10 +106,10 @@ export default function DistributorDashboard() {
     const recentActivity = history.slice(0, 5);
     const tierBadgeClass = (name: string) => {
         const n = (name || "").toLowerCase();
-        if (n.includes("platinum")) return "bg-violet-500/20 text-violet-200 border-violet-400/40";
+        if (n.includes("platinum")) return "bg-white/20 text-white border-white/40";
         if (n.includes("gold")) return "bg-amber-500/20 text-amber-200 border-amber-400/40";
         if (n.includes("silver")) return "bg-slate-300/20 text-slate-100 border-slate-300/40";
-        return "bg-blue-500/20 text-blue-100 border-blue-400/40";
+        return "bg-white/15 text-white border-white/30";
     };
 
     return (
@@ -119,13 +119,13 @@ export default function DistributorDashboard() {
                 {/* Welcome Banner */}
                 <motion.div
                     initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}
-                    className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-900 via-blue-900 to-indigo-800 p-6 text-white shadow-lg"
+                    className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-primary via-primary to-brand-magenta p-6 text-white shadow-lg"
                 >
                     <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div>
                             <div className="flex items-center gap-2 mb-1">
                                 <Zap className="w-5 h-5 text-yellow-300" />
-                                <span className="text-xs font-semibold uppercase tracking-widest text-blue-100">Distributor Partner</span>
+                                <span className="text-xs font-semibold uppercase tracking-widest text-white/85">Distributor Partner</span>
                             </div>
                             <h1 className="text-2xl font-bold">Welcome, {dist.name || dist.email}!</h1>
                             <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -133,12 +133,12 @@ export default function DistributorDashboard() {
                                     <Award className="w-3.5 h-3.5" />
                                     {currentTier.name || dist.tier || "Starter"} Tier
                                 </span>
-                                <span className="text-blue-100 text-sm">
+                                <span className="text-white/85 text-sm">
                                     Commission: <strong>{Number(currentTier.ratePct ?? dist.commissionRatePct ?? 0)}%</strong>
                                 </span>
                             </div>
                         </div>
-                        <Button size="sm" variant="secondary" className="gap-2 text-primary shrink-0"
+                        <Button size="sm" variant="secondary" className="gap-2 bg-white text-[#0b8fb8] hover:bg-white/90 shrink-0"
                             onClick={() => copyToClipboard(refLink).then(() => toast.success("Referral link copied!"))}>
                             <Copy className="w-4 h-4" /> Copy Referral Link
                         </Button>

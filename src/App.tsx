@@ -36,9 +36,11 @@ import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
 import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
+import QuickRenew from "./pages/QuickRenew";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
+import { UserShell } from "@/components/user/UserLayout";
 import UserFiles from "./pages/user/UserFiles";
 import UserBilling from "./pages/user/UserBilling";
 import UserPlans from "./pages/user/UserPlans";
@@ -112,17 +114,19 @@ const App = () => (
             <UserProvider>
               <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
-                <Route path="/features" element={<Navigate to="/#features" replace />} />
-                <Route path="/how-it-works" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="/faq" element={<Navigate to="/#faq" replace />} />
-                <Route path="/contact" element={<Navigate to="/#contact" replace />} />
+                <Route path="/pricing" element={<Navigate to="/" state={{ scrollTo: "pricing" }} replace />} />
+                <Route path="/features" element={<Navigate to="/" state={{ scrollTo: "features" }} replace />} />
+                <Route path="/how-it-works" element={<Navigate to="/" state={{ scrollTo: "how-it-works" }} replace />} />
+                <Route path="/faq" element={<Navigate to="/" state={{ scrollTo: "faq" }} replace />} />
+                <Route path="/contact" element={<Navigate to="/" state={{ scrollTo: "contact" }} replace />} />
                 <Route path="/subscribe/:planSlug" element={<Subscribe />} />
                 <Route path="/subscribe/:planSlug/username" element={<SubscribeUsername />} />
                 <Route path="/payment/success" element={<PaymentSuccess />} />
                 <Route path="/resell" element={<Resell />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
+                <Route path="/renew" element={<QuickRenew />} />
+                <Route path="/user/renew" element={<QuickRenew />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
@@ -140,6 +144,7 @@ const App = () => (
 
                 {/* ── USER Portal — auth-guarded ────────────────────────────────── */}
                 <Route path="/user" element={<Navigate to="/user/dashboard" replace />} />
+                <Route element={<UserShell />}>
                 <Route path="/user/dashboard" element={
                   <AuthGuard requiredRole="user" redirectTo="/login">
                     <UserDashboard />
@@ -175,6 +180,7 @@ const App = () => (
                     <UserAuditLogs />
                   </AuthGuard>
                 } />
+                </Route>
                 <Route path="/user/management" element={<Navigate to="/user/settings" replace />} />
                 {/* Catch-all for unknown /user/* paths */}
                 <Route path="/user/*" element={<Navigate to="/login" replace />} />

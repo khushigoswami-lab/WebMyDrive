@@ -126,7 +126,7 @@ export default function AdminBackupCodesModal({
         <div class="notice">
           <strong>Security Notice:</strong> Keep these codes confidential. Each code expires after a single successful login. Generating new codes immediately invalidates any previously issued backup codes.
         </div>
-        <script>window.onload = function() { window.print(); }<\/script>
+        <script>window.onload = function() { window.print(); }</script>
       </body>
       </html>
     `);
@@ -138,7 +138,7 @@ export default function AdminBackupCodesModal({
       <DialogContent className="sm:max-w-[550px] bg-card border-border">
         <DialogHeader className="pb-2 border-b border-border/60">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
               <KeyRound className="w-4 h-4" />
             </div>
             <div>
@@ -146,7 +146,7 @@ export default function AdminBackupCodesModal({
                 2FA Emergency Backup Codes
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Task 34 • Single-use 8-digit verification codes for {user?.email}
+                Single-use 8-digit verification codes for {user?.email}
               </DialogDescription>
             </div>
           </div>
@@ -202,7 +202,7 @@ export default function AdminBackupCodesModal({
             </div>
           ) : codes.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center space-y-3 bg-surface-2/40 rounded-xl border border-dashed border-border">
-              <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
+              <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                 <KeyRound className="w-6 h-6" />
               </div>
               <div className="space-y-1">

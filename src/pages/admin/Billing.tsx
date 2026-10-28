@@ -20,6 +20,7 @@ type OrderStatus = "PAID" | "PENDING" | "FAILED" | "REFUNDED" | "paid" | "pendin
 interface Order {
     id: number;
     userId: number;
+    planName?: string | null;
     amount: number;
     currency: string;
     status: string;
@@ -52,8 +53,7 @@ export default function Billing() {
     useEffect(() => {
         api.get("/admin/orders?limit=100")
             .then(data => {
-                const nonPending = (data.orders || []).filter((o: Order) => o.status.toUpperCase() !== "PENDING");
-                setOrders(nonPending);
+                setOrders(data.orders || []);
             })
             .catch(console.error)
             .finally(() => setLoading(false));
@@ -194,9 +194,9 @@ export default function Billing() {
                                             <span className="font-mono text-xs text-primary">#{order.id}</span>
                                         </td>
                                         <td className="px-4 py-3.5">
-                                            <p className="text-xs font-mono text-foreground">{order.user?.email || `User #${order.userId}`}</p>
+                                            <p className="text-xs font-mono text-foreground">{order.user?.email || order.user?.name || ((order.user?.id || order.userId) ? `User #${order.user?.id || order.userId}` : "Deleted user")}</p>
                                         </td>
-                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">—</td>
+                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">{order.planName || "—"}</td>
                                         <td className="px-4 py-3.5 font-mono text-sm font-semibold text-foreground">₹{(Number(order.amount) || 0).toLocaleString("en-IN")}</td>
                                         <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground max-w-[120px] truncate">{order.gatewayTxId || "—"}</td>
                                         <td className="px-4 py-3.5">

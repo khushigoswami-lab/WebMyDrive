@@ -334,7 +334,7 @@ function DistributorPortalDrawer({ dist, onClose }: { dist: Distributor; onClose
                 className="relative w-full max-w-4xl bg-surface-1 shadow-2xl border-l border-border flex flex-col overflow-hidden"
             >
                 {/* Header */}
-                <div className="px-5 py-3 border-b border-border flex items-center justify-between gap-3 flex-shrink-0 bg-gradient-to-r from-indigo-900/60 via-blue-900/40 to-transparent">
+                <div className="px-5 py-3 border-b border-border flex items-center justify-between gap-3 flex-shrink-0 bg-gradient-to-r from-brand-magenta/60 via-primary-dim/40 to-transparent">
                     <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0">
                             <Zap className="w-5 h-5 text-yellow-300" />
@@ -466,15 +466,15 @@ function PortalDashboard({ data, dist }: { data: any; dist: Distributor }) {
     return (
         <div className="space-y-6">
             {/* Welcome Banner */}
-            <div className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-900 via-blue-900 to-indigo-800 p-6 text-white shadow-lg">
+            <div className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-primary via-primary to-brand-magenta p-6 text-white shadow-lg">
                 <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                         <div className="flex items-center gap-2 mb-1">
                             <Zap className="w-5 h-5 text-yellow-300" />
-                            <span className="text-xs font-semibold uppercase tracking-widest text-blue-100">Distributor Partner</span>
+                            <span className="text-xs font-semibold uppercase tracking-widest text-white/85">Distributor Partner</span>
                         </div>
                         <h1 className="text-2xl font-bold">Welcome, {d.name || d.email || dist.name}!</h1>
-                        <p className="text-blue-100 text-sm mt-1">Tier: <strong>{d.tier ?? dist.tier}</strong></p>
+                        <p className="text-white/85 text-sm mt-1">Tier: <strong>{d.tier ?? dist.tier}</strong></p>
                     </div>
                 </div>
             </div>
@@ -650,6 +650,7 @@ function PortalDashboard({ data, dist }: { data: any; dist: Distributor }) {
 }
 
 function PortalCustomers({ data }: { data: any }) {
+    const [search, setSearch] = useState("");
     const customers: any[] = data?.customers ?? [];
     const stats = data?.stats ?? {};
     const filtered = customers.filter((c: any) => {
@@ -1327,13 +1328,13 @@ export default function DistributorsPage() {
             {/* KPI row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard label="Active Distributors" value={String(totals.active)} sub={`${totals.pending} pending approval`}
-                    icon={<Users className="w-5 h-5 text-primary" />} colorClass="bg-blue-500/10 text-primary" />
+                    icon={<Users className="w-5 h-5 text-primary" />} colorClass="bg-primary/10 text-primary" />
                 <StatCard label="Total Revenue Via Partners" value={`₹${(totals.revenue / 1000).toFixed(0)}K`}
                     sub="All time" icon={<TrendingUp className="w-5 h-5 text-emerald-500" />} colorClass="bg-emerald-500/10 text-emerald-500" />
                 <StatCard label="Commission Paid Out" value={`₹${(totals.commission / 1000).toFixed(1)}K`}
                     sub="Earned commissions" icon={<Wallet className="w-5 h-5 text-amber-500" />} colorClass="bg-amber-500/10 text-amber-500" />
                 <StatCard label="Total Customers Onboarded" value={String(distributors.reduce((s, d) => s + d.totalCustomers, 0))}
-                    sub="Via distributor channel" icon={<BarChart3 className="w-5 h-5 text-indigo-400" />} colorClass="bg-purple-500/10 text-indigo-400" />
+                    sub="Via distributor channel" icon={<BarChart3 className="w-5 h-5 text-brand-magenta" />} colorClass="bg-brand-magenta/10 text-brand-magenta" />
             </div>
 
             {/* Filter row */}

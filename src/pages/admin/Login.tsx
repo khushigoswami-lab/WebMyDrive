@@ -7,7 +7,6 @@ import { Label } from "@/components/ui/label";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { api } from "@/lib/api";
-import { APP_DOMAIN } from "@/lib/api-config";
 import { WmdLogo } from "@/components/WmdLogo";
 
 export default function AdminLogin() {
@@ -31,7 +30,8 @@ export default function AdminLogin() {
     }
     setLoading(true);
     try {
-      const data = await api.post("/auth/login", { email, password });
+      const loginEmail = email.trim().toLowerCase();
+      const data = await api.post("/auth/login", { email: loginEmail.includes("@") ? loginEmail : `${loginEmail}@webmydrive.com`, password });
 
       if (!data.success && !data.token) {
         throw new Error(data.message || "Invalid credentials");
@@ -44,6 +44,11 @@ export default function AdminLogin() {
 
       sessionStorage.setItem("token", data.token);
       sessionStorage.setItem("wmd_admin_auth", "true");
+      localStorage.setItem("token", data.token);
+      localStorage.removeItem("wmd_dist_token");
+      localStorage.removeItem("wmd_dist_info");
+      localStorage.removeItem("wmd_user_token");
+      localStorage.removeItem("wmd_user_info");
 
       const base = import.meta.env.BASE_URL.replace(/\/$/, "");
       window.location.href = `${base}/admin/dashboard`;
@@ -62,8 +67,10 @@ export default function AdminLogin() {
     <div className="relative min-h-screen flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
       {/* Tech grid pattern & subtle ambient glow */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
-      <div className="absolute top-0 right-1/4 w-96 h-96 bg-indigo-500/10 dark:bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-blue-500/10 dark:bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#c0246a]/10 dark:bg-[#c0246a]/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-[#0b8fb8]/10 dark:bg-[#0b8fb8]/15 rounded-full blur-3xl pointer-events-none" />
+
+      <div className="absolute top-1/3 left-1/2 w-72 h-72 bg-[#fda02f]/10 rounded-full blur-3xl pointer-events-none" />
 
       {/* Theme toggle */}
       <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
@@ -77,7 +84,8 @@ export default function AdminLogin() {
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-md"
       >
-        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl p-7 sm:p-9 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+        <div className="relative overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl p-7 sm:p-9 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+                    <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f]" />
           {/* Header */}
           <div className="text-center mb-7">
             <div className="flex justify-center mb-3.5">
@@ -86,8 +94,8 @@ export default function AdminLogin() {
               </div>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold uppercase tracking-wider mb-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#c0246a]/10 dark:bg-[#c0246a]/20 border border-[#c0246a]/30 dark:border-[#c0246a]/40 text-[#c0246a] dark:text-[#f472b6] text-[11px] font-bold uppercase tracking-wider mb-2">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#c0246a] dark:text-[#f472b6]" />
               <span>Super Admin Portal</span>
             </div>
 
@@ -117,22 +125,25 @@ export default function AdminLogin() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="admin-email" className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Administrator Email
+                Administrator ID
               </Label>
-              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12 overflow-hidden">
                 <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                   <Mail className="w-4 h-4" />
                 </span>
                 <input
                   id="admin-email"
-                  type="email"
-                  placeholder="admin@webmydrive.com"
+                  type="text"
+                  placeholder="admin"
                   value={email}
-                  onChange={e => setEmail(e.target.value)}
+                  onChange={e => setEmail(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
                   autoComplete="username"
                   autoFocus
-                  className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                  className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                 />
+                <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
+                  @webmydrive.com
+                </span>
               </div>
             </div>
 
@@ -140,7 +151,7 @@ export default function AdminLogin() {
               <Label htmlFor="admin-password" className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 Security Password
               </Label>
-              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12">
                 <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                   <Lock className="w-4 h-4" />
                 </span>
@@ -166,7 +177,7 @@ export default function AdminLogin() {
 
             <Button
               type="submit"
-              className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-base shadow-lg shadow-blue-500/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
+              className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-extrabold text-base shadow-lg shadow-[#0b8fb8]/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
               disabled={loading}
             >
               {loading ? (
@@ -189,17 +200,11 @@ export default function AdminLogin() {
               href="/login"
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer"
             >
-              <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+              <div className="w-2 h-2 rounded-full bg-[#0b8fb8] animate-pulse" />
               <span>Switch to Customer / User Portal</span>
             </a>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500 pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Secured by WebMyDrive Cloud • 256-bit AES & TLS 1.3</span>
-            </div>
           </div>
         </div>
-
-        <p className="text-center mt-6 text-xs text-slate-400 dark:text-slate-500">© 2026 WebMyDrive. All rights reserved.</p>
       </motion.div>
     </div>
   );

@@ -63,7 +63,7 @@ export default function UserManagement() {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const data = await api.get<any>("/admin/users?limit=300");
+      const data = await api.get("/admin/users?limit=300");
       const list = Array.isArray(data) ? data : (data?.users || []);
       setUsers(list);
     } catch (err: any) {
@@ -127,7 +127,7 @@ export default function UserManagement() {
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl p-6 md:p-8 bg-gradient-to-r from-blue-600/15 via-indigo-500/10 to-purple-600/15 border border-primary/20 backdrop-blur-md shadow-sm"
+          className="relative overflow-hidden rounded-2xl p-6 md:p-8 bg-gradient-to-r from-primary/15 via-brand-magenta/10 to-brand-magenta/15 border border-primary/20 backdrop-blur-md shadow-sm"
         >
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative z-10">
             <div>
@@ -165,7 +165,7 @@ export default function UserManagement() {
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Managed Accounts</p>
                 <h3 className="text-2xl font-bold mt-1 text-foreground">{stats.total}</h3>
               </div>
-              <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center border border-blue-500/20">
+              <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
                 <Users className="w-5 h-5" />
               </div>
             </CardContent>
@@ -271,7 +271,7 @@ export default function UserManagement() {
                         {/* User info */}
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 text-white font-semibold flex items-center justify-center text-xs shrink-0 shadow-sm">
+                            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-primary to-brand-magenta text-white font-semibold flex items-center justify-center text-xs shrink-0 shadow-sm">
                               {initials}
                             </div>
                             <div className="min-w-0">

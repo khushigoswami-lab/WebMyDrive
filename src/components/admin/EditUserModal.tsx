@@ -56,8 +56,8 @@ export default function EditUserModal({ open, user, onClose, onUpdated }: EditUs
   useEffect(() => {
     if (open) {
       api.get("/admin/plans")
-        .then(res => setPlans(res.plans || res || []))
-        .catch(() => {});
+        .then(res => setPlans(Array.isArray(res?.plans) ? res.plans : Array.isArray(res) ? res : []))
+        .catch(() => setPlans([]));
     }
   }, [open]);
 
@@ -229,7 +229,7 @@ export default function EditUserModal({ open, user, onClose, onUpdated }: EditUs
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="">— Select Plan —</option>
-                {plans.map((p) => (
+                {(Array.isArray(plans) ? plans : []).map((p) => (
                   <option key={p.id} value={String(p.id)}>
                     {p.name} {p.storageGB ? `(${p.storageGB} GB)` : ""}
                   </option>

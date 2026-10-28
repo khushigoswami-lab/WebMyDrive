@@ -789,38 +789,83 @@ class AdminController
     {
         $id = (int) ($req->params['id'] ?? 0);
         $amount = $req->body['amount'] ?? null;
-        $reason = (string) ($req->body['reason'] ?? 'Manual admin adjustment');
+        $reason = trim((string) ($req->body['reason'] ?? 'Manual admin adjustment'));
+        $reqType = strtoupper(trim((string) ($req->body['type'] ?? '')));
 
         if (!is_numeric($amount))
             Response::error('amount must be a number (positive to credit, negative to deduct)', 400);
-        $amount = (float) $amount;
+        $amount = round((float) $amount, 2);
 
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
-        if (!$user)
-            Response::error('User not found', 404);
-
-        $newBalance = round((float) $user['walletBalance'] + $amount, 2);
-        if ($newBalance < 0) {
-            Response::error("Deduction of ₹" . abs($amount) . " would result in negative balance (current: ₹{$user['walletBalance']})", 400);
+        if ($amount == 0.0) {
+            Response::error('amount cannot be zero', 400);
         }
 
-        Database::execute(
-            'UPDATE `User` SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
-            [':bal' => $newBalance, ':now' => date('Y-m-d H:i:s'), ':id' => $id]
-        );
+        // Support both signed amount (e.g. -50) and positive amount with type='DEBIT'
+        if ($reqType === 'DEBIT' && $amount > 0) {
+            $amount = -$amount;
+        } elseif ($reqType === 'CREDIT' && $amount < 0) {
+            $amount = abs($amount);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $creditExpiry = $amount > 0 ? date('Y-m-d H:i:s', strtotime('+24 months')) : null;
+
+        Database::beginTransaction();
+        try {
+            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id FOR UPDATE', [':id' => $id]);
+            if (!$user) {
+                Database::rollback();
+                Response::error('User not found', 404);
+            }
+
+            $currentBal = (float) $user['walletBalance'];
+            $newBalance = round($currentBal + $amount, 2);
+            if ($newBalance < 0) {
+                Database::rollback();
+                Response::error("Deduction of ₹" . abs($amount) . " would result in negative balance (current: ₹{$currentBal})", 400);
+            }
+
+            $type = $amount > 0 ? 'CREDIT' : 'DEBIT';
+            $desc = ($amount > 0 ? 'Admin credit: ' : 'Admin debit: ') . ($reason ?: 'Manual adjustment');
+
+            Database::insert(
+                "INSERT INTO `WalletTransaction`
+                 (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                 VALUES (:uid, :amt, :type, 'ADMIN', :desc, NULL, :exp, :now)",
+                [
+                    ':uid'  => $id,
+                    ':amt'  => abs($amount),
+                    ':type' => $type,
+                    ':desc' => $desc,
+                    ':exp'  => $creditExpiry,
+                    ':now'  => $now,
+                ]
+            );
+
+            Database::execute(
+                'UPDATE `User` SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
+                [':bal' => $newBalance, ':now' => $now, ':id' => $id]
+            );
+
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollback();
+            Logger::error('[adjustWallet] failed: ' . $e->getMessage());
+            Response::error('Failed to adjust wallet balance: ' . $e->getMessage(), 500);
+        }
 
         AuditService::log('ADMIN_WALLET_ADJUST', $req->user['userId'] ?? null, $req->ip, [
-            'userId' => $id,
-            'email' => $user['email'],
-            'amount' => $amount,
+            'userId'     => $id,
+            'email'      => $user['email'],
+            'amount'     => $amount,
             'newBalance' => $newBalance,
-            'reason' => $reason,
+            'reason'     => $reason,
         ]);
 
         Response::json([
-            'success' => true,
+            'success'    => true,
             'newBalance' => $newBalance,
-            'message' => 'Wallet ' . ($amount >= 0 ? 'credited' : 'debited') . " ₹" . abs($amount),
+            'message'    => 'Wallet ' . ($amount >= 0 ? 'credited' : 'debited') . " ₹" . abs($amount),
         ]);
     }
 
@@ -1020,6 +1065,76 @@ class AdminController
             'user'         => $updated,
             'googleSynced' => $googleSynced,
             'message'      => 'User updated successfully',
+        ]);
+    }
+
+    /**
+     * Super-admin: give a user more referral-code change chances, optionally reverting the code
+     * to the original one they had before their first change.
+     * Body: { extraChances: int (0-20), revertCode: bool }
+     * Chances are granted by lowering User.referralCodeChanges (the user limit is 2; a negative
+     * counter simply means more than 2 changes remain).
+     */
+    public function grantReferralCodeChances(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $extra  = (int) ($req->body['extraChances'] ?? 0);
+        $revert = !empty($req->body['revertCode']);
+        if ($extra < 0 || $extra > 20) Response::error('extraChances must be between 0 and 20', 422);
+        if ($extra === 0 && !$revert) Response::error('Nothing to do: give at least 1 chance or choose to revert the code', 422);
+
+        $user = Database::queryOne('SELECT id, email, referralCode, referralCodeChanges FROM `User` WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $oldCode = $user['referralCode'];
+        $newCode = $oldCode;
+
+        if ($revert) {
+            $first = Database::queryOne(
+                'SELECT details FROM "AuditLog" WHERE userId = :uid AND action = \'REFERRAL_CODE_CHANGED\' ORDER BY id ASC LIMIT 1',
+                [':uid' => $id]
+            );
+            $original = $first && $first['details'] ? (json_decode($first['details'], true)['oldCode'] ?? null) : null;
+            if (!$original) Response::error('No earlier referral code found for this user, nothing to revert to.', 404);
+
+            if ($original !== $oldCode) {
+                $taken = Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c AND id != :uid', [':c' => $original, ':uid' => $id])
+                    ?: Database::queryOne('SELECT id FROM `Distributor` WHERE referralCode = :c', [':c' => $original]);
+                if ($taken) Response::error("The original code $original is now used by someone else.", 409);
+
+                Database::execute('UPDATE `User` SET referralCode = :c, updatedAt = NOW() WHERE id = :id', [':c' => $original, ':id' => $id]);
+                Database::execute(
+                    'UPDATE `ReferralLink` SET code = :c, updatedAt = NOW() WHERE referrerId = :uid AND role = \'USER\'',
+                    [':c' => $original, ':uid' => $id]
+                );
+                $newCode = $original;
+            }
+        }
+
+        // Hand out chances. remaining = 2 - referralCodeChanges, so lowering the counter by $extra
+        // adds exactly $extra chances (counter may go negative = more than 2 remaining).
+        $used = (int) ($user['referralCodeChanges'] ?? 0);
+        if ($extra > 0) {
+            $newUsed = $used - $extra;
+            Database::execute('UPDATE `User` SET referralCodeChanges = :n, updatedAt = NOW() WHERE id = :id', [':n' => $newUsed, ':id' => $id]);
+            $used = $newUsed;
+        }
+
+        AuditService::log('REFERRAL_CODE_CHANCES_GRANTED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId'   => $id,
+            'email'          => $user['email'],
+            'extraChances'   => $extra,
+            'revertedCode'   => $revert,
+            'oldCode'        => $oldCode,
+            'newCode'        => $newCode,
+        ]);
+
+        Response::json([
+            'success'          => true,
+            'referralCode'     => $newCode,
+            'changesRemaining' => max(0, 2 - $used),
         ]);
     }
 
@@ -1269,6 +1384,18 @@ class AdminController
         try {
             if (GoogleWorkspaceService::isProvisioned($user['email'])) {
                 $googleSynced = GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+            } elseif (str_ends_with($user['email'], '@' . APP_DOMAIN) || str_ends_with($user['email'], '@webmydrive.com')) {
+                $nameParts = explode(' ', trim($user['name'] ?: explode('@', $user['email'])[0]), 2);
+                $firstName = $nameParts[0] ?? '';
+                $lastName  = $nameParts[1] ?? '.';
+                GoogleWorkspaceService::createUser($user['email'], $firstName, $lastName, '/', $newPassword);
+                if (!empty($user['recoveryEmail'])) {
+                    try {
+                        GoogleWorkspaceService::updateRecovery($user['email'], $user['recoveryEmail'], null);
+                    } catch (Throwable $ignored) {}
+                }
+                $googleSynced = true;
+                Logger::info("[AdminController] Provisioned new Google Workspace account for: " . $user['email']);
             }
         } catch (Throwable $e) {
             Logger::error('[GWS] changeUserPassword sync failed: ' . $e->getMessage());
@@ -1479,7 +1606,7 @@ class AdminController
             Response::error('This alias is already registered', 409);
         }
 
-        $existingInUsers = Database::queryOne('SELECT id FROM `User` WHERE email = :e OR displayEmail = :e', [':e' => $aliasEmail]);
+        $existingInUsers = Database::queryOne('SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2', [':e1' => $aliasEmail, ':e2' => $aliasEmail]);
         if ($existingInUsers) {
             Response::error('This email is already the primary address of an account', 409);
         }
@@ -1698,14 +1825,32 @@ class AdminController
         );
 
         $orders = Database::query(
-            "SELECT o.*, u.id AS userId, u.name AS userName, u.email AS userEmail
+            "SELECT o.*, o.userId AS orderUserId, u.name AS userName, u.email AS userEmail, pl.name AS planName
              FROM \"Order\" o
              LEFT JOIN \"User\" u ON u.id = o.userId
+             LEFT JOIN \"Plan\" pl ON pl.id = o.planId
              WHERE $where
              ORDER BY o.createdAt DESC
              LIMIT :lim OFFSET :off",
             array_merge($params, [':lim' => $limit, ':off' => $skip])
         );
+
+        // Fallback for orders whose user row has no email: use the checkout record.
+        foreach ($orders as &$oRow) {
+            if (empty($oRow['userEmail']) && !empty($oRow['orderUserId'])) {
+                try {
+                    $co = Database::queryOne(
+                        'SELECT customerEmail, customerName FROM `PendingCheckout` WHERE createdUserId = :uid ORDER BY id DESC LIMIT 1',
+                        [':uid' => (int) $oRow['orderUserId']]
+                    );
+                    if ($co) {
+                        $oRow['userEmail'] = $co['customerEmail'] ?: null;
+                        if (empty($oRow['userName'])) $oRow['userName'] = $co['customerName'] ?: null;
+                    }
+                } catch (\Throwable $e) { /* ignore */ }
+            }
+        }
+        unset($oRow);
 
         Response::json([
             'orders' => array_map(fn($o) => [
@@ -1715,7 +1860,9 @@ class AdminController
                 'status' => $o['status'],
                 'gatewayTxId' => $o['gatewayTxId'],
                 'createdAt' => $o['createdAt'],
-                'user' => ['id' => (int) $o['userId'], 'name' => $o['userName'], 'email' => $o['userEmail']],
+                'userId' => (int) $o['orderUserId'],
+                'planName' => $o['planName'] ?? null,
+                'user' => ['id' => (int) $o['orderUserId'], 'name' => $o['userName'], 'email' => $o['userEmail']],
             ], $orders),
             'total' => $total,
             'page' => $page,
@@ -1822,13 +1969,13 @@ class AdminController
                 $customers = Database::query(
                     'SELECT u.id, u.name, u.email, u.createdAt,
                             w.status AS wsStatus, p.name AS planName,
-                            (SELECT SUM(ds.commissionEarned) FROM `DistributorSale` ds WHERE ds.purchasingUserId = u.id AND ds.distributorId = :did) AS commission
+                            (SELECT SUM(ds.commissionEarned) FROM `DistributorSale` ds WHERE ds.purchasingUserId = u.id AND ds.distributorId = :did1) AS commission
                      FROM `User` u
                      LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
                      LEFT JOIN `Plan` p ON p.id = w.planId
-                     WHERE u.distributorId = :did
+                     WHERE u.distributorId = :did2
                      ORDER BY u.createdAt DESC',
-                    [':did' => $distId]
+                    [':did1' => $distId, ':did2' => $distId]
                 );
                 Response::json(['customers' => $customers ?? []]);
                 break;
@@ -3239,13 +3386,14 @@ class AdminController
         if ($lastPaymentAmt > 0) {
             Database::insert(
                 'INSERT INTO `Order` (userId, planId, amount, currency, status, paymentId, gatewayTxId, createdAt, updatedAt)
-                 VALUES (:uid, :pid, :amt, \'INR\', \'PAID\', :payId, \'MANUAL_IMPORT\', :payDate, :payDate)',
+                 VALUES (:uid, :pid, :amt, \'INR\', \'PAID\', :payId, \'MANUAL_IMPORT\', :payDate1, :payDate2)',
                 [
-                    ':uid'     => $userId,
-                    ':pid'     => $planId,
-                    ':amt'     => $lastPaymentAmt,
-                    ':payId'   => 'IMPORT-' . $existingId . '-' . date('YmdHis'),
-                    ':payDate' => $lastPaymentDate . ' 00:00:00',
+                    ':uid'      => $userId,
+                    ':pid'      => $planId,
+                    ':amt'      => $lastPaymentAmt,
+                    ':payId'    => 'IMPORT-' . $existingId . '-' . date('YmdHis'),
+                    ':payDate1' => $lastPaymentDate . ' 00:00:00',
+                    ':payDate2' => $lastPaymentDate . ' 00:00:00',
                 ]
             );
         }
@@ -3815,13 +3963,14 @@ class AdminController
             Database::execute(
                 'INSERT INTO `ReferralLog`
                  (referrerId, refereeId, orderId, amount, commissionEarned, status, type, referralYear, referrer_credited, createdAt, updatedAt)
-                 VALUES (:rid, :eid, NULL, :amt, :comm, \'PAID\', \'MANUAL_ASSIGN\', 1, 1, :now, :now)',
+                 VALUES (:rid, :eid, NULL, :amt, :comm, \'PAID\', \'MANUAL_ASSIGN\', 1, 1, :now1, :now2)',
                 [
                     ':rid'  => $referrerId,
                     ':eid'  => $refereeId,
                     ':amt'  => 0,
                     ':comm' => $creditApplied,
-                    ':now'  => $now,
+                    ':now1' => $now,
+                    ':now2' => $now,
                 ]
             );
         } catch (\Throwable $e) {
@@ -3829,6 +3978,19 @@ class AdminController
         }
 
         if ($creditApplied > 0) {
+            $creditExp = date('Y-m-d H:i:s', strtotime('+24 months'));
+            Database::insert(
+                "INSERT INTO `WalletTransaction`
+                 (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                 VALUES (:uid, :amt, 'CREDIT', 'REFERRAL', :desc, NULL, :exp, :now)",
+                [
+                    ':uid'  => $referrerId,
+                    ':amt'  => $creditApplied,
+                    ':desc' => "Referral reward: linked to referee #{$refereeId} ({$referee['email']})",
+                    ':exp'  => $creditExp,
+                    ':now'  => $now,
+                ]
+            );
             Database::execute(
                 'UPDATE `User` SET walletBalance = walletBalance + :amt, updatedAt = :now WHERE id = :id',
                 [':amt' => $creditApplied, ':now' => $now, ':id' => $referrerId]
@@ -4199,25 +4361,74 @@ class AdminController
 
     public function getVouchers(Request $req): void
     {
-        $status = (string)($req->query['status'] ?? '');
+        $status = strtoupper(trim((string)($req->query['status'] ?? $req->query['filter'] ?? '')));
+        $search = trim((string)($req->query['search'] ?? ''));
         $limit  = min(500, max(1, (int)($req->query['limit'] ?? 100)));
         $skip   = max(0, (int)($req->query['skip']  ?? 0));
 
-        $where  = $status ? "WHERE v.status = :status" : '';
-        $params = $status ? [':status' => $status] : [];
+        $whereClauses = [];
+        $params = [];
+
+        if ($status === 'ACTIVE') {
+            $whereClauses[] = "v.status = 'ACTIVE' AND (v.expires_at IS NULL OR v.expires_at >= NOW())";
+        } elseif ($status === 'EXPIRED') {
+            $whereClauses[] = "(v.status = 'EXPIRED' OR (v.status = 'ACTIVE' AND v.expires_at IS NOT NULL AND v.expires_at < NOW()))";
+        } elseif ($status === 'USED') {
+            $whereClauses[] = "v.status = 'USED'";
+        } elseif ($status === 'INACTIVE') {
+            $whereClauses[] = "v.status = 'INACTIVE'";
+        }
+
+        if ($search !== '') {
+            $whereClauses[] = "(v.code LIKE :search OR v.description LIKE :search OR u.name LIKE :search OR u.email LIKE :search OR c.name LIKE :search)";
+            $params[':search'] = '%' . $search . '%';
+        }
+
+        $whereSql = !empty($whereClauses) ? ('WHERE ' . implode(' AND ', $whereClauses)) : '';
 
         $vouchers = Database::query(
-            "SELECT v.*, u.name AS usedByName, u.email AS usedByEmail,
+            "SELECT v.id, v.code, v.value, v.created_by, v.used_by, v.used_at, v.expires_at,
+                    v.description, v.createdAt,
+                    CASE
+                        WHEN v.status = 'USED' THEN 'USED'
+                        WHEN v.status = 'INACTIVE' THEN 'INACTIVE'
+                        WHEN v.expires_at IS NOT NULL AND v.expires_at < NOW() THEN 'EXPIRED'
+                        ELSE v.status
+                    END AS status,
+                    u.name AS usedByName, u.email AS usedByEmail,
                     c.name AS createdByName
              FROM `Voucher` v
              LEFT JOIN `User` u ON u.id = v.used_by
              LEFT JOIN `User` c ON c.id = v.created_by
-             $where
+             $whereSql
              ORDER BY v.createdAt DESC LIMIT $limit OFFSET $skip",
             $params
         );
 
-        Response::json(['vouchers' => $vouchers]);
+        // Aggregate counts across all vouchers for dashboard tabs
+        $countsRow = Database::queryOne(
+            "SELECT
+               COUNT(*) as total,
+               COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND (expires_at IS NULL OR expires_at >= NOW()) THEN 1 ELSE 0 END), 0) as active,
+               COALESCE(SUM(CASE WHEN status = 'USED' THEN 1 ELSE 0 END), 0) as used,
+               COALESCE(SUM(CASE WHEN status = 'EXPIRED' OR (status = 'ACTIVE' AND expires_at IS NOT NULL AND expires_at < NOW()) THEN 1 ELSE 0 END), 0) as expired,
+               COALESCE(SUM(CASE WHEN status = 'INACTIVE' THEN 1 ELSE 0 END), 0) as inactive
+             FROM `Voucher`"
+        );
+
+        $counts = [
+            'total'    => (int)($countsRow['total'] ?? 0),
+            'active'   => (int)($countsRow['active'] ?? 0),
+            'used'     => (int)($countsRow['used'] ?? 0),
+            'expired'  => (int)($countsRow['expired'] ?? 0),
+            'inactive' => (int)($countsRow['inactive'] ?? 0),
+        ];
+
+        Response::json([
+            'vouchers' => $vouchers,
+            'counts'   => $counts,
+            'total'    => $counts['total'],
+        ]);
     }
 
     public function createVouchers(Request $req): void
@@ -4264,6 +4475,10 @@ class AdminController
         $voucher = Database::queryOne('SELECT * FROM `Voucher` WHERE id = :id', [':id' => $voucherId]);
         if (!$voucher) Response::error('Voucher not found', 404);
         if ($voucher['status'] === 'USED') Response::error('Cannot deactivate an already-used voucher', 409);
+        if ($voucher['status'] === 'INACTIVE') Response::error('Voucher is already inactive', 400);
+        if (!empty($voucher['expires_at']) && strtotime($voucher['expires_at']) < time()) {
+            Response::error('Cannot deactivate an expired voucher', 400);
+        }
 
         Database::execute(
             "UPDATE `Voucher` SET status = 'INACTIVE', used_at = NOW() WHERE id = :id",
@@ -4662,7 +4877,8 @@ class AdminController
 
             $booksEnabled = defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED;
 
-            // When Zoho Books is enabled, always show the real Books PDF (never portal-generated).
+            // When Zoho Books is enabled, check if an invoice already exists in Zoho Books first.
+            // If not yet created in Zoho Books, fall through to createDraftInvoice() below.
             if ($booksEnabled) {
                 $existingInvoice = Database::queryOne(
                     'SELECT id, invoiceNumber FROM `invoices` WHERE orderId = :oid',
@@ -4681,74 +4897,70 @@ class AdminController
                     }
                 }
 
-                if (!$zohoPreview || empty($zohoPreview['pdf_base64'])) {
-                    $wmdRef = 'WMD-' . str_pad((string) $orderId, 4, '0', STR_PAD_LEFT);
-                    Response::error(
-                        'Could not load the Zoho Books invoice PDF. Verify an invoice with reference '
-                        . $wmdRef
-                        . ' exists in Zoho Books'
-                        . (!empty($existingInvoice['invoiceNumber'])
-                            ? ' (expected number: ' . $existingInvoice['invoiceNumber'] . ')'
-                            : '')
-                        . '.',
-                        502
-                    );
+                if ($zohoPreview && !empty($zohoPreview['pdf_base64'])) {
+                    if (!empty($zohoPreview['invoice_number'])) {
+                        $now = date('Y-m-d H:i:s');
+                        if ($existingInvoice) {
+                            Database::execute(
+                                'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
+                                [':num' => $zohoPreview['invoice_number'], ':now' => $now, ':oid' => $orderId]
+                            );
+                        } else {
+                            $baseNet = round((float) $order['amount'] / 1.18, 2);
+                            $gstAmt  = round((float) $order['amount'] - $baseNet, 2);
+                            Database::execute(
+                                'INSERT INTO `invoices`
+                                 (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
+                                  planName, baseAmount, gstAmount, totalAmount, currency,
+                                  status, source, createdAt, updatedAt)
+                                 VALUES
+                                 (:uid, :oid, :num, :idate, :rdate,
+                                  :plan, :base, :gst, :total, :cur,
+                                  :status, :source, :creat, :upd)',
+                                [
+                                    ':uid'    => (int) $order['userId'],
+                                    ':oid'    => $orderId,
+                                    ':num'    => $zohoPreview['invoice_number'],
+                                    ':idate'  => date('Y-m-d', strtotime((string) ($order['createdAt'] ?? 'now'))),
+                                    ':rdate'  => date('Y-m-d', strtotime($order['renewalDate'] ?? '+1 year')),
+                                    ':plan'   => $order['planName'],
+                                    ':base'   => $baseNet,
+                                    ':gst'    => $gstAmt,
+                                    ':total'  => (float) $order['amount'],
+                                    ':cur'    => 'INR',
+                                    ':status' => 'PAID',
+                                    ':source' => 'ZOHO_BOOKS',
+                                    ':creat'  => $now,
+                                    ':upd'    => $now,
+                                ]
+                            );
+                        }
+
+                        // Ensure SalesEntry is marked INVOICED
+                        try {
+                            Database::execute(
+                                'UPDATE `SalesEntry` SET status = \'INVOICED\', updatedAt = :now WHERE orderId = :oid',
+                                [':now' => $now, ':oid' => $orderId]
+                            );
+                        } catch (Throwable $seErr) {}
+                    }
+
+                    Response::json([
+                        'invoiceId'          => (string)($zohoPreview['invoice_id'] ?: ($existingInvoice['id'] ?? ('zoho_' . $orderId))),
+                        'invoiceNumber'      => $zohoPreview['invoice_number'],
+                        'pdfBase64'          => $zohoPreview['pdf_base64'],
+                        'customerEmail'      => $invoiceEmail,
+                        'customerName'       => $userName,
+                        'planName'           => $order['planName'],
+                        'salesEntryNumber'   => $salesEntry['entryNumber'],
+                        'creatorRecordId'    => $salesEntry['creatorRecordId'],
+                        'isTest'             => false,
+                        'pdfSource'          => 'zoho_books',
+                    ]);
                     return;
                 }
-
-                if (!empty($zohoPreview['invoice_number'])) {
-                    $now = date('Y-m-d H:i:s');
-                    if ($existingInvoice) {
-                        Database::execute(
-                            'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
-                            [':num' => $zohoPreview['invoice_number'], ':now' => $now, ':oid' => $orderId]
-                        );
-                    } else {
-                        $baseNet = round((float) $order['amount'] / 1.18, 2);
-                        $gstAmt  = round((float) $order['amount'] - $baseNet, 2);
-                        Database::execute(
-                            'INSERT INTO `invoices`
-                             (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                              planName, baseAmount, gstAmount, totalAmount, currency,
-                              status, source, createdAt, updatedAt)
-                             VALUES
-                             (:uid, :oid, :num, :idate, :rdate,
-                              :plan, :base, :gst, :total, :cur,
-                              :status, :source, :creat, :upd)',
-                            [
-                                ':uid'    => (int) $order['userId'],
-                                ':oid'    => $orderId,
-                                ':num'    => $zohoPreview['invoice_number'],
-                                ':idate'  => date('Y-m-d', strtotime((string) ($order['createdAt'] ?? 'now'))),
-                                ':rdate'  => date('Y-m-d', strtotime($order['renewalDate'] ?? '+1 year')),
-                                ':plan'   => $order['planName'],
-                                ':base'   => $baseNet,
-                                ':gst'    => $gstAmt,
-                                ':total'  => (float) $order['amount'],
-                                ':cur'    => 'INR',
-                                ':status' => 'PAID',
-                                ':source' => 'ZOHO_BOOKS',
-                                ':creat'  => $now,
-                                ':upd'    => $now,
-                            ]
-                        );
-                    }
-                }
-
-                Response::json([
-                    'invoiceId'          => (string)($zohoPreview['invoice_id'] ?: ($existingInvoice['id'] ?? ('zoho_' . $orderId))),
-                    'invoiceNumber'      => $zohoPreview['invoice_number'],
-                    'pdfBase64'          => $zohoPreview['pdf_base64'],
-                    'customerEmail'      => $invoiceEmail,
-                    'customerName'       => $userName,
-                    'planName'           => $order['planName'],
-                    'salesEntryNumber'   => $salesEntry['entryNumber'],
-                    'creatorRecordId'    => $salesEntry['creatorRecordId'],
-                    'isTest'             => false,
-                    'pdfSource'          => 'zoho_books',
-                ]);
-                return;
             }
+
             $invPlan = Database::queryOne(
                 'SELECT priceINR, priceYearlyINR, priceMonthlyINR FROM `Plan` WHERE id = :id',
                 [':id' => $order['planId']]
@@ -4759,69 +4971,86 @@ class AdminController
             $discountPct = (float) ($meta['discountPercent'] ?? 0);
             $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
 
-            // In Test Mode (ZOHO_BOOKS_SYNC_ENABLED = false), generate invoice preview locally without hitting Zoho Books
-            if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
-                $testInvoiceNumber = 'WMD-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
-                $pdfBase64 = InvoicePdfGenerator::generateBase64([
-                    'invoiceNumber'       => $testInvoiceNumber,
-                    'invoiceDate'         => date('d M Y', strtotime((string)($order['createdAt'] ?? 'now'))),
-                    'orderId'             => $orderId,
-                    'orderReference'      => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-                    'creatorReference'    => $creatorRef,
-                    'salesEntryReference' => $salesEntry['entryNumber'],
-                    'customerName'        => $userName,
-                    'customerEmail'       => $invoiceEmail,
-                    'customerPhone'       => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
-                    'companyName'         => $meta['companyName'] ?? '',
-                    'gstNumber'           => $meta['gstNumber'] ?? '',
-                    'planName'            => $order['planName'],
-                    'billingPeriod'       => $billingPeriod,
-                    'totalAmount'         => (float)$order['amount'],
-                ]);
+            if ($booksEnabled) {
+                try {
+                    $draft = ZohoBooksService::createDraftInvoice([
+                        'planName'       => $order['planName'],
+                        'username'       => $meta['username'] ?? $order['userEmail'],
+                        'customerName'   => $userName,
+                        'customerEmail'  => $invoiceEmail,
+                        'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                        'companyName'    => $meta['companyName']   ?? '',
+                        'gstNumber'      => $meta['gstNumber']     ?? '',
+                        'billingAddress' => $meta['billingAddress'] ?? [],
+                        'billingPeriod'  => $billingPeriod,
+                        'activationDate' => $order['createdAt'],
+                        'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
+                        'planRate'       => $planRate,
+                        'discountAmount' => $discountAmt,
+                        'baseAmount'     => (float) $order['amount'],
+                        'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                        'orderId'        => $orderId,
+                    ]);
 
-                Response::json([
-                    'invoiceId'           => 'test_draft_' . $orderId,
-                    'invoiceNumber'       => $testInvoiceNumber,
-                    'pdfBase64'           => $pdfBase64,
-                    'customerEmail'       => $invoiceEmail,
-                    'customerName'        => $userName,
-                    'planName'            => $order['planName'],
-                    'salesEntryNumber'    => $salesEntry['entryNumber'],
-                    'creatorRecordId'     => $creatorRef,
-                    'isTest'              => true,
-                ]);
-                return;
+                    if (!empty($draft['pdf_base64'])) {
+                        Response::json([
+                            'invoiceId'          => $draft['invoice_id'],
+                            'invoiceNumber'      => $draft['invoice_number'],
+                            'pdfBase64'          => $draft['pdf_base64'],
+                            'customerEmail'      => $invoiceEmail,
+                            'customerName'       => $userName,
+                            'planName'           => $order['planName'],
+                            'salesEntryNumber'   => $salesEntry['entryNumber'],
+                            'creatorRecordId'    => $salesEntry['creatorRecordId'],
+                            'isTest'             => false,
+                            'pdfSource'          => 'zoho_books',
+                        ]);
+                        return;
+                    }
+                } catch (Throwable $zohoErr) {
+                    Logger::warn("[AdminController] ZohoBooksService::createDraftInvoice failed for order #{$orderId}, falling back to local PDF generator: " . $zohoErr->getMessage());
+                }
             }
 
-            $draft = ZohoBooksService::createDraftInvoice([
-                'planName'       => $order['planName'],
-                'username'       => $meta['username'] ?? $order['userEmail'],
-                'customerName'   => $userName,
-                'customerEmail'  => $invoiceEmail,
-                'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
-                'companyName'    => $meta['companyName']   ?? '',
-                'gstNumber'      => $meta['gstNumber']     ?? '',
-                'billingAddress' => $meta['billingAddress'] ?? [],
-                'billingPeriod'  => $billingPeriod,
-                'activationDate' => $order['createdAt'],
-                'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
-                'planRate'       => $planRate,
-                'discountAmount' => $discountAmt,
-                'baseAmount'     => (float) $order['amount'],
-                'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-                'orderId'        => $orderId,
+            // Local/Test Mode fallback (when ZOHO_BOOKS_SYNC_ENABLED = false or Zoho Books API is unavailable)
+            $testInvoiceNumber = 'WMD-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
+            $pdfBase64 = InvoicePdfGenerator::generateBase64([
+                'invoiceNumber'       => $testInvoiceNumber,
+                'invoiceDate'         => date('d M Y', strtotime((string)($order['createdAt'] ?? 'now'))),
+                'orderId'             => $orderId,
+                'orderReference'      => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                'creatorReference'    => $creatorRef,
+                'salesEntryReference' => $salesEntry['entryNumber'],
+                'customerName'        => $userName,
+                'customerEmail'       => $invoiceEmail,
+                'customerPhone'       => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                'companyName'         => $meta['companyName'] ?? '',
+                'gstNumber'           => $meta['gstNumber'] ?? '',
+                'planName'            => $order['planName'],
+                'billingPeriod'       => $billingPeriod,
+                'totalAmount'         => (float)$order['amount'],
             ]);
 
+            try {
+                $storageDir = dirname(__DIR__) . '/storage/invoices';
+                if (!is_dir($storageDir)) {
+                    @mkdir($storageDir, 0755, true);
+                }
+                @file_put_contents($storageDir . '/' . $testInvoiceNumber . '.pdf', base64_decode($pdfBase64));
+            } catch (Throwable $fileErr) {}
+
             Response::json([
-                'invoiceId'          => $draft['invoice_id'],
-                'invoiceNumber'      => $draft['invoice_number'],
-                'pdfBase64'          => $draft['pdf_base64'],
-                'customerEmail'      => $invoiceEmail,
-                'customerName'       => $userName,
-                'planName'           => $order['planName'],
-                'salesEntryNumber'   => $salesEntry['entryNumber'],
-                'creatorRecordId'    => $salesEntry['creatorRecordId'],
+                'invoiceId'           => 'test_draft_' . $orderId,
+                'invoiceNumber'       => $testInvoiceNumber,
+                'pdfBase64'           => $pdfBase64,
+                'customerEmail'       => $invoiceEmail,
+                'customerName'        => $userName,
+                'planName'            => $order['planName'],
+                'salesEntryNumber'    => $salesEntry['entryNumber'],
+                'creatorRecordId'     => $creatorRef,
+                'isTest'              => true,
             ]);
+            return;
         } catch (Throwable $e) {
             Logger::error("[AdminController] previewInvoice failed for order {$orderId}: " . $e->getMessage() . "\n" . $e->getTraceAsString());
             Response::error($e->getMessage() ?: 'Failed to generate invoice preview', 400);
@@ -4847,10 +5076,11 @@ class AdminController
         }
 
         try {
-            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED && !str_starts_with($invoiceId, 'test_draft_')) {
+            $isTestInvoice = str_starts_with($invoiceId, 'test_draft_');
+            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED && !$isTestInvoice) {
                 ZohoBooksService::sendDraftInvoice($invoiceId, $customerEmail, $customerName, $planName);
             } else {
-                Logger::info("[AdminController] Test mode active: saved test invoice {$invoiceNumber} locally without Zoho Books API");
+                Logger::info("[AdminController] Test/local mode active: saved invoice {$invoiceNumber} locally without Zoho Books API");
             }
 
             // Store/update invoice record
@@ -4858,11 +5088,13 @@ class AdminController
                 $order    = Database::queryOne('SELECT userId, amount, planId FROM `Order` WHERE id = :id', [':id' => $orderId]);
                 $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
                 $now      = date('Y-m-d H:i:s');
+                $localPdf = dirname(__DIR__) . '/storage/invoices/' . $invoiceNumber . '.pdf';
+                $pdfPath  = is_file($localPdf) ? $localPdf : null;
 
                 if ($existing) {
                     Database::execute(
-                        'UPDATE `invoices` SET invoiceNumber = :num, updatedAt = :now WHERE orderId = :oid',
-                        [':num' => $invoiceNumber, ':now' => $now, ':oid' => $orderId]
+                        'UPDATE `invoices` SET invoiceNumber = :num, pdfPath = COALESCE(:pdf, pdfPath), updatedAt = :now WHERE orderId = :oid',
+                        [':num' => $invoiceNumber, ':pdf' => $pdfPath, ':now' => $now, ':oid' => $orderId]
                     );
                 } elseif ($order) {
                     $baseNet = round((float)$order['amount'] / 1.18, 2);
@@ -4870,8 +5102,8 @@ class AdminController
                     $plan    = Database::queryOne('SELECT name FROM `Plan` WHERE id = :id', [':id' => $order['planId']]);
                     Database::execute(
                         'INSERT INTO `invoices`
-                         (userId, orderId, invoiceNumber, invoiceDate, planName, baseAmount, gstAmount, totalAmount, currency, status, source, createdAt, updatedAt)
-                         VALUES (:uid, :oid, :num, :idate, :plan, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :creat, :upd)',
+                         (userId, orderId, invoiceNumber, invoiceDate, planName, baseAmount, gstAmount, totalAmount, currency, status, pdfPath, source, createdAt, updatedAt)
+                         VALUES (:uid, :oid, :num, :idate, :plan, :base, :gst, :total, \'INR\', \'PAID\', :pdf, :src, :creat, :upd)',
                         [
                             ':uid'   => (int)$order['userId'],
                             ':oid'   => $orderId,
@@ -4881,20 +5113,28 @@ class AdminController
                             ':base'  => $baseNet,
                             ':gst'   => $gstAmt,
                             ':total' => (float)$order['amount'],
+                            ':pdf'   => $pdfPath,
+                            ':src'   => $isTestInvoice ? 'MANUAL' : 'ZOHO_BOOKS',
                             ':creat' => $now,
                             ':upd'   => $now,
                         ]
                     );
                 }
 
-                // Update SalesEntry status to INVOICED
+                // Update SalesEntry status to INVOICED and sync Zoho_Books_Invoice_ID back to Zoho Creator
                 try {
                     Database::execute(
                         'UPDATE `SalesEntry` SET status = \'INVOICED\', updatedAt = :now WHERE orderId = :oid',
                         [':now' => $now, ':oid' => $orderId]
                     );
+                    $se = Database::queryOne('SELECT creatorRecordId FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
+                    if ($se && !empty($se['creatorRecordId']) && !SalesEntryService::isSimulatedCreatorId($se['creatorRecordId']) && ZohoCreatorService::isConfigured()) {
+                        ZohoCreatorService::updateSalesEntryRecord((string)$se['creatorRecordId'], [
+                            'Zoho_Books_Invoice_ID' => $invoiceNumber,
+                        ]);
+                    }
                 } catch (Throwable $seErr) {
-                    Logger::warn("[AdminController] Could not update SalesEntry status: " . $seErr->getMessage());
+                    Logger::warn("[AdminController] Could not update SalesEntry / Zoho Creator invoice link: " . $seErr->getMessage());
                 }
             }
 
@@ -5416,26 +5656,35 @@ class AdminController
         if (!$name) Response::error('Drive name is required', 400);
 
         $members = $req->body['members'] ?? [];
-        $res = GoogleWorkspaceService::createSharedDrive($wsEmail, $name, $members);
 
-        if (!($res['success'] ?? false)) {
-            Response::error($res['error'] ?? 'Failed to create shared drive', 400);
-            return;
+        try {
+            $drive = GoogleWorkspaceService::createSharedDrive($wsEmail, $name, $members);
+            $adminId = $req->user['userId'] ?? 0;
+            AuditService::log('ADMIN_CREATED_USER_SHARED_DRIVE', $adminId, $req->ip, [
+                'targetUserId'   => $userId,
+                'workspaceEmail' => $wsEmail,
+                'driveName'      => $name,
+                'driveId'        => $drive['id'] ?? null,
+            ]);
+
+            Response::json([
+                'success' => true,
+                'drive'   => $drive,
+                'message' => 'Shared drive created successfully on behalf of user',
+            ]);
+        } catch (\Throwable $e) {
+            Logger::error("[AdminController] createUserSharedDrive failed for $wsEmail: " . $e->getMessage());
+            $msg = $e->getMessage();
+            if (str_contains($msg, 'userCannotCreateTeamDrives')) {
+                Response::error('Shared drive creation is currently disabled in your Google Workspace. To enable it, go to Google Admin Console > Apps > Google Workspace > Drive and Docs > Sharing settings > Shared drive creation and allow users to create shared drives.', 403);
+                return;
+            }
+            if (str_contains($msg, 'unauthorized_client') || str_contains($msg, 'not authorized for any of the scopes requested')) {
+                Response::error('Google Workspace API scope not authorized. Please add https://www.googleapis.com/auth/drive to Domain-Wide Delegation in Google Admin Console.', 403);
+                return;
+            }
+            Response::error('Failed to create shared drive: ' . $msg, 500);
         }
-
-        $adminId = $req->user['userId'] ?? 0;
-        AuditService::log('ADMIN_CREATED_USER_SHARED_DRIVE', $adminId, $req->ip, [
-            'targetUserId'   => $userId,
-            'workspaceEmail' => $wsEmail,
-            'driveName'      => $name,
-            'driveId'        => $res['drive']['id'] ?? null,
-        ]);
-
-        Response::json([
-            'success' => true,
-            'drive'   => $res['drive'],
-            'message' => 'Shared drive created successfully on behalf of user',
-        ]);
     }
 
     // ── Superadmin: Email Forwarding & Default CC/BCC ─────────────────────────
@@ -6300,7 +6549,9 @@ class AdminController
         }
 
         $subject = "Urgent: WebMyDrive Plan Renewal Reminder ($planName)";
-        $renewUrl = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com') . '/user/plans';
+        $siteUrl = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com');
+        $sig = hash_hmac('sha256', "renew:{$userId}:{$user['email']}", JWT_SECRET);
+        $renewUrl = $siteUrl . '/renew?user=' . $userId . '&sig=' . $sig;
 
         $htmlContent = "
         <div style='font-family: Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;'>
@@ -6319,7 +6570,7 @@ class AdminController
                     <p style='margin: 4px 0; font-size: 13px;'><strong>Status:</strong> Action Required</p>
                 </div>
                 <div style='text-align: center; margin: 24px 0;'>
-                    <a href='$renewUrl' style='display: inline-block; background: #2563eb; color: #ffffff; font-weight: 600; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 8px;'>Renew Your Plan Now →</a>
+                    <a href='$renewUrl' style='display: inline-block; background: #2563eb; color: #ffffff; font-weight: 600; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 8px;'>Renew Your Plan Now (1-Click) →</a>
                 </div>
             </div>
             <p style='font-size: 12px; color: #64748b; line-height: 1.5; margin: 0;'>
@@ -6327,7 +6578,7 @@ class AdminController
             </p>
         </div>";
 
-        $plainContent = "Hi " . ($user['name'] ?: 'Customer') . ",\n\nYour WebMyDrive plan ($planName) is due for renewal on $renewalDateStr.\nStorage: $usedGb GB / $totalGb GB\n\nRenew your plan here: $renewUrl\n\nThank you,\nWebMyDrive Support Team";
+        $plainContent = "Hi " . ($user['name'] ?: 'Customer') . ",\n\nYour WebMyDrive plan ($planName) is due for renewal on $renewalDateStr.\nStorage: $usedGb GB / $totalGb GB\n\nRenew your plan instantly here (no login required): $renewUrl\n\nThank you,\nWebMyDrive Support Team";
 
         $sentCount = 0;
         foreach ($destEmails as $em) {
@@ -6721,6 +6972,135 @@ class AdminController
             'preservedRemaining' => $hasFutureExpiry,
             'message'            => "User successfully renewed until {$fmtNewDate}" . ($hasFutureExpiry ? " (remaining validity preserved)" : ""),
         ]);
+    }
+
+    // ── Google Admin Console Connection ───────────────────────────────────────
+
+    public function getGoogleConnection(Request $req): void
+    {
+        $credFile = GoogleWorkspaceService::getCredentialsFile();
+        $hasCreds = file_exists($credFile);
+        $clientEmail = null;
+        $projectId   = null;
+        $clientId    = null;
+
+        if ($hasCreds) {
+            $raw = @file_get_contents($credFile);
+            $parsed = $raw ? json_decode($raw, true) : null;
+            if (is_array($parsed)) {
+                $clientEmail = $parsed['client_email'] ?? null;
+                $projectId   = $parsed['project_id'] ?? null;
+                $clientId    = $parsed['client_id'] ?? null;
+            }
+        }
+
+        $domain     = defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com';
+        $adminEmail = GoogleWorkspaceService::getAdminEmail();
+        $testResult = $hasCreds ? GoogleWorkspaceService::testConnection($domain, $adminEmail) : ['connected' => false, 'error' => 'No credentials file configured'];
+
+        Response::json([
+            'domain'          => $domain,
+            'adminEmail'      => $adminEmail,
+            'hasCredentials'  => $hasCreds,
+            'credentialsPath' => $credFile,
+            'projectId'       => $projectId,
+            'clientEmail'     => $clientEmail,
+            'clientId'        => $clientId,
+            'connected'       => $testResult['connected'] ?? false,
+            'sampleUsers'     => $testResult['sampleUsers'] ?? [],
+            'error'           => $testResult['error'] ?? null,
+        ]);
+    }
+
+    public function saveGoogleConnection(Request $req): void
+    {
+        $domain     = strtolower(trim((string) ($req->body['domain'] ?? '')));
+        $adminEmail = strtolower(trim((string) ($req->body['adminEmail'] ?? '')));
+        $credsJson  = trim((string) ($req->body['credentialsJson'] ?? ''));
+
+        if ($domain === '' || $adminEmail === '') {
+            Response::error('Workspace Domain and Delegated Admin Email are required.', 400);
+        }
+        if (!str_contains($adminEmail, '@')) {
+            $adminEmail .= '@' . $domain;
+        }
+        if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Delegated Admin Email must be a valid email address.', 400);
+        }
+
+        // If new service account JSON is provided, validate and write it
+        if ($credsJson !== '') {
+            $parsed = json_decode($credsJson, true);
+            if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
+                Response::error('Invalid Google Service Account JSON. Must contain client_email and private_key.', 400);
+            }
+            $customCredPath = BASE_PATH . '/config/google_credentials.json';
+            file_put_contents($customCredPath, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            @chmod($customCredPath, 0600);
+
+            $localGapiCred = BASE_PATH . '/google_api/credentials.json';
+            if (is_dir(dirname($localGapiCred))) {
+                @file_put_contents($localGapiCred, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+                @chmod($localGapiCred, 0600);
+            }
+        }
+
+        // Update backend/.env with APP_DOMAIN and GOOGLE_ADMIN_EMAIL
+        $envFile = BASE_PATH . '/.env';
+        $lines = file_exists($envFile) ? file($envFile, FILE_IGNORE_NEW_LINES) : [];
+        $foundDomain = false;
+        $foundAdmin  = false;
+        $updatedLines = [];
+
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*APP_DOMAIN\s*=/', $line)) {
+                $updatedLines[] = "APP_DOMAIN={$domain}";
+                $foundDomain = true;
+            } elseif (preg_match('/^\s*GOOGLE_ADMIN_EMAIL\s*=/', $line)) {
+                $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
+                $foundAdmin = true;
+            } else {
+                $updatedLines[] = $line;
+            }
+        }
+        if (!$foundDomain) $updatedLines[] = "APP_DOMAIN={$domain}";
+        if (!$foundAdmin)  $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
+
+        file_put_contents($envFile, implode("\n", $updatedLines) . "\n");
+        $_ENV['APP_DOMAIN'] = $domain;
+        $_ENV['GOOGLE_ADMIN_EMAIL'] = $adminEmail;
+        putenv("APP_DOMAIN={$domain}");
+        putenv("GOOGLE_ADMIN_EMAIL={$adminEmail}");
+
+        // Test connection immediately
+        $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+
+        AuditService::log('ADMIN_UPDATED_GOOGLE_CONNECTION', $req->user['userId'] ?? null, $req->ip, [
+            'domain'      => $domain,
+            'adminEmail'  => $adminEmail,
+            'updatedJson' => $credsJson !== '',
+            'connected'   => $testResult['connected'] ?? false,
+        ]);
+
+        Response::json([
+            'success'     => true,
+            'domain'      => $domain,
+            'adminEmail'  => $adminEmail,
+            'connected'   => $testResult['connected'] ?? false,
+            'sampleUsers' => $testResult['sampleUsers'] ?? [],
+            'error'       => $testResult['error'] ?? null,
+        ]);
+    }
+
+    public function testGoogleConnection(Request $req): void
+    {
+        $domain     = trim((string) ($req->body['domain'] ?? '')) ?: null;
+        $adminEmail = trim((string) ($req->body['adminEmail'] ?? '')) ?: null;
+        if ($adminEmail && !str_contains($adminEmail, '@')) {
+            $adminEmail .= '@' . ($domain ?: (defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com'));
+        }
+        $result     = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+        Response::json($result);
     }
 }
 

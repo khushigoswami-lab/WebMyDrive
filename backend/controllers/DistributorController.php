@@ -214,7 +214,10 @@ class DistributorController
         $invoicePath = null;
         if (!empty($_FILES['invoiceFile']) && $_FILES['invoiceFile']['error'] === UPLOAD_ERR_OK) {
             $dir = '/home1/wmdadmin/secure_uploads/distributor-payouts/' . $distributorId;
-            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+                $dir = BASE_PATH . '/storage/distributor-payouts/' . $distributorId;
+                if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            }
             $mime = mime_content_type($_FILES['invoiceFile']['tmp_name']) ?: '';
             if ($mime === 'application/pdf') {
                 $dest = $dir . '/invoice_' . time() . '.pdf';

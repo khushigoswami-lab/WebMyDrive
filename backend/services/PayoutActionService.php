@@ -12,6 +12,9 @@ class PayoutActionService
     private static function secret(): string
     {
         $secret = env('PAYOUT_ACTION_SECRET', env('JWT_SECRET', ''));
+        if (!$secret && defined('JWT_SECRET')) {
+            $secret = (string) JWT_SECRET;
+        }
         if (!$secret) {
             throw new RuntimeException('Payout action secret is not configured.');
         }

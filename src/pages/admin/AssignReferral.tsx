@@ -123,7 +123,7 @@ export default function AssignReferralPage() {
     ]).then(([uRes, aRes]) => {
       // Exclude distributors — they are injected into the users list with id+1000000 offset
       // and don't exist in the User table. Only real users can be referees/referrers.
-      setUsers((uRes.users ?? []).filter((u: User) => u.role !== "DISTRIBUTOR"));
+      setUsers((uRes.users ?? []).filter((u: any) => u.role !== "DISTRIBUTOR"));
       setAssignments(Array.isArray(aRes) ? aRes : []);
     }).catch(() => toast.error("Failed to load data"))
       .finally(() => setLoading(false));

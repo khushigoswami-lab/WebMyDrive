@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
     host: true,
     port: 6173,
     watch: {
-      ignored: ['**/backend/**'],
+      ignored: ['**/backend/**', '**/demo1/**', '**/api/**', '**/Docs/**', '**/docs/**', '**/.git/**', '**/dist/**', '**/*.zip'],
     },
     hmr: {
       overlay: false,

@@ -34,6 +34,7 @@ export interface UserProfile {
     recoveryPhone?: string;
     hasAdminAccess?: boolean;
     idRenameCount?: number;
+    createdAt?: string;
     userRights?: UserRights;
 }
 
@@ -119,6 +120,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
             recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
             hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
+            createdAt: data?.user?.createdAt ?? prev.createdAt,
             userRights: data?.user?.userRights ?? prev.userRights,
         }));
     };

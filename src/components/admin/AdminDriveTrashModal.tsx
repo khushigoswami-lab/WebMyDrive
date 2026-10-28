@@ -100,7 +100,7 @@ export default function AdminDriveTrashModal({
                   Drive Bin Recovery
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Task 36 • Recover deleted Google Drive files for {user?.email}
+                  Recover deleted Google Drive files for {user?.email}
                 </DialogDescription>
               </div>
             </div>

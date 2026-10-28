@@ -188,7 +188,7 @@ export function Pricing() {
           </div>
         ) : (
           <div className="relative">
-            <div className="flex flex-nowrap gap-4 lg:gap-3 xl:gap-4 items-stretch overflow-x-auto pb-2 xl:overflow-visible xl:justify-between">
+            <div className="flex flex-nowrap gap-4 lg:gap-3 xl:gap-4 items-stretch overflow-x-auto pt-4 pb-2 xl:overflow-visible xl:justify-between">
               {isLoading
                 ? Array(5)
                     .fill(0)
@@ -342,17 +342,7 @@ export function Pricing() {
         )}
 
         {/* Trust Badges Strip Below Pricing */}
-        <div className="mt-16 pt-10 border-t border-slate-200/80 grid grid-cols-2 md:grid-cols-4 gap-6 text-slate-600 text-xs sm:text-sm">
-          <div className="flex items-center gap-3 justify-center">
-            <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-200">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-900">256-Bit SSL Checkout</p>
-              <p className="text-[11px] text-slate-500">Bank-grade transaction security</p>
-            </div>
-          </div>
-
+        <div className="mt-16 pt-10 border-t border-slate-200/80 grid grid-cols-2 md:grid-cols-3 gap-6 text-slate-600 text-xs sm:text-sm">
           <div className="flex items-center gap-3 justify-center">
             <div className="w-9 h-9 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-200">
               <FileText className="w-4 h-4" />

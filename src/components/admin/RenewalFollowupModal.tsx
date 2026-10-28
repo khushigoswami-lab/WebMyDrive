@@ -78,7 +78,7 @@ export function RenewalFollowupModal({
     try {
       const fresh: any = await api.get(`/admin/users/${user?.id}/followups`);
       if (Array.isArray(fresh.notes)) setNotesHistory(fresh.notes);
-    } catch (e) {}
+    } catch (e) { /* ignore */ }
     onUpdated?.();
   };
 
@@ -140,7 +140,7 @@ export function RenewalFollowupModal({
   const handleSyncStorage = async () => {
     setSyncingStorage(true);
     try {
-      const res: any = await api.post(`/admin/users/${user.id}/sync-storage`);
+      const res: any = await api.post(`/admin/users/${user.id}/sync-storage`, {});
       if (res.success) {
         setStorageUsed(res.storageUsed);
         setSharedDrivesCount(res.sharedDrivesCount);
@@ -171,7 +171,8 @@ export function RenewalFollowupModal({
       : "";
 
     const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
-    const message = `Hello ${user.name || "there"}! 👋\nThis is from WebMyDrive Support.\n\nYour WebMyDrive plan (${user.plan || "Cloud Storage"}) is scheduled for renewal on *${renewalStr}* ${daysStr ? `(${daysStr})` : ""}.\n\n📊 Storage Usage: ${formatBytes(storageUsed)} / ${formatBytes(storageLimit)} (${storagePct.toFixed(1)}%)\n📁 Shared Drives: ${sharedDrivesCount} Active\n\nTo renew or upgrade your storage plan, please visit:\n${origin}/user/plans\n\nPlease let us know if you need any assistance!`;
+    const renewLink = (user as any).quickRenewUrl || `${origin}/renew?user=${user.id}&sig=${(user as any).renewalSig || ""}`;
+    const message = `Hello ${user.name || "there"}! 👋\nThis is from WebMyDrive Support.\n\nYour WebMyDrive plan (${user.plan || "Cloud Storage"}) is scheduled for renewal on *${renewalStr}* ${daysStr ? `(${daysStr})` : ""}.\n\n📊 Storage Usage: ${formatBytes(storageUsed)} / ${formatBytes(storageLimit)} (${storagePct.toFixed(1)}%)\n📁 Shared Drives: ${sharedDrivesCount} Active\n\nRenew your plan directly (no login required):\n${renewLink}\n\nPlease let us know if you need any assistance!`;
 
     const encoded = encodeURIComponent(message);
     const waUrl = `https://wa.me/${rawNumber}?text=${encoded}`;
@@ -187,7 +188,7 @@ export function RenewalFollowupModal({
   const handleSendEmailReminder = async () => {
     setSendingReminder(true);
     try {
-      const res: any = await api.post(`/admin/users/${user.id}/send-renewal-reminder`);
+      const res: any = await api.post(`/admin/users/${user.id}/send-renewal-reminder`, {});
       toast.success(res.message || "Renewal reminder email sent!");
       setStatus("CONTACTED");
       setContactMethod("EMAIL");
@@ -355,7 +356,7 @@ export function RenewalFollowupModal({
             <div className="p-3 rounded-lg border border-border/60 bg-card/80">
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 font-medium text-foreground">
-                  <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> Shared Drives:
+                  <FolderOpen className="w-3.5 h-3.5 text-primary" /> Shared Drives:
                 </span>
                 <span className="font-bold text-foreground">
                   {sharedDrivesCount} {sharedDrivesCount === 1 ? "Drive" : "Drives"}
@@ -415,7 +416,7 @@ export function RenewalFollowupModal({
               type="button"
               onClick={handleSendEmailReminder}
               disabled={sendingReminder}
-              className="gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 font-semibold shadow-xs"
+              className="gap-2 bg-primary hover:bg-primary-dim text-white text-xs h-9 font-semibold shadow-xs"
             >
               {sendingReminder ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
               <span>Send Renewal Email</span>

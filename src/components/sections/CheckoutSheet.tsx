@@ -233,10 +233,6 @@ export function CheckoutSheet({
                     {cleanPlanName}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-1 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  <span className="truncate">256-Bit SSL Encrypted Checkout</span>
-                </p>
               </div>
             </div>
 
@@ -381,10 +377,14 @@ export function CheckoutSheet({
                     </Button>
                   </div>
 
-                  {couponApplied && (
+                  {couponApplied ? (
                     <p className="text-xs text-emerald-600 font-semibold mt-2 flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Promo code verified and applied to your order.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                      <span className="font-medium text-slate-700">Have a gift voucher?</span> Vouchers credit your account wallet and can be redeemed in <span className="font-semibold text-blue-600">Plan & Billing</span>. Enter promotional coupons or referral codes here.
                     </p>
                   )}
                 </div>

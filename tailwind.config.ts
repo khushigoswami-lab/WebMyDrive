@@ -25,6 +25,11 @@ export default {
           2: "hsl(var(--surface-2))",
           3: "hsl(var(--surface-3))",
         },
+        brand: {
+          cyan: "hsl(var(--brand-cyan))",
+          magenta: "hsl(var(--brand-magenta))",
+          orange: "hsl(var(--brand-orange))",
+        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",

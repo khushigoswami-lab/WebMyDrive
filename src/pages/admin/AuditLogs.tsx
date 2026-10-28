@@ -104,10 +104,10 @@ const getEventBadgeClass = (action: string) => {
     return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
   }
   if (action?.includes("PAYMENT") || action?.includes("ORDER")) {
-    return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+    return "bg-primary/10 text-primary dark:text-primary-glow border-primary/20";
   }
   if (action?.includes("COMMISSION") || action?.includes("REFERRAL")) {
-    return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+    return "bg-brand-magenta/10 text-brand-magenta dark:text-brand-magenta border-brand-magenta/20";
   }
   return "bg-surface-2 text-foreground border-border";
 };
@@ -227,7 +227,7 @@ export default function AuditLogs() {
 
       {/* Active User Filter Badge */}
       {userIdFilter && (
-        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-600 dark:text-blue-400 w-fit">
+        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary dark:text-primary-glow w-fit">
           <UserIcon className="w-4 h-4" />
           <span>Filtered by User ID #{userIdFilter}</span>
           <button

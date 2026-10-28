@@ -386,7 +386,7 @@ class InternalController
                              VALUES
                              (:uid, :oid, :num, :idate, :rdate,
                               :plan, :base, :gst, :total, 'INR',
-                              'PAID', 'SYSTEM', :now, :now)",
+                              'PAID', 'SYSTEM', :now1, :now2)",
                             [
                                 ':uid'   => (int) $ws['userId'],
                                 ':oid'   => $orderId,
@@ -397,7 +397,8 @@ class InternalController
                                 ':base'  => $rnwBaseNet,
                                 ':gst'   => $rnwGst,
                                 ':total' => $amount,
-                                ':now'   => $now,
+                                ':now1'  => $now,
+                                ':now2'  => $now,
                             ]
                         );
                         Logger::info("[Internal/Renewals] Invoice {$rnwInvNumber} stored locally for orderId={$orderId}");

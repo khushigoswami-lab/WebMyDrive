@@ -73,12 +73,15 @@ class ZohoCreatorService
 
         if ($customerId === '') {
             $gstin = self::normalizeGstin((string) ($payload['gst_number'] ?? ''));
-            $customerId = self::createFormRecord(ZOHO_CREATOR_CUSTOMERS_FORM, [
-                'Company'             => $companyId,
-                'Registration_Type'   => 'Unregistered',
-                'GSTIN'               => $gstin,
-                'Is_Active'           => true,
-            ]);
+            $custData = [
+                'Company'           => $companyId,
+                'Registration_Type' => $gstin !== '' ? 'Regular' : 'Unregistered',
+                'Is_Active'         => true,
+            ];
+            if ($gstin !== '') {
+                $custData['GSTIN'] = $gstin;
+            }
+            $customerId = self::createFormRecord(ZOHO_CREATOR_CUSTOMERS_FORM, $custData);
         }
 
         $booksInvoice = trim((string) ($payload['books_invoice_id'] ?? ''));
@@ -199,7 +202,7 @@ class ZohoCreatorService
             return $gstin;
         }
 
-        return ZOHO_CREATOR_UNREGISTERED_GSTIN;
+        return '';
     }
 
     /** @param array<string, mixed> $record */

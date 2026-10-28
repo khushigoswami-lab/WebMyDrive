@@ -258,6 +258,128 @@ class DistributorApplicationController
         Response::json(['application' => $row]);
     }
 
+    /** Add any Distributor columns the approval flow needs (older databases may lack them). */
+    private static function ensureDistributorColumns(): void
+    {
+        $want = [
+            'tier'              => "VARCHAR(50) NOT NULL DEFAULT 'Silver'",
+            'commissionPct'     => 'DECIMAL(5,2) NOT NULL DEFAULT 10',
+            'linkedUserId'      => 'INT NULL',
+            'entityType'        => 'VARCHAR(50) NULL',
+            'panNumber'         => 'VARCHAR(20) NULL',
+            'gstin'             => 'VARCHAR(20) NULL',
+            'bankAccountHolder' => 'VARCHAR(255) NULL',
+            'bankName'          => 'VARCHAR(255) NULL',
+            'bankAccountNumber' => 'VARCHAR(50) NULL',
+            'bankIfscCode'      => 'VARCHAR(20) NULL',
+            'bankAccountType'   => "VARCHAR(20) NULL DEFAULT 'SAVINGS'",
+            'upiId'             => 'VARCHAR(100) NULL',
+        ];
+        $have = array_map('strtolower', array_column(Database::query('SHOW COLUMNS FROM `Distributor`'), 'Field'));
+        foreach ($want as $col => $ddl) {
+            if (!in_array(strtolower($col), $have, true)) {
+                Database::execute("ALTER TABLE `Distributor` ADD COLUMN `$col` $ddl");
+            }
+        }
+    }
+
+    /**
+     * Make sure an approved application has a Distributor account.
+     * @return array{id:int,created:bool}
+     * @throws RuntimeException when the account cannot be created
+     */
+    private static function ensureDistributorForApplication(array $app): array
+    {
+        $linkedUserId = (int) ($app['linkedUserId'] ?? 0);
+        $accountEmail = (string) ($app['accountEmail'] ?? '');
+
+        self::ensureDistributorColumns();
+
+        // 1) A Distributor for this applicant may already exist (by email or by linked user).
+        $existing = Database::queryOne(
+            'SELECT id FROM "Distributor" WHERE (email = :e1 OR displayEmail = :e2) OR (:uid1 > 0 AND linkedUserId = :uid2) LIMIT 1',
+            [':e1' => $accountEmail, ':e2' => $accountEmail, ':uid1' => $linkedUserId, ':uid2' => $linkedUserId]
+        );
+        if ($existing) {
+            Database::execute('UPDATE "Distributor" SET status = \'ACTIVE\' WHERE id = :id', [':id' => $existing['id']]);
+            return ['id' => (int) $existing['id'], 'created' => false];
+        }
+
+        // 2) Find the user account: the stored link first, then fall back to the account email
+        //    (the link can be stale if the user was recreated or renamed).
+        $user = $linkedUserId ? Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $linkedUserId]) : null;
+        if (!$user && $accountEmail !== '') {
+            $user = Database::queryOne(
+                'SELECT * FROM `User` WHERE LOWER(email) = LOWER(:e1) OR LOWER(displayEmail) = LOWER(:e2) LIMIT 1',
+                [':e1' => $accountEmail, ':e2' => $accountEmail]
+            );
+        }
+        if (!$user) {
+            throw new RuntimeException("No user account exists for $accountEmail (stored link #$linkedUserId is stale).");
+        }
+        $linkedUserId = (int) $user['id'];
+        if ((int) ($app['linkedUserId'] ?? 0) !== $linkedUserId && !empty($app['id'])) {
+            Database::execute('UPDATE "DistributorApplication" SET linkedUserId = :u WHERE id = :id', [':u' => $linkedUserId, ':id' => $app['id']]);
+        }
+
+        $name = trim(($app['firstName'] ?? '') . ' ' . ($app['lastName'] ?? '')) ?: ($user['name'] ?? $accountEmail);
+        $rawLetters = strtoupper(preg_replace('/[^A-Z]/', '', strtoupper($name)));
+        if (strlen($rawLetters) >= 4) {
+            $prefix = substr($rawLetters, 0, 4);
+            $suffixLen = 2;
+        } else {
+            $prefix = str_pad($rawLetters, 3, 'D');
+            $suffixLen = 3;
+        }
+        $refCode = $prefix . str_pad('1', $suffixLen, '0', STR_PAD_LEFT);
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $conflict = Database::queryOne('SELECT id FROM "Distributor" WHERE referralCode = :code', [':code' => $refCode]);
+            if (!$conflict) break;
+            $refCode = $prefix . mt_rand((int) pow(10, $suffixLen - 1), (int) (pow(10, $suffixLen) - 1));
+        }
+        $now = date('Y-m-d H:i:s');
+
+        $newDistId = Database::insert(
+            'INSERT INTO "Distributor"
+                 (name, email, displayEmail, passwordHash, referralCode, tier, commissionPct, walletBalance, status,
+                  passwordResetRequired, linkedUserId,
+                  entityType, panNumber, gstin,
+                  bankAccountHolder, bankName, bankAccountNumber, bankIfscCode, bankAccountType, upiId,
+                  createdAt, updatedAt)
+             VALUES
+                 (:name, :email, :display, :hash, :ref, \'Silver\', 10, 0, \'ACTIVE\', 0, :uid,
+                  :entityType, :panNumber, :gstin,
+                  :bankAccountHolder, :bankName, :bankAccountNumber, :bankIfscCode, :bankAccountType, :upiId,
+                  :now1, :now2)',
+            [
+                ':name'               => $name,
+                ':email'              => $accountEmail,
+                ':display'            => $accountEmail,
+                ':hash'               => $user['passwordHash'],
+                ':ref'                => $refCode,
+                ':uid'                => $linkedUserId,
+                ':entityType'         => $app['entityType']        ?? null,
+                ':panNumber'          => $app['panNumber']         ?? null,
+                ':gstin'              => $app['gstin']             ?? null,
+                ':bankAccountHolder'  => $app['bankAccountHolder'] ?? null,
+                ':bankName'           => $app['bankName']          ?? null,
+                ':bankAccountNumber'  => $app['bankAccountNumber'] ?? null,
+                ':bankIfscCode'       => $app['bankIfscCode']      ?? null,
+                ':bankAccountType'    => $app['bankAccountType']   ?? 'SAVINGS',
+                ':upiId'              => $app['upiId']             ?? null,
+                ':now1'               => $now,
+                ':now2'               => $now,
+            ]
+        );
+        if (!$newDistId) {
+            throw new RuntimeException('Distributor account could not be created.');
+        }
+        try { ReferralLinkService::getActiveLink((int) $newDistId, 'DISTRIBUTOR'); } catch (Throwable $e) {
+            Logger::warn('[DistributorApp] referral link creation failed for distributor ' . $newDistId . ': ' . $e->getMessage());
+        }
+        return ['id' => (int) $newDistId, 'created' => true];
+    }
+
     public function adminUpdate(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
@@ -269,85 +391,56 @@ class DistributorApplicationController
         if (!in_array($status, ['PENDING', 'APPROVED', 'REJECTED'], true)) {
             Response::error('Invalid status', 400);
         }
+
+        // Approving must produce a Distributor account first; only then flip the status,
+        // so an application can never show APPROVED without a matching Distributor.
+        $distributor = null;
+        if ($status === 'APPROVED') {
+            try {
+                $distributor = self::ensureDistributorForApplication($row);
+            } catch (Throwable $e) {
+                Logger::error("[DistributorApp] approve id=$id FAILED: " . $e->getMessage());
+                Response::error('Could not approve: ' . $e->getMessage(), 422);
+            }
+        }
+
         Database::execute(
             'UPDATE "DistributorApplication" SET status = :s, reviewNotes = :n WHERE id = :id',
             [':s' => $status, ':n' => $notes, ':id' => $id]
         );
 
-        if ($status === 'APPROVED') {
-            // Load the application details
-            $app = Database::queryOne('SELECT * FROM "DistributorApplication" WHERE id = :id', [':id' => $id]);
-            $linkedUserId = (int) ($app['linkedUserId'] ?? 0);
+        Logger::info("[DistributorApp] id=$id status -> $status by user=" . ($req->user['userId'] ?? '?')
+            . ($distributor ? " distributorId={$distributor['id']} created=" . ($distributor['created'] ? 'yes' : 'no') : ''));
+        Response::json([
+            'success'       => true,
+            'status'        => $status,
+            'distributorId' => $distributor['id'] ?? null,
+            'created'       => $distributor['created'] ?? false,
+        ]);
+    }
 
-            if ($linkedUserId) {
-                $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $linkedUserId]);
-                if ($user) {
-                    // Check if Distributor record already exists for this email or linkedUserId
-                    $existing = Database::queryOne('SELECT id FROM "Distributor" WHERE email = :e OR linkedUserId = :uid',
-                        [':e' => $app['accountEmail'], ':uid' => $linkedUserId]);
-
-                    if (!$existing) {
-                        $name = trim(($app['firstName'] ?? '') . ' ' . ($app['lastName'] ?? '')) ?: $user['name'];
-                        $rawLetters = strtoupper(preg_replace('/[^A-Z]/', '', $name));
-                        if (strlen($rawLetters) >= 4) {
-                            $prefix = substr($rawLetters, 0, 4);
-                            $suffixLen = 2;
-                        } else {
-                            $prefix = str_pad($rawLetters, 3, 'D');
-                            $suffixLen = 3;
-                        }
-                        $refCode = $prefix . str_pad('1', $suffixLen, '0', STR_PAD_LEFT);
-                        for ($attempt = 1; $attempt <= 10; $attempt++) {
-                            $conflict = Database::queryOne('SELECT id FROM "Distributor" WHERE referralCode = :code', [':code' => $refCode]);
-                            if (!$conflict) break;
-                            $refCode = $prefix . mt_rand((int) pow(10, $suffixLen - 1), (int) (pow(10, $suffixLen) - 1));
-                        }
-                        $now = date('Y-m-d H:i:s');
-
-                        $newDistId = Database::insert(
-                            'INSERT INTO "Distributor"
-                                 (name, email, displayEmail, passwordHash, referralCode, tier, commissionPct, walletBalance, status,
-                                  passwordResetRequired, linkedUserId,
-                                  entityType, panNumber, gstin,
-                                  bankAccountHolder, bankName, bankAccountNumber, bankIfscCode, bankAccountType, upiId,
-                                  createdAt, updatedAt)
-                             VALUES
-                                 (:name, :email, :display, :hash, :ref, \'Silver\', 10, 0, \'ACTIVE\', 0, :uid,
-                                  :entityType, :panNumber, :gstin,
-                                  :bankAccountHolder, :bankName, :bankAccountNumber, :bankIfscCode, :bankAccountType, :upiId,
-                                  :now1, :now2)',
-                            [
-                                ':name'               => $name,
-                                ':email'              => $app['accountEmail'],
-                                ':display'            => $app['accountEmail'],
-                                ':hash'               => $user['passwordHash'],
-                                ':ref'                => $refCode,
-                                ':uid'                => $linkedUserId,
-                                ':entityType'         => $app['entityType']        ?? null,
-                                ':panNumber'          => $app['panNumber']         ?? null,
-                                ':gstin'              => $app['gstin']             ?? null,
-                                ':bankAccountHolder'  => $app['bankAccountHolder'] ?? null,
-                                ':bankName'           => $app['bankName']          ?? null,
-                                ':bankAccountNumber'  => $app['bankAccountNumber'] ?? null,
-                                ':bankIfscCode'       => $app['bankIfscCode']      ?? null,
-                                ':bankAccountType'    => $app['bankAccountType']   ?? 'SAVINGS',
-                                ':upiId'              => $app['upiId']             ?? null,
-                                ':now1'               => $now,
-                                ':now2'               => $now,
-                            ]
-                        );
-
-                        // Create ReferralLink for the new distributor
-                        if ($newDistId) {
-                            ReferralLinkService::getActiveLink((int) $newDistId, 'DISTRIBUTOR');
-                        }
-                    }
-                }
+    /**
+     * Create/link Distributor accounts for every APPROVED application that doesn't have one yet.
+     * POST /api/admin/distributor-applications/sync-approved
+     */
+    public function adminSyncApproved(Request $req): void
+    {
+        $apps = Database::query('SELECT * FROM "DistributorApplication" WHERE status = \'APPROVED\' ORDER BY id');
+        $created = [];
+        $linked = [];
+        $failed = [];
+        foreach ($apps as $app) {
+            try {
+                $r = self::ensureDistributorForApplication($app);
+                if ($r['created']) $created[] = (int) $app['id'];
+                else $linked[] = (int) $app['id'];
+            } catch (Throwable $e) {
+                Logger::error('[DistributorApp] sync id=' . $app['id'] . ' FAILED: ' . $e->getMessage());
+                $failed[] = ['id' => (int) $app['id'], 'email' => $app['accountEmail'], 'error' => $e->getMessage()];
             }
         }
-
-        Logger::info("[DistributorApp] id=$id status -> $status by user=" . ($req->user['userId'] ?? '?'));
-        Response::json(['success' => true]);
+        Logger::info('[DistributorApp] sync approved: created=' . count($created) . ' linked=' . count($linked) . ' failed=' . count($failed));
+        Response::json(['success' => true, 'created' => $created, 'linked' => $linked, 'failed' => $failed]);
     }
 
     public function adminDownload(Request $req): void

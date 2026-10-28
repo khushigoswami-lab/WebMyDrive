@@ -23,9 +23,7 @@ export function PanelSwitcher({ currentPanel }: PanelSwitcherProps) {
     return () => { window.removeEventListener("storage", sync); clearInterval(id); };
   }, []);
 
-  if (currentPanel === "distributor" && !hasUserToken) return null;
-  if (currentPanel === "user" && !hasDistToken) return null;
-  if (!hasUserToken && !hasDistToken) return null;
+  if (!hasUserToken || !hasDistToken) return null;
 
   const switchToUser = () => {
     const userToken = localStorage.getItem("wmd_user_token");

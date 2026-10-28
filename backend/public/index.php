@@ -160,6 +160,9 @@ $router->post('/api/admin/users/:id/send-reactivation-link', [AdminController::c
 // Public reactivation endpoints (no auth)
 $router->get('/api/public/reactivate',       [PaymentController::class, 'getReactivationInfo'],        []);
 $router->post('/api/public/reactivate/pay',  [PaymentController::class, 'createReactivationSession'],  []);
+// Public 1-Click Renewal endpoints (signed link — no login needed)
+$router->get('/api/public/renewal-details',  [PaymentController::class, 'getRenewalDetails'],         []);
+$router->post('/api/public/renewal-pay',     [PaymentController::class, 'createRenewalSession'],      []);
 $router->get('/api/admin/orders', [AdminController::class, 'getOrders'], $adminOnly);
 $router->get('/api/admin/distributors', [AdminController::class, 'getDistributors'], $adminOnly);
 $router->get('/api/admin/distributors/:id/detail', [AdminController::class, 'getDistributorDetail'], $adminOnly);
@@ -206,6 +209,7 @@ $router->get('/api/admin/price-revision',      [AdminController::class, 'getPric
 $router->post('/api/admin/price-revision',     [AdminController::class, 'setPriceRevision'],  $adminOnly);
 $router->get('/api/admin/payment-audit',              [AdminController::class, 'getPaymentAudit'],  $adminOnly);
 $router->post('/api/admin/orders/:id/create-sales-entry', [AdminController::class, 'createSalesEntry'], $adminOnly);
+$router->post('/api/admin/orders/:id/sales-entry',        [AdminController::class, 'createSalesEntry'], $adminOnly);
 $router->post('/api/admin/orders/:id/send-bill',      [AdminController::class, 'resendInvoice'],   $adminOnly);
 $router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, 'previewInvoice'],  $adminOnly);
 $router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
@@ -226,6 +230,9 @@ $router->post('/api/admin/users/:id/followups',             [AdminController::cl
 $router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
 $router->post('/api/admin/users/:id/mark-renewed',          [AdminController::class, 'markUserRenewed'],         $adminOnly);
 $router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
+$router->get('/api/admin/google-connection',                [AdminController::class, 'getGoogleConnection'],     $adminOnly);
+$router->post('/api/admin/google-connection',               [AdminController::class, 'saveGoogleConnection'],    $adminOnly);
+$router->post('/api/admin/google-connection/test',          [AdminController::class, 'testGoogleConnection'],    $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [
@@ -234,6 +241,7 @@ $superAdminOnly = [
 ];
 $router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $superAdminOnly);
 $router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $superAdminOnly);
+$router->post('/api/admin/users/:id/referral-code/grant', [AdminController::class, 'grantReferralCodeChances'], $superAdminOnly);
 $router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $superAdminOnly);
 $router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $superAdminOnly);
 $router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $superAdminOnly);
@@ -271,6 +279,7 @@ $router->post('/api/user/enable-autorenewal',    [UserController::class, 'enable
 $router->post('/api/user/confirm-mandate',       [UserController::class, 'confirmMandate'],       $auth);
 $router->post('/api/user/disable-autorenewal',   [UserController::class, 'disableAutoRenewal'],   $auth);
 $router->patch('/api/user/referral-code',        [UserController::class, 'updateReferralCode'],   $auth);
+$router->get('/api/user/preview-voucher',       [UserController::class, 'previewVoucher'],       $auth);
 $router->post('/api/user/redeem-voucher',        [UserController::class, 'redeemVoucher'],         $auth);
 $router->get('/api/user/wallet-transactions',    [UserController::class, 'getWalletTransactions'], $auth);
 $router->patch('/api/user/rename',               [UserController::class, 'renameAccount'],         $auth);
@@ -317,6 +326,7 @@ $router->get('/api/subscription/stats', [SubscriptionController::class, 'getStat
 $router->get('/api/distributor/check-eligibility', [DistributorApplicationController::class, 'checkEligibility']);
 $router->post('/api/distributor/apply', [DistributorApplicationController::class, 'apply']);
 $router->get('/api/admin/distributor-applications', [DistributorApplicationController::class, 'adminList'], $adminOnly);
+$router->post('/api/admin/distributor-applications/sync-approved', [DistributorApplicationController::class, 'adminSyncApproved'], $adminOnly);
 $router->get('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminDetail'], $adminOnly);
 $router->patch('/api/admin/distributor-applications/:id', [DistributorApplicationController::class, 'adminUpdate'], $adminOnly);
 $router->get('/api/admin/distributor-applications/:id/files/:type', [DistributorApplicationController::class, 'adminDownload'], $adminOnly);
@@ -358,9 +368,10 @@ $router->put('/api/admin/invoices/:id',                 [InvoiceController::clas
 $router->delete('/api/admin/invoices/:id',              [InvoiceController::class, 'adminDelete'],      $adminOnly);
 
 // ── Zoho Payments ─────────────────────────────────────────────────────────────
-$router->post('/api/payment/create-session', [PaymentController::class, 'createSession']);
-$router->get('/api/payment/status',          [PaymentController::class, 'getStatus']);
-$router->post('/api/webhook/zoho-payment',   [PaymentController::class, 'zohoWebhook']);
+$router->post('/api/payment/create-session',         [PaymentController::class, 'createSession']);
+$router->post('/api/payment/create-renewal-session', [PaymentController::class, 'createRenewalSession']);
+$router->get('/api/payment/status',                  [PaymentController::class, 'getStatus']);
+$router->post('/api/webhook/zoho-payment',           [PaymentController::class, 'zohoWebhook']);
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 try {

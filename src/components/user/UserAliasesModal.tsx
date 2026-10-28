@@ -88,7 +88,7 @@ export default function UserAliasesModal({ open, onOpenChange }: UserAliasesModa
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <AtSign className="w-5 h-5" />
             </div>
             <div>

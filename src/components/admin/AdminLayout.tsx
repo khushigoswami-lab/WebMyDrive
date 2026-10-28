@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { usePanelTheme } from "@/hooks/use-panel-theme";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -101,19 +102,15 @@ function NavItem({
         collapsed ? "justify-center" : "justify-start",
         // active vs idle
         isActive
-          ? [
-            "bg-primary/10 text-primary-glow",
-            "before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2",
-            "before:h-5 before:w-0.5 before:rounded-full before:bg-blue-500",
-          ]
-          : "text-muted-foreground hover:bg-accent hover:text-foreground"
+          ? "bg-gradient-to-r from-primary to-primary/80 text-white shadow-md shadow-primary/30"
+          : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
       )}
     >
       {/* icon */}
       <item.icon
         className={cn(
           "w-4 h-4 shrink-0",
-          isActive ? "text-primary" : "text-muted-foreground"
+          isActive ? "text-white" : "text-muted-foreground"
         )}
       />
 
@@ -286,6 +283,7 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
 // Main AdminLayout
 // ─────────────────────────────────────────────────────────────────────────────
 export default function AdminLayout() {
+    usePanelTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pendingPayoutCount, setPendingPayoutCount] = useState(0);
@@ -325,7 +323,7 @@ export default function AdminLayout() {
 
 
   // ── Sidebar shell (desktop) ──────────────────────────────────────────────
-  const sidebarBg = "bg-card border-r border-border";
+  const sidebarBg = "brand-accent-top bg-gradient-to-b from-card to-surface-2 border-r border-border";
 
   return (
     <div className="flex h-screen bg-surface-2 overflow-hidden">
@@ -451,7 +449,7 @@ export default function AdminLayout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
 
         {/* ── Top bar ──────────────────────────────────────────────────────── */}
-        <header className="h-14 border-b border-border bg-card flex items-center justify-between px-4 md:px-6 shrink-0 gap-4">
+        <header className="h-14 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 flex items-center justify-between px-4 md:px-6 shrink-0 gap-4">
 
           {/* LEFT: Mobile Toggle & Title */}
           <div className="flex items-center gap-3 min-w-0">
@@ -464,7 +462,7 @@ export default function AdminLayout() {
             </button>
 
             {/* page title */}
-            <h2 className="text-sm font-bold text-foreground leading-tight">
+            <h2 className="text-base font-semibold tracking-tight text-foreground leading-tight">
               {currentPage?.label ?? "Dashboard"}
             </h2>
           </div>
@@ -482,7 +480,7 @@ export default function AdminLayout() {
         </header>
 
         {/* ── Page content ─────────────────────────────────────────────────── */}
-        <main className="flex-1 overflow-y-auto bg-surface-2 relative">
+        <main className="flex-1 overflow-y-auto app-canvas relative">
           <Outlet />
         </main>
       </div>

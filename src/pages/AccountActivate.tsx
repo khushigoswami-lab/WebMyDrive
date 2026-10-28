@@ -260,7 +260,7 @@ export default function AccountActivatePage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => navigate("/#pricing")}
+                      onClick={() => navigate("/", { state: { scrollTo: "pricing" } })}
                       className="text-xs font-bold text-blue-600 hover:underline inline-flex items-center gap-1"
                     >
                       <span>Explore Plans & Pricing</span>
@@ -475,7 +475,7 @@ export default function AccountActivatePage() {
 
       {/* Footer Strip */}
       <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/60">
-        <p>&copy; {new Date().getFullYear()} WebMyDrive • TechnoDoc Services. 256-Bit SSL Encrypted.</p>
+        <p>&copy; {new Date().getFullYear()} WebMyDrive • TechnoDoc Services.</p>
       </footer>
     </div>
   );

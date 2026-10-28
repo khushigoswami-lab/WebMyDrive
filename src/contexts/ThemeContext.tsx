@@ -8,7 +8,13 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-    const [isDark, setIsDark] = useState(false);
+    const [isDark, setIsDark] = useState(() => {
+        if (typeof window === "undefined") return false;
+        const stored = localStorage.getItem("wmd_theme");
+        const dark = stored === "dark";
+        document.documentElement.classList.toggle("dark", dark);
+        return dark;
+    });
 
     useEffect(() => {
         const stored = localStorage.getItem("wmd_theme");

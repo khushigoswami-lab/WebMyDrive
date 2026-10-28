@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Loader2, Zap, AlertCircle, CalendarClock, ShieldCheck, CheckCircle2, Clock, Wallet, Tag, TrendingUp, TrendingDown, ArrowRightLeft, FileText, Download } from "lucide-react";
+import { Loader2, Zap, AlertCircle, CalendarClock, ShieldCheck, CheckCircle2, Clock, Wallet, Tag, TrendingUp, TrendingDown, ArrowRightLeft, FileText, Download, Sparkles, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import UserLayout from "@/components/user/UserLayout";
@@ -45,6 +45,7 @@ interface AutoRenewalStatus {
 }
 
 interface Order {
+    planName?: string;
     id: number;
     amount: number;
     currency: string;
@@ -109,8 +110,24 @@ export default function UserBilling() {
     const [walletTxs, setWalletTxs] = useState<any[]>([]);
     const [voucherCode, setVoucherCode] = useState("");
     const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+    const [voucherPreview, setVoucherPreview] = useState<{
+        valid: boolean;
+        code: string;
+        value: number;
+        expires_at?: string;
+        description?: string;
+        status?: string;
+    } | null>(null);
+    const [previewingVoucher, setPreviewingVoucher] = useState(false);
+    const [previewError, setPreviewError] = useState<string | null>(null);
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
+    const [walletTxFilter, setWalletTxFilter] = useState<"ALL" | "CREDIT" | "DEBIT">("ALL");
+
+    const filteredWalletTxs = useMemo(() => {
+        if (walletTxFilter === "ALL") return walletTxs;
+        return walletTxs.filter(t => t.type === walletTxFilter);
+    }, [walletTxs, walletTxFilter]);
 
     const fetchWallet = async () => {
         try {
@@ -223,13 +240,35 @@ export default function UserBilling() {
         }
     };
 
-    const handleRedeemVoucher = async () => {
-        if (!voucherCode.trim()) return toast.error("Enter a voucher code");
+    const handleCheckVoucher = async () => {
+        const clean = voucherCode.trim().toUpperCase();
+        if (!clean) return toast.error("Enter a voucher code to preview");
+        setPreviewingVoucher(true);
+        setPreviewError(null);
+        setVoucherPreview(null);
+        try {
+            const data = await api.get(`/user/preview-voucher?code=${encodeURIComponent(clean)}`);
+            setVoucherPreview(data);
+            toast.success(`Voucher verified: ₹${Number(data.value).toLocaleString("en-IN")}`);
+        } catch (e: any) {
+            const errMsg = e?.message || "Invalid or expired voucher code";
+            setPreviewError(errMsg);
+            toast.error(errMsg);
+        } finally {
+            setPreviewingVoucher(false);
+        }
+    };
+
+    const handleRedeemVoucher = async (codeToRedeem?: string) => {
+        const target = (codeToRedeem || voucherCode).trim().toUpperCase();
+        if (!target) return toast.error("Enter a voucher code");
         setRedeemingVoucher(true);
         try {
-            const res = await api.post("/user/redeem-voucher", { code: voucherCode.trim().toUpperCase() });
-            toast.success(`₹${res.credited?.toLocaleString("en-IN")} credited to your wallet!`);
+            const res = await api.post("/user/redeem-voucher", { code: target });
+            toast.success(`🎉 ₹${res.credited?.toLocaleString("en-IN")} credited to your wallet!`);
             setVoucherCode("");
+            setVoucherPreview(null);
+            setPreviewError(null);
             await fetchWallet();
         } catch (e: any) {
             toast.error(e?.message || "Invalid or expired voucher code");
@@ -363,79 +402,260 @@ export default function UserBilling() {
                 {/* Wallet Credits */}
                 <Card className="border-border shadow-sm">
                     <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <Wallet className="w-5 h-5 text-primary" />
-                            Wallet Credits
-                        </CardTitle>
-                        <CardDescription>Your referral & voucher credits usable on renewals and plan purchases</CardDescription>
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                    <Wallet className="w-5 h-5 text-primary" />
+                                    Customer Wallet
+                                </CardTitle>
+                                <CardDescription>Your prepaid voucher credits & referral balance for plan purchases and renewals</CardDescription>
+                            </div>
+                            <Badge variant="outline" className="w-fit text-xs text-muted-foreground border-border font-normal">
+                                Valid 24 months from credit
+                            </Badge>
+                        </div>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                        {isAlsoDistributor ? (
-                            <div className="flex flex-col items-center text-center gap-4 py-6">
-                                <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
-                                    <Wallet className="w-6 h-6 text-primary" />
+                    <CardContent className="space-y-5">
+                        {isAlsoDistributor && (
+                            <div className="p-3.5 rounded-lg border border-primary/20 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                                <div className="space-y-0.5">
+                                    <p className="font-semibold text-foreground flex items-center gap-1.5">
+                                        <ArrowRightLeft className="w-3.5 h-3.5 text-primary" />
+                                        Distributor Partner Account Detected
+                                    </p>
+                                    <p className="text-muted-foreground">
+                                        Your distributor commissions and withdrawal requests are tracked separately in your Distributor Wallet. The balance below is your personal customer credits for Cloud Storage plans.
+                                    </p>
                                 </div>
-                                <div>
-                                    <p className="font-semibold text-foreground">Your earnings wallet is in the Distributor panel</p>
-                                    <p className="text-sm text-muted-foreground mt-1">Commission credits and withdrawals are managed there.</p>
-                                </div>
-                                <Button onClick={() => switchToDistributor("/distributor/wallet")} className="gap-2">
-                                    <ArrowRightLeft className="w-4 h-4" />
-                                    Switch to Distributor Panel
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => switchToDistributor("/distributor/wallet")}
+                                    className="shrink-0 text-xs h-8 border-primary/30 text-primary hover:bg-primary/10"
+                                >
+                                    Open Distributor Wallet
                                 </Button>
                             </div>
-                        ) : (
-                        <><div className="flex items-center justify-between p-4 rounded-lg bg-primary/5 border border-primary/20">
-                            <div>
-                                <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Available Balance</p>
-                                <p className="text-3xl font-bold text-primary">₹{walletBalance.toLocaleString("en-IN")}</p>
-                            </div>
-                        </div>
+                        )}
 
-                        {/* Redeem voucher */}
-                        <div className="flex gap-2">
-                            <Input
-                                placeholder="Enter voucher code (e.g. WMDABCD1234)"
-                                value={voucherCode}
-                                onChange={e => setVoucherCode(e.target.value.toUpperCase())}
-                                className="font-mono uppercase"
-                                onKeyDown={e => e.key === "Enter" && handleRedeemVoucher()}
-                            />
-                            <Button onClick={handleRedeemVoucher} disabled={redeemingVoucher} className="shrink-0">
-                                {redeemingVoucher ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Tag className="w-4 h-4 mr-1" />Redeem</>}
-                            </Button>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="sm:col-span-1 p-4 rounded-lg bg-primary/5 border border-primary/20 flex flex-col justify-between">
+                                <div>
+                                    <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Available Credits</p>
+                                    <p className="text-3xl font-bold text-primary mt-1">₹{Number(walletBalance || 0).toLocaleString("en-IN")}</p>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground mt-3">
+                                    Auto-applied at checkout. Remaining balance stays in your wallet for future purchases.
+                                </p>
+                            </div>
+
+                            <div className="sm:col-span-2 p-4 rounded-lg border border-border bg-surface-2/40 flex flex-col justify-between space-y-3">
+                                <div>
+                                    <p className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                        <Tag className="w-3.5 h-3.5 text-primary" />
+                                        Prepaid Voucher
+                                    </p>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Enter your voucher code to view its details and redeem credits to your customer wallet.
+                                    </p>
+                                </div>
+                                <div className="flex gap-2">
+                                    <Input
+                                        placeholder="Enter voucher code (e.g. QA-WALLET-2000)"
+                                        value={voucherCode}
+                                        onChange={e => {
+                                            setVoucherCode(e.target.value.toUpperCase());
+                                            if (voucherPreview) setVoucherPreview(null);
+                                            if (previewError) setPreviewError(null);
+                                        }}
+                                        className="font-mono uppercase text-sm bg-background flex-1"
+                                        onKeyDown={e => e.key === "Enter" && handleCheckVoucher()}
+                                    />
+                                    <Button
+                                        type="button"
+                                        onClick={handleCheckVoucher}
+                                        disabled={previewingVoucher || !voucherCode.trim()}
+                                        className="shrink-0 bg-primary text-white hover:bg-primary-dim text-xs h-10 px-4 gap-1.5 font-semibold"
+                                    >
+                                        {previewingVoucher ? <Loader2 className="w-4 h-4 animate-spin" /> : <Tag className="w-3.5 h-3.5" />}
+                                        {previewingVoucher ? "Checking..." : "Verify Voucher"}
+                                    </Button>
+                                </div>
+
+                                {/* Voucher Preview Card */}
+                                {voucherPreview && (
+                                    <div className="p-3.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-2.5">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                                <Sparkles className="w-3.5 h-3.5" />
+                                                Verified Voucher
+                                            </span>
+                                            <Badge className="bg-emerald-600 text-white text-[10px] font-semibold py-0.5">
+                                                Active & Valid
+                                            </Badge>
+                                        </div>
+                                        <div className="flex items-baseline justify-between border-y border-emerald-500/20 py-2">
+                                            <div>
+                                                <p className="font-mono text-sm font-bold text-foreground">{voucherPreview.code}</p>
+                                                <p className="text-[11px] text-muted-foreground">{voucherPreview.description || "Prepaid Account Credit"}</p>
+                                            </div>
+                                            <div className="text-right">
+                                                <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                                                    ₹{Number(voucherPreview.value).toLocaleString("en-IN")}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        {voucherPreview.expires_at && (
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Valid until: <span className="font-medium text-foreground">{safeFormatDate(voucherPreview.expires_at)}</span>
+                                            </p>
+                                        )}
+                                        <div className="flex gap-2 pt-1">
+                                            <Button
+                                                type="button"
+                                                onClick={() => handleRedeemVoucher(voucherPreview.code)}
+                                                disabled={redeemingVoucher}
+                                                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-8 gap-1.5"
+                                            >
+                                                {redeemingVoucher ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                                Redeem ₹{Number(voucherPreview.value).toLocaleString("en-IN")} to Wallet
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                onClick={() => setVoucherPreview(null)}
+                                                className="text-xs h-8 text-muted-foreground"
+                                            >
+                                                Dismiss
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {previewError && (
+                                    <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/5 flex items-center justify-between text-xs text-destructive">
+                                        <div className="flex items-center gap-1.5">
+                                            <AlertCircle className="w-4 h-4 shrink-0" />
+                                            <span>{previewError}</span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPreviewError(null)}
+                                            className="text-[11px] underline opacity-80 hover:opacity-100"
+                                        >
+                                            Dismiss
+                                        </button>
+                                    </div>
+                                )}
+
+                                <p className="text-[11px] text-muted-foreground">
+                                    Have a checkout discount code? Apply promo coupons directly in the checkout payment drawer instead.
+                                </p>
+                            </div>
                         </div>
 
                         {/* Transaction history */}
-                        {walletTxs.length > 0 && (
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Date</TableHead>
-                                        <TableHead>Description</TableHead>
-                                        <TableHead>Expires</TableHead>
-                                        <TableHead className="text-right">Amount</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {walletTxs.slice(0, 10).map((tx: any) => (
-                                        <TableRow key={tx.id}>
-                                            <TableCell className="text-xs text-muted-foreground">{safeFormatDate(tx.createdAt)}</TableCell>
-                                            <TableCell className="text-xs text-foreground max-w-[200px] truncate">{tx.description || tx.source}</TableCell>
-                                            <TableCell className="text-xs text-muted-foreground">{safeFormatDate(tx.expires_at)}</TableCell>
-                                            <TableCell className="text-right font-semibold text-sm">
-                                                <span className={tx.type === "CREDIT" ? "text-success" : "text-destructive"}>
-                                                    {tx.type === "CREDIT" ? <TrendingUp className="inline w-3 h-3 mr-1" /> : <TrendingDown className="inline w-3 h-3 mr-1" />}
-                                                    {tx.type === "CREDIT" ? "+" : "−"}₹{Number(tx.amount).toLocaleString("en-IN")}
-                                                </span>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        )}
-                        </>
-                        )}
+                        <div className="space-y-3 pt-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border pb-2">
+                                <h3 className="text-sm font-semibold text-foreground">Transaction Ledger</h3>
+                                <div className="flex items-center gap-1 text-xs">
+                                    <button
+                                        type="button"
+                                        onClick={() => setWalletTxFilter("ALL")}
+                                        className={`px-2.5 py-1 rounded-md transition-colors ${walletTxFilter === "ALL" ? "bg-primary text-white font-medium" : "text-muted-foreground hover:bg-muted"}`}
+                                    >
+                                        All ({walletTxs.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setWalletTxFilter("CREDIT")}
+                                        className={`px-2.5 py-1 rounded-md transition-colors ${walletTxFilter === "CREDIT" ? "bg-primary text-white font-medium" : "text-muted-foreground hover:bg-muted"}`}
+                                    >
+                                        Credits ({walletTxs.filter(t => t.type === "CREDIT").length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setWalletTxFilter("DEBIT")}
+                                        className={`px-2.5 py-1 rounded-md transition-colors ${walletTxFilter === "DEBIT" ? "bg-primary text-white font-medium" : "text-muted-foreground hover:bg-muted"}`}
+                                    >
+                                        Debits ({walletTxs.filter(t => t.type === "DEBIT").length})
+                                    </button>
+                                </div>
+                            </div>
+
+                            {filteredWalletTxs.length === 0 ? (
+                                <div className="text-center py-8 text-xs text-muted-foreground border border-dashed border-border rounded-lg">
+                                    No {walletTxFilter !== "ALL" ? walletTxFilter.toLowerCase() + " " : ""}transactions recorded yet.
+                                </div>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead className="w-[130px]">Date</TableHead>
+                                                <TableHead>Source / Type</TableHead>
+                                                <TableHead>Description</TableHead>
+                                                <TableHead>Credit Expiry</TableHead>
+                                                <TableHead className="text-right">Amount</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {filteredWalletTxs.slice(0, 25).map((tx: any) => (
+                                                <TableRow key={tx.id}>
+                                                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                                        {safeFormatDate(tx.createdAt)}
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={`text-[10px] uppercase font-semibold ${
+                                                                    tx.type === "CREDIT"
+                                                                        ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5"
+                                                                        : "border-slate-500/30 text-muted-foreground bg-muted/40"
+                                                                }`}
+                                                            >
+                                                                {tx.type}
+                                                            </Badge>
+                                                            <span className="text-xs text-muted-foreground font-mono">
+                                                                {tx.source || "WALLET"}
+                                                            </span>
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="text-xs text-foreground max-w-[240px]">
+                                                        <div className="truncate" title={tx.description || tx.source}>
+                                                            {tx.description || tx.source}
+                                                        </div>
+                                                        {tx.orderId && (
+                                                            <span className="text-[10px] text-muted-foreground font-mono">
+                                                                Ref Order #{tx.orderId}
+                                                            </span>
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                                        {tx.type === "CREDIT" && tx.expires_at ? (
+                                                            safeFormatDate(tx.expires_at)
+                                                        ) : (
+                                                            <span className="text-muted-foreground/60">—</span>
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-semibold text-sm whitespace-nowrap">
+                                                        <span className={tx.type === "CREDIT" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}>
+                                                            {tx.type === "CREDIT" ? (
+                                                                <TrendingUp className="inline w-3.5 h-3.5 mr-1" />
+                                                            ) : (
+                                                                <TrendingDown className="inline w-3.5 h-3.5 mr-1 text-muted-foreground" />
+                                                            )}
+                                                            {tx.type === "CREDIT" ? "+" : "−"}₹{Number(tx.amount).toLocaleString("en-IN")}
+                                                        </span>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                            )}
+                        </div>
                     </CardContent>
                 </Card>
 

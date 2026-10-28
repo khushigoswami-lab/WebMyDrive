@@ -424,10 +424,10 @@ export default function AdminInvoices() {
                     <CardContent className="p-4 flex items-center justify-between">
                         <div>
                             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Zoho Synced</p>
-                            <h3 className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1">{stats.zohoCount}</h3>
+                            <h3 className="text-2xl font-bold text-primary dark:text-primary-glow mt-1">{stats.zohoCount}</h3>
                             <p className="text-xs text-muted-foreground mt-0.5">Automated Gateway Invoices</p>
                         </div>
-                        <div className="w-11 h-11 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                        <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center text-primary dark:text-primary-glow">
                             <Cloud className="w-5 h-5" />
                         </div>
                     </CardContent>
@@ -437,10 +437,10 @@ export default function AdminInvoices() {
                     <CardContent className="p-4 flex items-center justify-between">
                         <div>
                             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Manual Invoices</p>
-                            <h3 className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-1">{stats.manualCount}</h3>
+                            <h3 className="text-2xl font-bold text-brand-magenta dark:text-brand-magenta mt-1">{stats.manualCount}</h3>
                             <p className="text-xs text-muted-foreground mt-0.5">Offline & Historical Attachments</p>
                         </div>
-                        <div className="w-11 h-11 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                        <div className="w-11 h-11 rounded-xl bg-brand-magenta/10 flex items-center justify-center text-brand-magenta dark:text-brand-magenta">
                             <FolderPlus className="w-5 h-5" />
                         </div>
                     </CardContent>

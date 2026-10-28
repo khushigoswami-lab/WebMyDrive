@@ -104,6 +104,9 @@ class AuthController
             ]
         );
 
+        // Auto-provision in Google Admin Console if email matches managed domain
+        self::syncToGoogleWorkspace($email, $password, $displayName, null);
+
         AuditService::log('REGISTER', $id, $req->ip, ['email' => $email]);
 
         $token = JwtHelper::generateToken($id, 'USER');
@@ -181,6 +184,19 @@ class AuthController
             Response::error('Email or username and password are required', 400);
 
         $usernameOnly = !str_contains($loginInput, '@');
+
+        // Username-only sign-in: the form appends @webmydrive.com. If no account exists there,
+        // fall back to the same username on the legacy app domain.
+        if (str_ends_with($loginInput, '@webmydrive.com') && strcasecmp(APP_DOMAIN, 'webmydrive.com') !== 0) {
+            $known = Database::queryOne('SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2', [':e1' => $loginInput, ':e2' => $loginInput])
+                ?: Database::queryOne('SELECT id FROM `Distributor` WHERE email = :e', [':e' => $loginInput]);
+            if (!$known) {
+                $alt = substr($loginInput, 0, -strlen('@webmydrive.com')) . '@' . strtolower(APP_DOMAIN);
+                $altKnown = Database::queryOne('SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2', [':e1' => $alt, ':e2' => $alt])
+                    ?: Database::queryOne('SELECT id FROM `Distributor` WHERE email = :e', [':e' => $alt]);
+                if ($altKnown) $loginInput = $alt;
+            }
+        }
 
         // ── Distributor login ─────────────────────────────────────────────────
         if ($usernameOnly) {
@@ -378,8 +394,8 @@ class AuthController
 
             // Regular user: find or create
             $user = Database::queryOne(
-                'SELECT * FROM `User` WHERE email = :e OR displayEmail = :e',
-                [':e' => $email]
+                'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2',
+                [':e1' => $email, ':e2' => $email]
             );
 
             if (!$user) {
@@ -417,7 +433,7 @@ class AuthController
                 'user' => [
                     'id' => (int) $user['id'],
                     'name' => $user['name'],
-                    'email' => $user['displayEmail'] ?? $user['email'],
+                    'email' => !empty($user['displayEmail']) ? $user['displayEmail'] : $user['email'],
                     'role' => $user['role'],
                     'referralCode' => $user['referralCode'],
                     'walletBalance' => (float) $user['walletBalance'],
@@ -569,6 +585,7 @@ class AuthController
                 'recoveryPhone' => $user['recoveryPhone'] ?? null,
                 'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
                 'idRenameCount' => (int) ($user['idRenameCount'] ?? 0),
+                'createdAt' => $user['createdAt'] ?? null,
                 'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
                 'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
             ],
@@ -670,6 +687,7 @@ class AuthController
                 [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
             );
             self::syncDistributorPassword($email, $newHash, $now);
+            self::syncToGoogleWorkspace($email, $newPassword, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
             AuditService::log('FORGOT_PASSWORD_RESET', (int) $user['id'], $req->ip, ['email' => $email]);
             Response::json(['success' => true, 'message' => 'Password updated successfully']);
         }
@@ -739,20 +757,19 @@ class AuthController
             $portalUpdated = true;
         }
 
-        if ($target === 'google' || $target === 'both') {
+        if ($target === 'google' || $target === 'both' || str_ends_with($user['email'], '@' . APP_DOMAIN) || str_ends_with($user['email'], '@webmydrive.com')) {
             $ws = Database::queryOne(
                 'SELECT googleCustomerId, metadata FROM `Workspace`
                  WHERE userId = :uid AND status = \'ACTIVE\'
                  ORDER BY createdAt DESC LIMIT 1',
                 [':uid' => $user['id']]
             );
+            $wsEmail = $user['email'];
             if ($ws) {
                 $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
-                if ($wsEmail && GoogleWorkspaceService::isProvisioned($wsEmail)) {
-                    $googleUpdated = GoogleWorkspaceService::updatePassword($wsEmail, $newPassword);
-                }
+                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? $user['email'];
             }
+            $googleUpdated = self::syncToGoogleWorkspace($wsEmail, $newPassword, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
         }
 
         Response::json([
@@ -812,6 +829,9 @@ class AuthController
             [':meta' => $updatedMeta, ':now' => $now, ':id' => $workspace['id']]
         );
 
+        // Sync to Google Workspace Admin Console
+        self::syncToGoogleWorkspace($workspaceEmail, $newPassword, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
+
         Response::json(['success' => true, 'message' => 'Password configured successfully. You can now log in.']);
     }
 
@@ -858,14 +878,18 @@ class AuthController
         $now = date('Y-m-d H:i:s');
 
         Database::execute(
-            'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            'UPDATE `User` SET email = :email1, displayEmail = :email2, passwordHash = :hash, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
             [
-                ':email' => $email,
+                ':email1' => $email,
+                ':email2' => $email,
                 ':hash' => $passwordHash,
                 ':now' => $now,
                 ':id' => $user['id'],
             ]
         );
+
+        // Sync to Google Workspace Admin Console
+        self::syncToGoogleWorkspace($email, $password, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
 
         AuditService::log('SETUP_CREDENTIALS', (int) $user['id'], $req->ip, ['email' => $email]);
 
@@ -903,8 +927,8 @@ class AuthController
 
         // Check availability
         $existing = Database::queryOne(
-            'SELECT id FROM `User` WHERE email = :e OR displayEmail = :e',
-            [':e' => $email]
+            'SELECT id FROM `User` WHERE email = :e1 OR displayEmail = :e2',
+            [':e1' => $email, ':e2' => $email]
         );
         if ($existing) {
             Response::error('Username is already taken', 400);
@@ -931,9 +955,10 @@ class AuthController
         try {
             // Update User table
             Database::execute(
-                'UPDATE `User` SET email = :email, displayEmail = :email, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
+                'UPDATE `User` SET email = :email1, displayEmail = :email2, passwordHash = :hash, passwordResetRequired = 1, first_login = 1, updatedAt = :now WHERE id = :id',
                 [
-                    ':email' => $email,
+                    ':email1' => $email,
+                    ':email2' => $email,
                     ':hash' => $passwordHash,
                     ':now' => $now,
                     ':id' => $user['id']
@@ -955,6 +980,9 @@ class AuthController
                     ]
                 );
             }
+
+            // Sync to Google Workspace Admin Console
+            self::syncToGoogleWorkspace($email, $password, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
 
             AuditService::log('SETUP_WMD_ID', (int) $user['id'], $req->ip, ['newEmail' => $email]);
             Database::commit();
@@ -1055,6 +1083,9 @@ class AuthController
             [':now' => $now, ':id' => $link['id']]
         );
 
+        // Sync to Google Workspace Admin Console
+        self::syncToGoogleWorkspace($user['email'], $newPassword, $user['name'] ?? null, $user['recoveryEmail'] ?? null);
+
         AuditService::log('FORGOT_OTP_VERIFIED', (int) $user['id'], $req->ip, ['email' => $email]);
         Response::json(['success' => true, 'message' => 'Password reset successfully']);
     }
@@ -1075,6 +1106,47 @@ class AuthController
             'UPDATE `User` SET passwordHash = :h, updatedAt = :now WHERE email = :e',
             [':h' => $newHash, ':now' => $now, ':e' => $email]
         );
+    }
+
+    /**
+     * Ensure the user exists in Google Workspace Admin Console and sync their password.
+     */
+    public static function syncToGoogleWorkspace(string $email, string $plainPassword, ?string $name = null, ?string $recoveryEmail = null): bool
+    {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) return false;
+
+        $domain = explode('@', $email)[1] ?? '';
+        if (strcasecmp($domain, APP_DOMAIN) !== 0 && strcasecmp($domain, 'webmydrive.com') !== 0) {
+            return false;
+        }
+
+        try {
+            if (GoogleWorkspaceService::isProvisioned($email)) {
+                $ok = GoogleWorkspaceService::updatePassword($email, $plainPassword);
+                if ($recoveryEmail) {
+                    try {
+                        GoogleWorkspaceService::updateRecovery($email, $recoveryEmail, null);
+                    } catch (Throwable $re) {}
+                }
+                Logger::info("[GWS Sync] Password updated for Google Workspace account: $email");
+                return $ok;
+            } else {
+                $nameParts = explode(' ', trim($name ?: explode('@', $email)[0]), 2);
+                $firstName = $nameParts[0] ?? '';
+                $lastName  = $nameParts[1] ?? '.';
+                GoogleWorkspaceService::createUser($email, $firstName, $lastName, '/', $plainPassword);
+                if ($recoveryEmail) {
+                    try {
+                        GoogleWorkspaceService::updateRecovery($email, $recoveryEmail, null);
+                    } catch (Throwable $re) {}
+                }
+                Logger::info("[GWS Sync] Provisioned new Google Workspace account in Google Admin: $email");
+                return true;
+            }
+        } catch (Throwable $e) {
+            Logger::error("[GWS Sync] Google Workspace sync failed for $email: " . $e->getMessage());
+            return false;
+        }
     }
 
     private static function maskEmail(string $email): string

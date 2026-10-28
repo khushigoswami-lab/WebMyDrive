@@ -194,7 +194,7 @@ export default function AdminEmailForwardingModal({
     const email = (type === "cc" ? ccInput : bccInput).trim();
     if (!email) return;
 
-    type === "cc" ? setCcAdding(true) : setBccAdding(true);
+    if (type === "cc") setCcAdding(true); else setBccAdding(true);
     try {
       const res = await api.post(`/admin/users/${user.id}/email/default-recipients`, { type, email });
       if (res.success) {
@@ -210,7 +210,7 @@ export default function AdminEmailForwardingModal({
     } catch (err: any) {
       toast.error(err.response?.data?.error || err.message || `Failed to add default ${type.toUpperCase()}`);
     } finally {
-      type === "cc" ? setCcAdding(false) : setBccAdding(false);
+      if (type === "cc") setCcAdding(false); else setBccAdding(false);
     }
   };
 
@@ -266,7 +266,7 @@ export default function AdminEmailForwardingModal({
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="font-mono font-medium truncate">{email}</span>
                   {inForwarding && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20 shrink-0">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
                       Also Forwarding
                     </span>
                   )}
@@ -303,7 +303,7 @@ export default function AdminEmailForwardingModal({
             <div>
               <DialogTitle className="text-lg font-bold flex items-center gap-2">
                 Email Forwarding & Default Recipients
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-600 border border-violet-500/20">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand-magenta/10 text-brand-magenta border border-brand-magenta/20">
                   Superadmin
                 </span>
               </DialogTitle>
@@ -327,10 +327,10 @@ export default function AdminEmailForwardingModal({
           ) : (
             <>
               {/* Current defaults — shown first */}
-              <div className="p-4 rounded-xl border border-violet-500/25 bg-violet-500/5 space-y-3">
+              <div className="p-4 rounded-xl border border-brand-magenta/25 bg-brand-magenta/5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5 text-violet-600" />
+                    <Eye className="w-3.5 h-3.5 text-brand-magenta" />
                     Current Default Recipients
                   </div>
                   <span className="text-[10px] text-muted-foreground">
@@ -345,7 +345,7 @@ export default function AdminEmailForwardingModal({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-[10px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                      <Label className="text-[10px] font-bold uppercase tracking-wide text-primary-dim dark:text-primary-glow">
                         Default CC ({defaultCc.length})
                       </Label>
                       {defaultCc.length === 0 ? (
@@ -353,10 +353,10 @@ export default function AdminEmailForwardingModal({
                       ) : (
                         <ul className="space-y-1">
                           {defaultCc.map((email) => (
-                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-sky-500/20 rounded-md px-2 py-1.5">
+                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-primary/20 rounded-md px-2 py-1.5">
                               <span className="truncate flex-1">{email}</span>
                               {forwardingEmailSet.has(email.toLowerCase()) && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 border border-blue-500/20 shrink-0">
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
                                   Forwarding
                                 </span>
                               )}
@@ -366,7 +366,7 @@ export default function AdminEmailForwardingModal({
                       )}
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:text-violet-400">
+                      <Label className="text-[10px] font-bold uppercase tracking-wide text-brand-magenta dark:text-brand-magenta">
                         Default BCC ({defaultBcc.length})
                       </Label>
                       {defaultBcc.length === 0 ? (
@@ -374,10 +374,10 @@ export default function AdminEmailForwardingModal({
                       ) : (
                         <ul className="space-y-1">
                           {defaultBcc.map((email) => (
-                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-violet-500/20 rounded-md px-2 py-1.5">
+                            <li key={email} className="flex items-center gap-2 text-xs font-mono bg-background/80 border border-brand-magenta/20 rounded-md px-2 py-1.5">
                               <span className="truncate flex-1">{email}</span>
                               {forwardingEmailSet.has(email.toLowerCase()) && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 border border-blue-500/20 shrink-0">
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
                                   Forwarding
                                 </span>
                               )}
@@ -390,7 +390,7 @@ export default function AdminEmailForwardingModal({
                 )}
 
                 {overlappingForwarding.length > 0 && (
-                  <div className="pt-2 border-t border-violet-500/15 space-y-1.5">
+                  <div className="pt-2 border-t border-brand-magenta/15 space-y-1.5">
                     <Label className="text-[10px] font-bold uppercase tracking-wide text-foreground">
                       Forwarding addresses already in Default
                     </Label>
@@ -402,10 +402,10 @@ export default function AdminEmailForwardingModal({
                         >
                           {item.forwardingEmail}
                           {item.inDefaultCc && (
-                            <span className="font-bold text-sky-600">CC</span>
+                            <span className="font-bold text-primary">CC</span>
                           )}
                           {item.inDefaultBcc && (
-                            <span className="font-bold text-violet-600">BCC</span>
+                            <span className="font-bold text-brand-magenta">BCC</span>
                           )}
                         </span>
                       ))}
@@ -546,12 +546,12 @@ export default function AdminEmailForwardingModal({
                                   </span>
                                 )}
                                 {item.inDefaultCc && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 border border-sky-500/20">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
                                     Default CC
                                   </span>
                                 )}
                                 {item.inDefaultBcc && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 border border-violet-500/20">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-magenta/10 text-brand-magenta border border-brand-magenta/20">
                                     Default BCC
                                   </span>
                                 )}
@@ -621,14 +621,14 @@ export default function AdminEmailForwardingModal({
               {/* Manage Default CC / BCC */}
               <div className="pt-2 border-t border-border/60 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <Users className="w-3.5 h-3.5 text-violet-600" />
+                  <Users className="w-3.5 h-3.5 text-brand-magenta" />
                   Manage Default CC & BCC
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Default CC */}
-                  <div className="p-3.5 rounded-xl border border-sky-500/20 bg-sky-500/5 space-y-2.5">
-                    <Label className="text-xs font-semibold flex items-center gap-1.5 text-sky-700 dark:text-sky-400">
+                  <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 space-y-2.5">
+                    <Label className="text-xs font-semibold flex items-center gap-1.5 text-primary-dim dark:text-primary-glow">
                       <Users className="w-3.5 h-3.5" />
                       Default CC
                     </Label>
@@ -650,8 +650,8 @@ export default function AdminEmailForwardingModal({
                   </div>
 
                   {/* Default BCC */}
-                  <div className="p-3.5 rounded-xl border border-violet-500/20 bg-violet-500/5 space-y-2.5">
-                    <Label className="text-xs font-semibold flex items-center gap-1.5 text-violet-700 dark:text-violet-400">
+                  <div className="p-3.5 rounded-xl border border-brand-magenta/20 bg-brand-magenta/5 space-y-2.5">
+                    <Label className="text-xs font-semibold flex items-center gap-1.5 text-brand-magenta dark:text-brand-magenta">
                       <Users className="w-3.5 h-3.5" />
                       Default BCC
                     </Label>

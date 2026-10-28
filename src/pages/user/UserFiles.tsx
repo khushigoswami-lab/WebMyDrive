@@ -76,10 +76,10 @@ export default function UserFiles() {
                                         <p className="text-xs text-muted-foreground">{file.date} • {file.size}</p>
                                     </div>
                                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-blue-600" onClick={() => handleRename(file.id, file.name)}>
+                                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary" onClick={() => handleRename(file.id, file.name)}>
                                             <Pencil className="w-4 h-4" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-blue-600">
+                                        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary">
                                             <Download className="w-4 h-4" />
                                         </Button>
                                     </div>
@@ -99,10 +99,10 @@ export default function UserFiles() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-blue-600" onClick={(e) => { e.stopPropagation(); handleRename(file.id, file.name); }}>
+                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary" onClick={(e) => { e.stopPropagation(); handleRename(file.id, file.name); }}>
                                                 <Pencil className="w-3 h-3" />
                                             </Button>
-                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-blue-600">
+                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-primary">
                                                 <Download className="w-3 h-3" />
                                             </Button>
                                         </div>

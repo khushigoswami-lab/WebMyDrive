@@ -63,7 +63,7 @@ export default function DistributorCustomers() {
                     {[
                         { label: "Total Customers", value: customers.length, display: customers.length, icon: Users, color: "text-foreground", bg: "bg-surface-3" },
                         { label: "Direct", value: direct, display: direct, icon: Users, color: "text-primary", bg: "bg-primary/10" },
-                        { label: "L2 Network", value: l2, display: l2, icon: Users, color: "text-indigo-400", bg: "bg-indigo-500/10" },
+                        { label: "L2 Network", value: l2, display: l2, icon: Users, color: "text-brand-magenta", bg: "bg-brand-magenta/10" },
                         { label: "Active", value: active, display: active, icon: ShieldCheck, color: "text-success", bg: "bg-success/10" },
                         {
                             label: "Total Commission",
@@ -152,7 +152,7 @@ export default function DistributorCustomers() {
                                             <TableCell className="text-sm text-muted-foreground">{c.plan}</TableCell>
                                             <TableCell className="text-sm text-muted-foreground">{c.joined}</TableCell>
                                             <TableCell>
-                                                <Badge variant="outline" className={c.level === "Direct" ? "border-primary/30 text-primary" : "border-indigo-400/30 text-indigo-400"}>
+                                                <Badge variant="outline" className={c.level === "Direct" ? "border-primary/30 text-primary" : "border-brand-magenta/30 text-brand-magenta"}>
                                                     {c.level}
                                                 </Badge>
                                             </TableCell>

@@ -94,9 +94,9 @@ export default function SubscribePage() {
   const baseAmount = useMemo(() => {
     if (!selectedPlan) return 0;
     if (billingPeriod === "monthly") {
-      return parseAmount(String(selectedPlan.priceMonthlyINR ?? selectedPlan.monthlyPrice ?? selectedPlan.price ?? 0));
+      return parseAmount(String((selectedPlan as any).priceMonthlyINR ?? selectedPlan.monthlyPrice ?? selectedPlan.price ?? 0));
     }
-    return parseAmount(String(selectedPlan.priceYearlyINR ?? selectedPlan.yearlyPrice ?? selectedPlan.price ?? 0));
+    return parseAmount(String((selectedPlan as any).priceYearlyINR ?? selectedPlan.yearlyPrice ?? selectedPlan.price ?? 0));
   }, [selectedPlan, billingPeriod]);
 
   const discountAmount = (baseAmount * discountPercent) / 100;
@@ -121,7 +121,7 @@ export default function SubscribePage() {
         discountLabel,
         ...extra,
       }));
-    } catch {}
+    } catch { /* ignore */ }
   }
 
   const applyCoupon = async (e?: React.MouseEvent) => {

@@ -142,7 +142,8 @@ export default function RenewalsFollowups() {
       : "";
 
     const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
-    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew or upgrade here:\n${origin}/user/plans\n\nLet us know if you have any questions!`;
+    const renewLink = (u as any).quickRenewUrl || `${origin}/renew?user=${u.id}&sig=${(u as any).renewalSig || ""}`;
+    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew your plan directly (no login required):\n${renewLink}\n\nLet us know if you have any questions!`;
 
     window.open(`https://wa.me/${rawNumber}?text=${encodeURIComponent(message)}`, "_blank");
   };
@@ -150,7 +151,7 @@ export default function RenewalsFollowups() {
   const handleQuickEmailReminder = async (u: RenewalFollowupUser, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      const res: any = await api.post(`/admin/users/${u.id}/send-renewal-reminder`);
+      const res: any = await api.post(`/admin/users/${u.id}/send-renewal-reminder`, {});
       toast.success(res.message || "Renewal reminder email sent!");
       fetchRenewals();
     } catch (err: any) {
@@ -210,16 +211,16 @@ export default function RenewalsFollowups() {
           onClick={() => { setFilter(filter === "expiring_30" ? "all" : "expiring_30"); setPage(1); }}
           className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
             filter === "expiring_30"
-              ? "bg-blue-500/10 border-blue-500 shadow-sm ring-1 ring-blue-500/30"
-              : "bg-card border-border hover:border-blue-500/40 hover:bg-surface-2"
+              ? "bg-primary/10 border-primary shadow-sm ring-1 ring-primary/30"
+              : "bg-card border-border hover:border-primary/40 hover:bg-surface-2"
           }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Due in 30 Days</span>
-            <CalendarClock className="w-4 h-4 text-blue-500" />
+            <CalendarClock className="w-4 h-4 text-primary" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.expiringIn30Days}</p>
-          <p className="text-[10px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">This month pipeline</p>
+          <p className="text-[10px] text-primary dark:text-primary-glow font-medium mt-0.5">This month pipeline</p>
         </button>
 
         {/* Card 3: Overdue */}
@@ -244,16 +245,16 @@ export default function RenewalsFollowups() {
           onClick={() => { setFilter(filter === "high_storage" ? "all" : "high_storage"); setPage(1); }}
           className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
             filter === "high_storage"
-              ? "bg-purple-500/10 border-purple-500 shadow-sm ring-1 ring-purple-500/30"
-              : "bg-card border-border hover:border-purple-500/40 hover:bg-surface-2"
+              ? "bg-brand-magenta/10 border-brand-magenta shadow-sm ring-1 ring-brand-magenta/30"
+              : "bg-card border-border hover:border-brand-magenta/40 hover:bg-surface-2"
           }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Storage &gt;80%</span>
-            <HardDrive className="w-4 h-4 text-purple-500" />
+            <HardDrive className="w-4 h-4 text-brand-magenta" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.highStorage}</p>
-          <p className="text-[10px] text-purple-600 dark:text-purple-400 font-medium mt-0.5">Upgrade candidates</p>
+          <p className="text-[10px] text-brand-magenta dark:text-brand-magenta font-medium mt-0.5">Upgrade candidates</p>
         </button>
 
         {/* Card 5: Pending Follow-up */}
@@ -456,7 +457,7 @@ export default function RenewalsFollowups() {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/80 bg-surface-2 hover:bg-surface-3 transition-colors text-foreground font-medium text-xs group-hover:border-primary/40"
                           title="Click to view shared drives breakdown"
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
+                          <FolderOpen className="w-3.5 h-3.5 text-primary" />
                           <span>{u.sharedDrivesCount || 0} Drives</span>
                           <span className="text-[11px] text-muted-foreground font-normal">
                             ({formatBytes(u.sharedDrivesStorage || 0)})
@@ -506,9 +507,9 @@ export default function RenewalsFollowups() {
                                         curStatus === "RENEWED"
                                           ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
                                           : curStatus === "IN_DISCUSSION"
-                                          ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
+                                          ? "bg-brand-magenta/15 text-brand-magenta border-brand-magenta/30 hover:bg-brand-magenta/25"
                                           : curStatus === "CONTACTED"
-                                          ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
+                                          ? "bg-primary/15 text-primary border-primary/30 hover:bg-primary/25"
                                           : curStatus === "DECLINED"
                                           ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
                                           : curStatus === "CHURNED"
@@ -544,7 +545,7 @@ export default function RenewalsFollowups() {
                                       className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
                                     >
                                       <span className="flex items-center gap-2">
-                                        <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                        <span className="w-2 h-2 rounded-full bg-primary" />
                                         Contacted
                                       </span>
                                       {curStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
@@ -554,7 +555,7 @@ export default function RenewalsFollowups() {
                                       className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
                                     >
                                       <span className="flex items-center gap-2">
-                                        <span className="w-2 h-2 rounded-full bg-purple-500" />
+                                        <span className="w-2 h-2 rounded-full bg-brand-magenta" />
                                         In Discussion
                                       </span>
                                       {curStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
@@ -624,7 +625,7 @@ export default function RenewalsFollowups() {
                             size="sm"
                             variant="ghost"
                             onClick={e => handleQuickEmailReminder(u, e)}
-                            className="h-8 w-8 p-0 text-blue-600 hover:text-blue-700 hover:bg-blue-500/10 rounded-lg"
+                            className="h-8 w-8 p-0 text-primary hover:text-primary-dim hover:bg-primary/10 rounded-lg"
                             title="Send Renewal Reminder Email"
                           >
                             <Mail className="w-4 h-4" />

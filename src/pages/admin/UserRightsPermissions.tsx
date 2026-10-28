@@ -74,14 +74,14 @@ interface RightItem {
 }
 
 const USER_ACTIONS: RightItem[] = [
-  { key: "canEditProfile", title: "Edit Profile", icon: Edit2, iconColor: "text-blue-500" },
+  { key: "canEditProfile", title: "Edit Profile", icon: Edit2, iconColor: "text-primary" },
   { key: "canRenameId", title: "Rename ID", icon: ArrowRightLeft, iconColor: "text-amber-500" },
-  { key: "canManageAliases", title: "Manage Aliases", icon: AtSign, iconColor: "text-blue-500" },
+  { key: "canManageAliases", title: "Manage Aliases", icon: AtSign, iconColor: "text-primary" },
   { key: "canSetNewPassword", title: "Set New Password", icon: Lock, iconColor: "text-muted-foreground" },
   { key: "canGenerateResetLink", title: "Generate Reset Link", icon: ShieldAlert, iconColor: "text-muted-foreground" },
-  { key: "canManage2FABackupCodes", title: "2FA Backup Codes", icon: KeyRound, iconColor: "text-blue-600" },
+  { key: "canManage2FABackupCodes", title: "2FA Backup Codes", icon: KeyRound, iconColor: "text-primary" },
   { key: "canDriveBinRecovery", title: "Drive Bin Recovery", icon: Trash2, iconColor: "text-amber-600" },
-  { key: "canManageSendAs", title: "Send-As Addresses", icon: AtSign, iconColor: "text-indigo-600" },
+  { key: "canManageSendAs", title: "Send-As Addresses", icon: AtSign, iconColor: "text-brand-magenta" },
   { key: "canManageSharedDrives", title: "Shared Drives & Storage", icon: FolderOpen, iconColor: "text-emerald-600" },
   { key: "canSuspendUser", title: "Suspend User", icon: UserX, iconColor: "text-amber-600" },
   { key: "canForceLogout", title: "Force Logout", icon: LogOut, iconColor: "text-muted-foreground" },
@@ -90,10 +90,10 @@ const USER_ACTIONS: RightItem[] = [
 
 const PORTAL_FEATURES: RightItem[] = [
   { key: "canManage2FA", title: "2-Factor Authentication (2FA)", icon: Shield, iconColor: "text-emerald-500" },
-  { key: "canRefreshStorage", title: "Live Storage Refresh", icon: RefreshCw, iconColor: "text-sky-500" },
-  { key: "canAccessWorkspaceApps", title: "Workspace 9-App Launcher", icon: Grid, iconColor: "text-blue-600" },
-  { key: "canAccessDriveShortcuts", title: "Drive Quick Shortcuts", icon: HardDrive, iconColor: "text-purple-600" },
-  { key: "canAccessReferrals", title: "Referrals & Vanity Codes", icon: Gift, iconColor: "text-pink-500" },
+  { key: "canRefreshStorage", title: "Live Storage Refresh", icon: RefreshCw, iconColor: "text-primary" },
+  { key: "canAccessWorkspaceApps", title: "Workspace 9-App Launcher", icon: Grid, iconColor: "text-primary" },
+  { key: "canAccessDriveShortcuts", title: "Drive Quick Shortcuts", icon: HardDrive, iconColor: "text-brand-magenta" },
+  { key: "canAccessReferrals", title: "Referrals & Vanity Codes", icon: Gift, iconColor: "text-brand-magenta" },
   { key: "canEarnCommissions", title: "Wallet Commissions", icon: Wallet, iconColor: "text-emerald-600" },
 ];
 

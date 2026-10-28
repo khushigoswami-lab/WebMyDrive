@@ -76,7 +76,7 @@ export default function ReactivateAccount() {
                 setSuccess(true);
                 setPaying(false);
               }
-            } catch {}
+            } catch { /* ignore */ }
           }, 2000);
 
           const result = await zpay.requestPaymentMethod({
@@ -102,7 +102,7 @@ export default function ReactivateAccount() {
               const res = await fetch(`${BASE_URL}api/payment/status?ref=${encodeURIComponent(ref)}`);
               const d = await res.json();
               if (d.status === "COMPLETED") { setSuccess(true); return; }
-            } catch {}
+            } catch { /* ignore */ }
           }
         } catch (err: any) {
           toast.error(err.message || "Payment failed");

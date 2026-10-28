@@ -169,8 +169,8 @@ const actionTypeConfig: Record<string, { color: string; label: string }> = {
   control: { color: "bg-warning/20 text-warning border-warning/30", label: "Control" },
   queue: { color: "bg-success/20 text-success border-success/30", label: "Queue" },
   danger: { color: "bg-danger/20 text-danger border-danger/30", label: "Danger" },
-  billing: { color: "bg-indigo-500/20 text-indigo-400 border-indigo-500/30", label: "Billing" },
-  promo: { color: "bg-purple-500/20 text-purple-400 border-purple-500/30", label: "Promo" },
+  billing: { color: "bg-brand-magenta/20 text-brand-magenta border-brand-magenta/30", label: "Billing" },
+  promo: { color: "bg-brand-magenta/20 text-brand-magenta border-brand-magenta/30", label: "Promo" },
 };
 
 function timeAgo(iso: string) {
@@ -253,7 +253,7 @@ export default function Dashboard() {
       value: kpis?.activeDistributors || 0,
       deltaLabel: "Active & approved",
       deltaUp: (kpis?.activeDistributors || 0) > 0,
-      icon: <CreditCard className="w-4 h-4 text-indigo-400" />,
+      icon: <CreditCard className="w-4 h-4 text-brand-magenta" />,
       tooltip: "Number of active distributor accounts.",
       onClick: () => navigate("/admin/distributors"),
     },
@@ -394,8 +394,8 @@ export default function Dashboard() {
               <AreaChart data={timelineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                    <stop offset="5%" stopColor="#1eb2e3" stopOpacity={0.4} />
+                    <stop offset="95%" stopColor="#1eb2e3" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.6} vertical={false} />
@@ -427,11 +427,11 @@ export default function Dashboard() {
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#3b82f6"
+                  stroke="#1eb2e3"
                   strokeWidth={2.5}
                   fillOpacity={1}
                   fill="url(#revenueGradient)"
-                  dot={{ r: 3, fill: "#3b82f6" }}
+                  dot={{ r: 3, fill: "#1eb2e3" }}
                   activeDot={{ r: 5, strokeWidth: 2 }}
                 />
               </AreaChart>

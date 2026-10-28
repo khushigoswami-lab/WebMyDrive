@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
     Copy,
+    ArrowRightLeft,
     AtSign,
     CheckCircle2,
     XCircle,
@@ -26,7 +27,6 @@ import {
     Image,
     Lock,
     Share2,
-    Sparkles,
 } from "lucide-react";
 import {
     Dialog,
@@ -50,10 +50,13 @@ import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { APP_DOMAIN } from "@/lib/api-config";
-import { cn, getGoogleAppAuthUrl } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
+
+import { MIGRATION_TOOL_URL } from "@/lib/migration";
+const MIGRATION_CARD_WINDOW_DAYS = 30;
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -87,9 +90,9 @@ const APP_SHORTCUTS = [
         desc: "Cloud storage",
         icon: FolderOpen,
         href: "https://drive.google.com/drive/home",
-        color: "text-blue-500",
-        bgColor: "bg-blue-500/10",
-        borderColor: "border-blue-500/20",
+        color: "text-primary",
+        bgColor: "bg-primary/10",
+        borderColor: "border-primary/20",
     },
     {
         label: "Gmail",
@@ -114,9 +117,9 @@ const APP_SHORTCUTS = [
         desc: "Word documents",
         icon: FileText,
         href: "https://docs.google.com/document/",
-        color: "text-blue-600",
-        bgColor: "bg-blue-600/10",
-        borderColor: "border-blue-600/20",
+        color: "text-primary",
+        bgColor: "bg-primary/10",
+        borderColor: "border-primary/20",
     },
     {
         label: "Google Sheets",
@@ -141,18 +144,18 @@ const APP_SHORTCUTS = [
         desc: "Schedule & events",
         icon: Calendar,
         href: "https://calendar.google.com/",
-        color: "text-indigo-500",
-        bgColor: "bg-indigo-500/10",
-        borderColor: "border-indigo-500/20",
+        color: "text-brand-magenta",
+        bgColor: "bg-brand-magenta/10",
+        borderColor: "border-brand-magenta/20",
     },
     {
         label: "Google Contacts",
         desc: "Address book",
         icon: Contact,
         href: "https://contacts.google.com/",
-        color: "text-sky-500",
-        bgColor: "bg-sky-500/10",
-        borderColor: "border-sky-500/20",
+        color: "text-primary",
+        bgColor: "bg-primary/10",
+        borderColor: "border-primary/20",
     },
     {
         label: "Google Photos",
@@ -169,18 +172,13 @@ const APP_SHORTCUTS = [
 
 export default function UserDashboard() {
     const { user } = useUser();
+    const accountAgeDays = user.createdAt ? (Date.now() - new Date(user.createdAt).getTime()) / 86400000 : Infinity;
+    const showMigrationCard = user.workspace?.status === "ACTIVE" && accountAgeDays <= MIGRATION_CARD_WINDOW_DAYS;
 
     const rawName = user.name || (user.email ? user.email.split("@")[0] : "User");
     const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-    const currentPlanName = user.workspace?.plan?.name ?? user.plan ?? "";
-    const isProOrEnterprise = /pro|professional|premium|enterprise/i.test(currentPlanName);
+    const currentPlanName = user.workspace?.plan?.name ?? "";
     const isHighestPlan = currentPlanName.toLowerCase().includes("enterprise plus");
-
-    const targetGoogleEmail = user.workspaceEmail || (user.email && user.email.includes("@webmydrive.com") ? user.email : user.email);
-
-    const getGoogleAppUrl = (url: string) => {
-        return getGoogleAppAuthUrl(url, targetGoogleEmail);
-    };
 
     // ── WMD ID setup dialog ───────────────────────────────────────────────────
     type IdCheckStatus = "idle" | "checking" | "available" | "taken";
@@ -339,32 +337,28 @@ export default function UserDashboard() {
     return (
         <>
             <UserLayout>
-                <div className="space-y-6">
+                <div className="space-y-6 max-w-7xl mx-auto">
 
                     {/* Welcome Banner */}
-                    <div className="bg-primary rounded-xl p-6 text-white shadow-lg">
+                    <div className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-sm bg-gradient-to-br from-primary via-primary to-brand-magenta">
+                        <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <h1 className="text-2xl font-bold mb-2">Welcome back, {displayName}!</h1>
-                                <p className="text-blue-100 mb-6 max-w-lg">
-                                    Your WebMyDrive workspace is ready. {isProOrEnterprise ? "You are already at best plan." : "Manage your files and plan below."}
+                                <h1 className="text-2xl md:text-3xl font-bold tracking-tight mb-2">Welcome back, {displayName}!</h1>
+                                <p className="text-white/85 mb-6 max-w-lg">
+                                    Your WebMyDrive workspace is ready. Manage your files and plan below.
                                 </p>
-                                <div className="flex gap-3 flex-wrap items-center">
-                                    {isProOrEnterprise ? (
-                                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold bg-white/20 text-white border border-white/30 backdrop-blur-xs shadow-xs">
-                                            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                                            You are already at best plan
-                                        </span>
-                                    ) : (
-                                        <Link to="/user/plans" className="bg-card text-primary px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-50 transition-colors">
-                                            Upgrade Plan
-                                        </Link>
+                                <div className="flex gap-3 flex-wrap">
+                                    {!isHighestPlan && (
+                                    <Link to="/user/plans" className="bg-white text-[#0b8fb8] px-4 py-2 rounded-lg text-sm font-semibold hover:bg-white/90 transition-colors shadow-xs">
+                                        Upgrade Plan
+                                    </Link>
                                     )}
                                     <a
-                                        href={getGoogleAppUrl("https://drive.google.com/drive/home")}
+                                        href="https://drive.google.com/drive/home"
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-800 transition-colors border border-blue-500 flex items-center gap-1.5"
+                                        className="bg-primary-dim text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-primary-dim transition-colors border border-primary flex items-center gap-1.5"
                                     >
                                         Open Google Drive <ExternalLink className="w-3.5 h-3.5" />
                                     </a>
@@ -376,7 +370,7 @@ export default function UserDashboard() {
                                     <button
                                         disabled
                                         title="Live storage refresh has been disabled by your administrator"
-                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-blue-800/40 border-blue-600/30 text-blue-300/60 cursor-not-allowed"
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-primary-dim/40 border-primary/30 text-primary-glow/60 cursor-not-allowed"
                                     >
                                         <Lock className="w-3.5 h-3.5" />
                                         Refresh Disabled
@@ -389,8 +383,8 @@ export default function UserDashboard() {
                                         className={[
                                             "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
                                             refreshDisabled && !refreshing
-                                                ? "bg-blue-800/50 border-blue-600/40 text-blue-300 cursor-not-allowed"
-                                                : "bg-blue-800 border-blue-600 text-white hover:bg-blue-900",
+                                                ? "bg-primary-dim/50 border-primary/40 text-primary-glow cursor-not-allowed"
+                                                : "bg-primary-dim border-primary text-white hover:bg-primary-dim",
                                         ].join(" ")}
                                     >
                                         <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
@@ -398,7 +392,7 @@ export default function UserDashboard() {
                                     </button>
                                 )}
                                 {refreshUsed >= REFRESH_LIMIT && (user.userRights?.canRefreshStorage !== false) && (
-                                    <p className="text-[10px] text-blue-300">Resets in 24 hrs</p>
+                                    <p className="text-[10px] text-primary-glow">Resets in 24 hrs</p>
                                 )}
                             </div>
                         </div>
@@ -433,7 +427,7 @@ export default function UserDashboard() {
                                     Upgrade Plan
                                 </Link>
                                 <a
-                                    href={getGoogleAppUrl("https://drive.google.com/drive/quota")}
+                                    href="https://drive.google.com/drive/quota"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-current hover:bg-current/10 transition-colors flex items-center gap-1"
@@ -447,10 +441,10 @@ export default function UserDashboard() {
                     {/* Quick Stats */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Storage Used — real data */}
-                        <Card className="border-border shadow-sm hover:shadow-md transition-shadow">
+                        <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                                 <CardTitle className="text-sm font-medium text-muted-foreground">Storage Used</CardTitle>
-                                <HardDrive className="h-4 w-4 text-indigo-400" />
+                                <HardDrive className="h-4 w-4 text-brand-magenta" />
                             </CardHeader>
                             <CardContent>
                                 {storageLoading ? (
@@ -458,11 +452,11 @@ export default function UserDashboard() {
                                 ) : (
                                     <>
                                         <div className="text-2xl font-bold text-foreground">{formatBytes(usedBytes)}</div>
-                                        <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-purple-500" />
+                                        <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
                                         <div className="flex items-center justify-between mt-2">
                                             <p className="text-xs text-muted-foreground">of {limitBytes > 0 ? formatBytes(limitBytes) : "—"}</p>
                                             <a
-                                                href={getGoogleAppUrl("https://drive.google.com/drive/quota")}
+                                                href="https://drive.google.com/drive/quota"
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="text-xs text-primary flex items-center gap-0.5 hover:underline"
@@ -481,7 +475,7 @@ export default function UserDashboard() {
                                 <Card className={cn(
                                     "shadow-sm hover:shadow-md transition-all h-full",
                                     twoFAEnabled === false
-                                        ? "border-orange-400/60 dark:border-orange-500/50 bg-orange-50/60 dark:bg-orange-950/20"
+                                        ? "border-brand-orange/40 dark:border-brand-orange/40 bg-brand-orange/10 dark:bg-brand-orange/10"
                                         : twoFAEnabled === true
                                             ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
                                             : "border-border"
@@ -491,7 +485,7 @@ export default function UserDashboard() {
                                         {twoFAEnabled === true ? (
                                             <ShieldCheck className="h-4 w-4 text-emerald-500" />
                                         ) : (
-                                            <ShieldAlert className="h-4 w-4 text-orange-500" />
+                                            <ShieldAlert className="h-4 w-4 text-brand-orange" />
                                         )}
                                     </CardHeader>
                                     <CardContent>
@@ -499,7 +493,7 @@ export default function UserDashboard() {
                                             {twoFAEnabled === true ? (
                                                 <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
                                             ) : twoFAEnabled === false ? (
-                                                <span className="text-orange-700 dark:text-orange-400">Not Enabled</span>
+                                                <span className="text-brand-orange dark:text-brand-orange">Not Enabled</span>
                                             ) : (
                                                 <span className="text-muted-foreground">Checking...</span>
                                             )}
@@ -514,21 +508,38 @@ export default function UserDashboard() {
                             </div>
                         )}
 
-                        {/* Starred shortcut */}
-                        <a href={getGoogleAppUrl("https://drive.google.com/drive/starred")} target="_blank" rel="noopener noreferrer" className="block group">
-                            <Card className="border-border shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer group-hover:border-yellow-400/60">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">Starred</CardTitle>
-                                    <Star className="h-4 w-4 text-yellow-500" />
-                                </CardHeader>
-                                <CardContent>
-                                    <p className="text-sm font-semibold text-foreground group-hover:text-yellow-600 transition-colors flex items-center gap-1">
-                                        Starred Files <ExternalLink className="w-3.5 h-3.5" />
-                                    </p>
-                                    <p className="text-xs text-muted-foreground mt-1">Your pinned &amp; quick-access files</p>
-                                </CardContent>
-                            </Card>
-                        </a>
+                        {/* 3rd card: Migrate previous account (for new/active accounts within 30 days) or Starred shortcut */}
+                        {showMigrationCard ? (
+                            <a href={MIGRATION_TOOL_URL} target="_blank" rel="noopener noreferrer" className="block group">
+                                <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                        <CardTitle className="text-sm font-medium text-muted-foreground">Migration</CardTitle>
+                                        <ArrowRightLeft className="h-4 w-4 text-primary" />
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
+                                            Do you need to migrate your previous account? <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                        </p>
+                                        <p className="text-xs text-muted-foreground mt-1">Open the migration tool</p>
+                                    </CardContent>
+                                </Card>
+                            </a>
+                        ) : (
+                            <a href="https://drive.google.com/drive/starred" target="_blank" rel="noopener noreferrer" className="block group">
+                                <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-yellow-400/60">
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                        <CardTitle className="text-sm font-medium text-muted-foreground">Starred</CardTitle>
+                                        <Star className="h-4 w-4 text-yellow-500" />
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm font-semibold text-foreground group-hover:text-yellow-600 transition-colors flex items-center gap-1">
+                                            Starred Files <ExternalLink className="w-3.5 h-3.5" />
+                                        </p>
+                                        <p className="text-xs text-muted-foreground mt-1">Your pinned &amp; quick-access files</p>
+                                    </CardContent>
+                                </Card>
+                            </a>
+                        )}
                     </div>
 
                     {/* Drive Quick Access + Google Apps */}
@@ -536,7 +547,7 @@ export default function UserDashboard() {
                         <div className={`grid grid-cols-1 ${(user.userRights?.canAccessDriveShortcuts !== false) && (user.userRights?.canAccessWorkspaceApps !== false) ? 'lg:grid-cols-2' : ''} gap-6`}>
                             {/* Drive shortcuts */}
                             {(user.userRights?.canAccessDriveShortcuts !== false) && (
-                                <Card className="border-border shadow-sm">
+                                <Card className="border-border/70 rounded-2xl shadow-sm">
                                     <CardHeader>
                                         <CardTitle className="text-lg flex items-center gap-2">
                                             <FolderOpen className="w-4 h-4 text-primary" /> Drive Quick Access
@@ -548,7 +559,7 @@ export default function UserDashboard() {
                                             {DRIVE_SHORTCUTS.map(item => (
                                                 <a
                                                     key={item.label}
-                                                    href={getGoogleAppUrl(item.href)}
+                                                    href={item.href}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="flex items-center gap-4 px-6 py-3.5 hover:bg-surface-2 transition-colors group"
@@ -569,7 +580,7 @@ export default function UserDashboard() {
 
                             {/* Google Apps shortcuts */}
                             {(user.userRights?.canAccessWorkspaceApps !== false) && (
-                                <Card className="border-border shadow-sm flex flex-col justify-between">
+                                <Card className="border-border/70 rounded-2xl shadow-sm flex flex-col justify-between">
                                     <CardHeader className="pb-3">
                                         <div className="flex items-center justify-between">
                                             <div>
@@ -586,7 +597,7 @@ export default function UserDashboard() {
                                             {APP_SHORTCUTS.map(item => (
                                                 <a
                                                     key={item.label}
-                                                    href={getGoogleAppUrl(item.href)}
+                                                    href={item.href}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="group flex flex-col items-center justify-center p-3 rounded-xl border border-border/70 bg-card hover:bg-surface-2 hover:border-primary/40 hover:shadow-xs transition-all duration-200 text-center relative"
@@ -607,7 +618,7 @@ export default function UserDashboard() {
                                     </CardContent>
                                     <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between mt-auto">
                                         <a
-                                            href={getGoogleAppUrl("https://workspace.google.com/dashboard")}
+                                            href="https://workspace.google.com/dashboard"
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1.5 transition-colors font-medium"
@@ -623,7 +634,7 @@ export default function UserDashboard() {
 
                     {/* Referral Section */}
                     {(user.userRights?.canAccessReferrals !== false) && (
-                        <Card className="border-border shadow-sm mt-2">
+                        <Card className="border-border/70 rounded-2xl shadow-sm mt-2">
                         <CardHeader>
                             <CardTitle className="text-xl text-foreground flex items-center gap-2">
                                 <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
@@ -688,7 +699,7 @@ export default function UserDashboard() {
                                     <Copy className="w-4 h-4" /> Copy Link
                                 </Button>
                                 <Button
-                                    className="bg-primary hover:bg-blue-700 gap-2"
+                                    className="bg-primary hover:bg-primary-dim gap-2"
                                     onClick={() => setShowReferralModal(true)}
                                 >
                                     <Share2 className="w-4 h-4" /> Share &amp; Earn
@@ -701,36 +712,36 @@ export default function UserDashboard() {
 
                 {/* WMD ID setup dialog */}
                 <Dialog open={!!needsWmdId} onOpenChange={() => {}}>
-                    <DialogContent className="sm:max-w-sm bg-white text-gray-900 border-gray-200 shadow-xl [&>button]:hidden">
+                    <DialogContent className="sm:max-w-sm bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-gray-200 dark:border-slate-800 shadow-xl [&>button]:hidden">
                         <DialogHeader>
                             <div className="w-12 h-12 rounded-2xl bg-[#1fb6ff] flex items-center justify-center mb-2 mx-auto">
                                 <AtSign className="w-6 h-6 text-white" />
                             </div>
-                            <DialogTitle className="text-center text-xl text-gray-900">
+                            <DialogTitle className="text-center text-xl text-gray-900 dark:text-slate-100">
                                 Choose your @{APP_DOMAIN} ID
                             </DialogTitle>
-                            <DialogDescription className="text-center text-gray-500">
+                            <DialogDescription className="text-center text-gray-500 dark:text-slate-400">
                                 Pick your unique WebMyDrive account ID.
                                 <br />
-                                <span className="text-xs mt-2 block text-gray-400">
+                                <span className="text-xs mt-2 block text-gray-400 dark:text-slate-500">
                                     This will be your <code className="text-[#1fb6ff]">username@{APP_DOMAIN}</code> address.
                                 </span>
                             </DialogDescription>
                         </DialogHeader>
 
                         <div className="flex flex-col gap-4 py-4 w-full">
-                            <div className="flex rounded-lg border border-gray-300 overflow-hidden focus-within:ring-2 focus-within:ring-[#1fb6ff]/50 focus-within:border-[#1fb6ff] transition-all">
+                            <div className="flex rounded-lg border border-gray-300 dark:border-slate-700 overflow-hidden focus-within:ring-2 focus-within:ring-[#1fb6ff]/50 focus-within:border-[#1fb6ff] transition-all">
                                 <input
                                     autoFocus
                                     value={wmdIdInput}
                                     onChange={(e) => handleWmdIdChange(e.target.value)}
                                     placeholder="yourname"
-                                    className="flex-1 min-w-0 h-11 px-3 py-2 outline-none text-gray-900 placeholder:text-gray-400 border-none bg-transparent"
+                                    className="flex-1 min-w-0 h-11 px-3 py-2 outline-none text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 border-none bg-transparent"
                                 />
-                                <div className="flex items-center px-3 bg-gray-50 text-gray-500 text-sm border-l border-gray-200">
+                                <div className="flex items-center px-3 bg-gray-50 dark:bg-slate-800 text-gray-500 dark:text-slate-400 text-sm border-l border-gray-200 dark:border-slate-700">
                                     @{APP_DOMAIN}
                                 </div>
-                                <div className="flex items-center pr-3 bg-gray-50">
+                                <div className="flex items-center pr-3 bg-gray-50 dark:bg-slate-800">
                                     {idCheckStatus === "checking"  && <Loader2      className="w-4 h-4 animate-spin text-gray-400" />}
                                     {idCheckStatus === "available" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
                                     {idCheckStatus === "taken"     && <XCircle      className="w-4 h-4 text-red-500" />}
@@ -755,7 +766,7 @@ export default function UserDashboard() {
                                                 <button
                                                     key={s}
                                                     onClick={() => handleSuggestionSelect(s)}
-                                                    className="text-[11px] px-2.5 py-1 rounded-full bg-blue-50 text-[#1fb6ff] hover:bg-blue-100 transition-colors border border-blue-100 font-medium"
+                                                    className="text-[11px] px-2.5 py-1 rounded-full bg-primary/10 text-[#1fb6ff] hover:bg-primary/10 transition-colors border border-primary/10 font-medium"
                                                 >
                                                     {s.split("@")[0]}
                                                 </button>

@@ -20,6 +20,7 @@ interface AdminUserSharedDrivesModalProps {
   open: boolean;
   user: any | null;
   onClose: () => void;
+  isSuperAdmin?: boolean;
 }
 
 interface SharedDriveItem {
@@ -74,7 +75,7 @@ function StorageRing({ used, limit }: { used: number; limit: number }) {
   const r = 52;
   const circ = 2 * Math.PI * r;
   const dash = pct * circ;
-  const color = pct > 0.9 ? "#ef4444" : pct > 0.7 ? "#f59e0b" : "#3b82f6";
+  const color = pct > 0.9 ? "#ef4444" : pct > 0.7 ? "#f59e0b" : "#1eb2e3";
 
   return (
     <div className="flex flex-col items-center gap-3">
@@ -167,7 +168,7 @@ export default function AdminUserSharedDrivesModal({
       return;
     }
 
-    let finalMembers = [...driveMembers];
+    const finalMembers = [...driveMembers];
     const pendingEmail = memberInputEmail.trim();
     if (pendingEmail && pendingEmail.includes("@") && pendingEmail.includes(".")) {
       if (!finalMembers.some(m => m.email.toLowerCase() === pendingEmail.toLowerCase())) {
@@ -391,7 +392,7 @@ export default function AdminUserSharedDrivesModal({
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <h4 className="text-sm font-semibold text-foreground truncate">{d.name}</h4>
-                                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary dark:text-primary-glow border border-primary/20">
                                       Shared Drive
                                     </span>
                                   </div>

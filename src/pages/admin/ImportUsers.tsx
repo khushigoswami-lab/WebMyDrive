@@ -93,7 +93,7 @@ function PasswordRow({ result }: { result: ImportResult }) {
     <div className="flex items-center gap-2 text-sm py-1">
       <span className="text-muted-foreground w-48 truncate">{result.email}</span>
       {result.alreadyExists ? (
-        <Badge variant="outline" className="text-xs text-blue-500 border-blue-300">Already existed — linked</Badge>
+        <Badge variant="outline" className="text-xs text-primary border-primary-glow">Already existed — linked</Badge>
       ) : (
         <>
           <span className="font-mono font-medium text-foreground">{result.plainPassword}</span>
@@ -1121,14 +1121,14 @@ export default function ImportUsersPage() {
 
       {/* Sync result banner */}
       {syncResult && (
-        <div className="flex items-center justify-between bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl px-5 py-3">
-          <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300">
+        <div className="flex items-center justify-between bg-primary/10 dark:bg-primary/30 border border-primary/20 dark:border-primary-dim rounded-xl px-5 py-3">
+          <div className="flex items-center gap-2 text-sm text-primary-dim dark:text-primary-glow">
             <CheckCircle2 className="w-4 h-4" />
             Sync complete — <strong>{syncResult.total}</strong> accounts fetched from Google.
-            <span className="text-blue-500">{syncResult.created} new</span> ·
-            <span className="text-blue-500">{syncResult.updated} updated</span>
+            <span className="text-primary">{syncResult.created} new</span> ·
+            <span className="text-primary">{syncResult.updated} updated</span>
           </div>
-          <button onClick={() => setSyncResult(null)} className="text-blue-400 hover:text-blue-600">
+          <button onClick={() => setSyncResult(null)} className="text-primary-glow hover:text-primary">
             <X className="w-4 h-4" />
           </button>
         </div>

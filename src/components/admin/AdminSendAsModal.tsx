@@ -132,15 +132,12 @@ export default function AdminSendAsModal({
       <DialogContent className="sm:max-w-[620px] max-h-[90vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader className="p-6 pb-4 border-b border-border/60">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-brand-magenta/10 text-brand-magenta flex items-center justify-center shrink-0">
               <AtSign className="w-5 h-5" />
             </div>
             <div>
               <DialogTitle className="text-lg font-bold flex items-center gap-2">
                 Send-As Account Setup
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
-                  Task 31
-                </span>
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                 Manage alternative sender addresses & outbound aliases for{" "}
@@ -169,7 +166,7 @@ export default function AdminSendAsModal({
           {/* Add Form */}
           <form onSubmit={handleAdd} className="p-4 rounded-xl border border-border bg-surface-2/30 space-y-3">
             <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5 text-indigo-600" />
+              <Plus className="w-3.5 h-3.5 text-brand-magenta" />
               Add Alternative Sender Address
             </div>
 
@@ -222,7 +219,7 @@ export default function AdminSendAsModal({
                 <Button
                   type="submit"
                   disabled={adding}
-                  className="h-8 text-xs gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+                  className="h-8 text-xs gap-1.5 bg-brand-magenta hover:bg-brand-magenta text-white"
                 >
                   {adding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                   Add Address
@@ -260,14 +257,14 @@ export default function AdminSendAsModal({
                 {sendAsList.map((item, idx) => (
                   <div key={idx} className="p-3 text-xs flex items-center justify-between gap-3 bg-card">
                     <div className="flex items-start gap-2.5">
-                      <div className="w-7 h-7 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-7 h-7 rounded-md bg-brand-magenta/10 text-brand-magenta flex items-center justify-center shrink-0 mt-0.5">
                         <Mail className="w-3.5 h-3.5" />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-semibold text-foreground">{item.sendAsEmail}</span>
                           {item.isPrimary && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-primary/10 text-primary border border-primary/20">
                               Primary
                             </span>
                           )}

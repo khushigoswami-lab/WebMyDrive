@@ -414,7 +414,7 @@ function InlinePlanCard({
                         className={cn(
                             "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
                             features.some(f => f.label.toLowerCase().includes("api access"))
-                                ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                                ? "bg-primary/15 text-primary dark:text-primary-glow border-primary/30"
                                 : "bg-surface-2 text-muted-foreground border-border hover:text-foreground"
                         )}
                     >
@@ -433,7 +433,7 @@ function InlinePlanCard({
                         className={cn(
                             "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
                             features.some(f => f.label.toLowerCase().includes("mcp"))
-                                ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                                ? "bg-brand-magenta/15 text-brand-magenta dark:text-brand-magenta border-brand-magenta/30"
                                 : "bg-surface-2 text-muted-foreground border-border hover:text-foreground"
                         )}
                     >
@@ -671,7 +671,7 @@ function NewPlanCard({ onCreate, onCancel }: { onCreate: (data: any) => Promise<
                         className={cn(
                             "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
                             features.some(f => f.label.toLowerCase().includes("api access"))
-                                ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                                ? "bg-primary/15 text-primary dark:text-primary-glow border-primary/30"
                                 : "bg-surface-1 text-muted-foreground border-border hover:text-foreground"
                         )}
                     >
@@ -690,7 +690,7 @@ function NewPlanCard({ onCreate, onCancel }: { onCreate: (data: any) => Promise<
                         className={cn(
                             "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
                             features.some(f => f.label.toLowerCase().includes("mcp"))
-                                ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                                ? "bg-brand-magenta/15 text-brand-magenta dark:text-brand-magenta border-brand-magenta/30"
                                 : "bg-surface-1 text-muted-foreground border-border hover:text-foreground"
                         )}
                     >
@@ -1296,7 +1296,7 @@ function UserCodesTab() {
                                     <td className="px-4 py-3 text-xs font-medium text-foreground">{c.userName ?? "—"}</td>
                                     <td className="px-4 py-3 text-xs text-muted-foreground">{c.userEmail ?? "—"}</td>
                                     <td className="px-4 py-3">
-                                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium ${c.type === "PERSONAL" ? "bg-blue-500/10 text-blue-500" : "bg-purple-500/10 text-purple-500"}`}>
+                                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium ${c.type === "PERSONAL" ? "bg-primary/10 text-primary" : "bg-brand-magenta/10 text-brand-magenta"}`}>
                                             {c.type === "PERSONAL" ? "Personal" : "Custom Link"}
                                         </span>
                                     </td>
@@ -1429,8 +1429,8 @@ function ApiMcpTab({ plans, onUpdatePlan }: { plans: Plan[]; onUpdatePlan: (p: P
                 <div className="bg-surface-1 border border-border rounded-xl p-5 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center">
-                                <Bot className="w-4 h-4 text-purple-500" />
+                            <div className="w-9 h-9 rounded-lg bg-brand-magenta/10 border border-brand-magenta/20 flex items-center justify-center">
+                                <Bot className="w-4 h-4 text-brand-magenta" />
                             </div>
                             <div>
                                 <h3 className="text-sm font-semibold text-foreground">Model Context Protocol (MCP) Server</h3>
@@ -1472,15 +1472,15 @@ function ApiMcpTab({ plans, onUpdatePlan }: { plans: Plan[]; onUpdatePlan: (p: P
                 <div className="bg-surface-1 border border-border rounded-xl p-5 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
-                                <Key className="w-4 h-4 text-blue-500" />
+                            <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
+                                <Key className="w-4 h-4 text-primary" />
                             </div>
                             <div>
                                 <h3 className="text-sm font-semibold text-foreground">API Access Authorization Gateway</h3>
                                 <p className="text-xs text-muted-foreground">Bearer Authentication for External Integrations</p>
                             </div>
                         </div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                             OAuth 2.0 & REST
                         </span>
                     </div>
@@ -1551,11 +1551,11 @@ function ApiMcpTab({ plans, onUpdatePlan }: { plans: Plan[]; onUpdatePlan: (p: P
                                                 className={cn(
                                                     "px-3 py-1 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1.5",
                                                     hasApi
-                                                        ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                                                        ? "bg-primary/15 text-primary dark:text-primary-glow border-primary/30"
                                                         : "bg-surface-2 text-muted-foreground border-border hover:text-foreground hover:bg-surface-3"
                                                 )}
                                             >
-                                                {hasApi ? <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
+                                                {hasApi ? <CheckCircle2 className="w-3.5 h-3.5 text-primary" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
                                                 {hasApi ? "Authorized" : "Not Attached"}
                                             </button>
                                         </td>
@@ -1567,11 +1567,11 @@ function ApiMcpTab({ plans, onUpdatePlan }: { plans: Plan[]; onUpdatePlan: (p: P
                                                 className={cn(
                                                     "px-3 py-1 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1.5",
                                                     hasMcp
-                                                        ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                                                        ? "bg-brand-magenta/15 text-brand-magenta dark:text-brand-magenta border-brand-magenta/30"
                                                         : "bg-surface-2 text-muted-foreground border-border hover:text-foreground hover:bg-surface-3"
                                                 )}
                                             >
-                                                {hasMcp ? <Sparkles className="w-3.5 h-3.5 text-purple-500" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
+                                                {hasMcp ? <Sparkles className="w-3.5 h-3.5 text-brand-magenta" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
                                                 {hasMcp ? "Enabled" : "Not Attached"}
                                             </button>
                                         </td>
@@ -1720,7 +1720,7 @@ export default function Plans() {
                     onClick={() => setActiveTab("api-mcp")}
                     className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === "api-mcp" ? "bg-surface-1 text-foreground shadow-sm border border-border/60" : "text-muted-foreground hover:text-foreground"}`}
                 >
-                    <Bot className="w-3.5 h-3.5 text-purple-500" /> API & MCP Access
+                    <Bot className="w-3.5 h-3.5 text-brand-magenta" /> API & MCP Access
                 </button>
             </div>
 

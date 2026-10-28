@@ -8,7 +8,7 @@ import {
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
   Users as UsersIcon, KeyRound,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
-  ChevronDown, Check,
+  ChevronDown, Check, Phone,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
 import EditUserModal from "@/components/admin/EditUserModal";
 import RenameIdModal from "@/components/admin/RenameIdModal";
+import ReferralChancesModal from "@/components/admin/ReferralChancesModal";
 import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
 import UserAliasesModal from "@/components/admin/UserAliasesModal";
 import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
@@ -87,15 +88,15 @@ type PlatformUserRole = "distributor" | "customer";
 // ── Static maps ──────────────────────────────────────────────────────────────
 const sourceBadge: Record<string, string> = {
   "Direct": "bg-surface-3 border-border text-muted-foreground",
-  "User Referral": "bg-primary/20 text-primary border-blue-200",
+  "User Referral": "bg-primary/20 text-primary border-primary/20",
   "Distributor": "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
 };
 
 const statChips: { label: string; filter: string; cls: string }[] = [
-  { label: "All Accounts", filter: "", cls: "border-border text-muted-foreground hover:border-blue-300" },
+  { label: "All Accounts", filter: "", cls: "border-border text-muted-foreground hover:border-primary-glow" },
   { label: "Distributor", filter: "Distributor", cls: "border-yellow-500/30 text-yellow-600 bg-yellow-500/10" },
   { label: "Direct", filter: "Direct", cls: "border-surface-3 text-muted-foreground bg-surface-2" },
-  { label: "User Referral", filter: "User Referral", cls: "border-blue-200 text-primary bg-primary/10" },
+  { label: "User Referral", filter: "User Referral", cls: "border-primary/20 text-primary bg-primary/10" },
 ];
 
 const PAGE = 20;
@@ -296,6 +297,7 @@ export default function UsersPage() {
   // New User Management Modal States
   const [editUserModal, setEditUserModal] = useState<User | null>(null);
   const [renameIdModal, setRenameIdModal] = useState<User | null>(null);
+  const [referralChancesModal, setReferralChancesModal] = useState<User | null>(null);
   const [changePasswordModal, setChangePasswordModal] = useState<User | null>(null);
   const [userAliasesModal, setUserAliasesModal] = useState<User | null>(null);
   const [backupCodesModal, setBackupCodesModal] = useState<User | null>(null);
@@ -361,7 +363,7 @@ export default function UsersPage() {
           updateUser({
             userRights: data.userRights,
             rolePermissions: data.rolePermissions,
-          });
+          } as any);
         }
       })
       .catch(() => {})
@@ -727,8 +729,8 @@ export default function UsersPage() {
                                 type="button"
                                 onClick={() => isSuperAdmin && setManageAdminRightsModal(user)}
                                 className={cn(
-                                  "inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 border border-violet-500/30",
-                                  isSuperAdmin && "hover:bg-violet-500/25 cursor-pointer"
+                                  "inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-brand-magenta/15 text-brand-magenta border border-brand-magenta/30",
+                                  isSuperAdmin && "hover:bg-brand-magenta/25 cursor-pointer"
                                 )}
                                 title={isSuperAdmin ? "Click to configure rights & permissions" : "Support Admin"}
                               >
@@ -764,7 +766,7 @@ export default function UsersPage() {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border/80 bg-surface-2 hover:bg-surface-3 transition-colors text-foreground font-medium text-xs group-hover:border-primary/40"
                           title="Click to view user shared drives"
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-blue-500" />
+                          <FolderOpen className="w-3.5 h-3.5 text-primary" />
                           <span>{user.sharedDrivesCount || 0} Drives</span>
                         </button>
                       </td>
@@ -781,9 +783,9 @@ export default function UsersPage() {
                                   user.followupStatus === "RENEWED"
                                     ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
                                     : user.followupStatus === "IN_DISCUSSION"
-                                    ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
+                                    ? "bg-brand-magenta/15 text-brand-magenta border-brand-magenta/30 hover:bg-brand-magenta/25"
                                     : user.followupStatus === "CONTACTED"
-                                    ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
+                                    ? "bg-primary/15 text-primary border-primary/30 hover:bg-primary/25"
                                     : user.followupStatus === "DECLINED"
                                     ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
                                     : user.followupStatus === "CHURNED"
@@ -819,7 +821,7 @@ export default function UsersPage() {
                                 className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
                               >
                                 <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                  <span className="w-2 h-2 rounded-full bg-primary" />
                                   Contacted
                                 </span>
                                 {user.followupStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
@@ -829,7 +831,7 @@ export default function UsersPage() {
                                 className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
                               >
                                 <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-purple-500" />
+                                  <span className="w-2 h-2 rounded-full bg-brand-magenta" />
                                   In Discussion
                                 </span>
                                 {user.followupStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
@@ -918,10 +920,10 @@ export default function UsersPage() {
                           {isSuperAdmin && user.role === "ADMIN" && (
                             <>
                               <DropdownMenuItem
-                                className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-semibold"
+                                className="gap-2 text-xs cursor-pointer text-brand-magenta focus:text-brand-magenta font-semibold"
                                 onClick={() => setManageAdminRightsModal(user)}
                               >
-                                <Shield className="w-3.5 h-3.5 text-indigo-600" /> Manage Rights & Perms
+                                <Shield className="w-3.5 h-3.5 text-brand-magenta" /> Manage Rights & Perms
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                             </>
@@ -940,7 +942,7 @@ export default function UsersPage() {
                               )}
                               {userRights?.canManageSharedDrives !== false && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
-                                  <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
+                                  <FolderOpen className="w-3.5 h-3.5 text-primary" /> View Shared Drives
                                 </DropdownMenuItem>
                               )}
                               <DropdownMenuSeparator />
@@ -954,9 +956,14 @@ export default function UsersPage() {
                                   <ArrowRightLeft className="w-3.5 h-3.5 text-amber-500" /> Rename ID
                                 </DropdownMenuItem>
                               )}
+                              {isSuperAdmin && (
+                                <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setReferralChancesModal(user)}>
+                                  <RefreshCw className="w-3.5 h-3.5 text-primary" /> Referral Code Chances
+                                </DropdownMenuItem>
+                              )}
                               {userRights?.canManageAliases !== false && can("users", "edit") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserAliasesModal(user)}>
-                                  <AtSign className="w-3.5 h-3.5 text-blue-500" /> Manage Aliases
+                                  <AtSign className="w-3.5 h-3.5 text-primary" /> Manage Aliases
                                 </DropdownMenuItem>
                               )}
                               {(userRights?.canEditProfile !== false || userRights?.canRenameId !== false || userRights?.canManageAliases !== false) && can("users", "edit") && (
@@ -980,7 +987,7 @@ export default function UsersPage() {
                           )}
 
                           {userRights?.canManage2FABackupCodes !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-primary focus:text-primary" onClick={() => setBackupCodesModal(user)}>
                               <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
                             </DropdownMenuItem>
                           )}
@@ -992,7 +999,7 @@ export default function UsersPage() {
                           )}
 
                           {userRights?.canManageSendAs !== false && (
-                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-brand-magenta focus:text-brand-magenta" onClick={() => setSendAsModal(user)}>
                               <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
                             </DropdownMenuItem>
                           )}
@@ -1009,13 +1016,13 @@ export default function UsersPage() {
                             </DropdownMenuItem>
                           )}
 
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600 font-medium" onClick={() => setUserAuditLogsModal(user)}>
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-primary focus:text-primary font-medium" onClick={() => setUserAuditLogsModal(user)}>
                             <History className="w-3.5 h-3.5" /> User Audit Logs
                           </DropdownMenuItem>
 
                           {isSuperAdmin && user.role !== "ADMIN" && user.role !== "SUPERADMIN" && (
                             <DropdownMenuItem
-                              className="gap-2 text-xs cursor-pointer text-violet-600 focus:text-violet-600 font-medium"
+                              className="gap-2 text-xs cursor-pointer text-brand-magenta focus:text-brand-magenta font-medium"
                               onClick={() => handleToggleManagement(user)}
                               disabled={togglingId === user.id}
                             >
@@ -1117,6 +1124,11 @@ export default function UsersPage() {
         onUpdated={(updated) => setUsers(prev => prev.map(u => u.id === updated.id ? { ...u, ...updated } : u))}
       />
 
+      <ReferralChancesModal
+        open={!!referralChancesModal}
+        user={referralChancesModal}
+        onClose={() => setReferralChancesModal(null)}
+      />
       <RenameIdModal
         open={!!renameIdModal}
         user={renameIdModal}

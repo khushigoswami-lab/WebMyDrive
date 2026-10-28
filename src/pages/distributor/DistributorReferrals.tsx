@@ -108,7 +108,7 @@ export default function DistributorReferrals() {
                         {
                             label: "Total Revenue",
                             value: `₹${(dashData?.distributor?.revenueThisYear || 0).toLocaleString("en-IN")}`,
-                            icon: ShieldCheck, color: "text-indigo-400", bg: "bg-indigo-500/10"
+                            icon: ShieldCheck, color: "text-brand-magenta", bg: "bg-brand-magenta/10"
                         },
                         {
                             label: "Commission Earned",
@@ -151,7 +151,7 @@ export default function DistributorReferrals() {
                                     <XAxis dataKey="month" fontSize={11} tickLine={false} axisLine={false} stroke="hsl(var(--muted-foreground))" />
                                     <YAxis fontSize={11} tickLine={false} axisLine={false} stroke="hsl(var(--muted-foreground))" />
                                     <Tooltip cursor={{ fill: 'hsl(var(--muted)/0.5)' }} contentStyle={{ backgroundColor: 'hsl(var(--popover))', color: 'hsl(var(--popover-foreground))', borderRadius: '8px', border: '1px solid hsl(var(--border))', boxShadow: 'var(--shadow-card)' }} />
-                                    <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={28} />
+                                    <Bar dataKey="count" fill="#1eb2e3" radius={[4, 4, 0, 0]} barSize={28} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </CardContent>

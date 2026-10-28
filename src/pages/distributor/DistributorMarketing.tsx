@@ -154,7 +154,7 @@ export default function DistributorMarketing() {
                 {/* My Referral Hub Card */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* QR + Code */}
-                    <Card className="border-border bg-gradient-to-br from-primary/5 to-indigo-500/5">
+                    <Card className="border-border bg-gradient-to-br from-primary/5 to-brand-magenta/5">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2">
                                 <QrCode className="w-5 h-5 text-primary" /> Referral Link
@@ -218,8 +218,8 @@ export default function DistributorMarketing() {
                         <CardContent className="space-y-3">
                             {[
                                 { name: "WhatsApp", icon: "💬", color: "bg-green-600 hover:bg-green-700" },
-                                { name: "LinkedIn", icon: "💼", color: "bg-blue-700 hover:bg-blue-800" },
-                                { name: "Email Share", icon: "✉️", color: "bg-indigo-600 hover:bg-indigo-700" },
+                                { name: "LinkedIn", icon: "💼", color: "bg-primary-dim hover:bg-primary-dim" },
+                                { name: "Email Share", icon: "✉️", color: "bg-brand-magenta hover:bg-brand-magenta" },
                                 { name: "Copy Message", icon: "📋", color: "bg-surface-3 hover:bg-muted border border-border text-foreground" },
                             ].map((s, i) => (
                                 <motion.button key={i} whileTap={{ scale: 0.97 }}

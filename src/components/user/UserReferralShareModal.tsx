@@ -53,7 +53,7 @@ export default function UserReferralShareModal({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-pink-500/10 text-pink-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-brand-magenta/10 text-brand-magenta flex items-center justify-center">
               <Gift className="w-5 h-5" />
             </div>
             <div>

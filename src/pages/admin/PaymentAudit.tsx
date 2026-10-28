@@ -195,7 +195,7 @@ export default function PaymentAuditPage() {
       const res: any = await api.post(`/admin/orders/${row.orderId}/create-sales-entry`, {});
       toast.success(res?.message ?? "Sales entry created in Creator");
       if (res?.salesEntry) {
-        const creatorId = res.salesEntry.creatorRecordId ?? r.creatorRecordId;
+        const creatorId = res.salesEntry.creatorRecordId ?? row.creatorRecordId;
         const creatorStatus = /^ZC-\d+$/.test(creatorId ?? "")
           ? "simulated"
           : creatorId
@@ -334,7 +334,7 @@ export default function PaymentAuditPage() {
           <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 font-medium">
             {rows.filter(r => r.creatorStatus === "synced").length} Creator Synced
           </span>
-          <span className="px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-600 font-medium">
+          <span className="px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-medium">
             {rows.filter(r => !!r.salesEntryNumber).length} Sales Entries
           </span>
           <span className="px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-medium">
@@ -428,7 +428,7 @@ export default function PaymentAuditPage() {
                                 "gap-1 text-[11px] font-mono",
                                 row.salesEntryStatus === "INVOICED"
                                   ? "bg-primary/10 text-primary border-primary/20"
-                                  : "bg-blue-500/10 text-blue-600 border-blue-500/20"
+                                  : "bg-primary/10 text-primary border-primary/20"
                               )}
                             >
                               {row.salesEntryNumber}
@@ -478,7 +478,7 @@ export default function PaymentAuditPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-7 px-2 text-xs gap-1 border-blue-500/30 text-blue-600 hover:bg-blue-500/10"
+                              className="h-7 px-2 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10"
                               disabled={isCreatingSE}
                               onClick={() => handleCreateSalesEntry(row)}
                             >

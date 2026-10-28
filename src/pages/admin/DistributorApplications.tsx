@@ -85,6 +85,8 @@ export default function DistributorApplicationsPage() {
     }
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [filter]);
+  // Make sure every approved applicant has a Distributor account (self-heals older approvals).
+  useEffect(() => { syncApproved(true); /* eslint-disable-next-line */ }, []);
 
   async function openDetail(id: number) {
     try {
@@ -93,15 +95,37 @@ export default function DistributorApplicationsPage() {
     } catch (e: any) { toast.error(e.message || "Failed to load"); }
   }
 
+  async function syncApproved(silent = false) {
+    try {
+      const res: any = await api.post("/admin/distributor-applications/sync-approved", {});
+      const made = (res.created?.length || 0);
+      if (res.failed?.length) {
+        toast.error(`Could not sync ${res.failed.length}: ${res.failed.map((f: any) => `#${f.id} (${f.error})`).join("; ")}`);
+      }
+      if (made) toast.success(`${made} Distributor account${made === 1 ? "" : "s"} created from approved applications`);
+      else if (!silent && !res.failed?.length) toast.success("All approved applicants already have Distributor accounts");
+    } catch (e: any) { if (!silent) toast.error(e.message || "Sync failed"); }
+  }
+
   async function updateStatus(id: number, status: "APPROVED" | "REJECTED" | "PENDING", reviewNotes: string) {
     try {
-      await api.patch(`/admin/distributor-applications/${id}`, { status, reviewNotes });
-      toast.success(`Status set to ${status}`);
-      await load();
-      if (selected?.id === id) {
+      const res: any = await api.patch(`/admin/distributor-applications/${id}`, { status, reviewNotes });
+      toast.success(
+        status === "APPROVED" && res?.distributorId
+          ? `Application #${id} approved. ${res.created ? "Distributor account created" : "Distributor account linked"} (#${res.distributorId}).`
+          : `Application #${id} ${status.toLowerCase()}`
+      );
+      // Approved/Rejected applications are done: close the drawer and drop them out of the
+      // current list immediately (they move to the Approved/Rejected filters).
+      if (status !== "PENDING") {
+        setSelected(null);
+        if (filter === "PENDING") setRows((prev) => prev.filter((r) => r.id !== id));
+        else setRows((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+      } else if (selected?.id === id) {
         const data = await api.get(`/admin/distributor-applications/${id}`);
         setSelected(data.application);
       }
+      await load();
     } catch (e: any) { toast.error(e.message || "Update failed"); }
   }
 

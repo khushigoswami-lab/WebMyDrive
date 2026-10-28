@@ -18,23 +18,18 @@ export function Navbar() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const scrollToPricing = () => {
+  const scrollToSection = (id: string) => {
     if (location.pathname === "/") {
-      window.history.replaceState(null, "", "/#pricing");
-      document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
+      if (window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
     } else {
-      navigate("/#pricing");
+      navigate("/", { state: { scrollTo: id } });
     }
   };
 
-  const scrollToSection = (id: string) => {
-    if (location.pathname === "/") {
-      window.history.replaceState(null, "", `/#${id}`);
-      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-    } else {
-      navigate(`/#${id}`);
-    }
-  };
+  const scrollToPricing = () => scrollToSection("pricing");
 
   const navLinks = [
     { name: "Features", onClick: () => scrollToSection("features") },

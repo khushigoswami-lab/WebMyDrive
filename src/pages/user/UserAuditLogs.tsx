@@ -158,22 +158,22 @@ export default function UserAuditLogs() {
       return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
     }
     if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("RENEWAL") || action?.includes("BILLING")) {
-      return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+      return "bg-primary/10 text-primary dark:text-primary-glow border-primary/20";
     }
     if (action?.includes("DRIVE") || action?.includes("WORKSPACE") || action?.includes("RESTORE") || action?.includes("SIGNATURE") || action?.includes("ALIAS") || action?.includes("FORWARDING")) {
-      return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20";
+      return "bg-brand-magenta/10 text-brand-magenta dark:text-brand-magenta border-brand-magenta/20";
     }
     if (action?.includes("PASSWORD") || action?.includes("2FA") || action?.includes("BACKUP_CODES")) {
-      return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+      return "bg-brand-magenta/10 text-brand-magenta dark:text-brand-magenta border-brand-magenta/20";
     }
     return "bg-surface-2 text-foreground border-border";
   };
 
   const getEventIcon = (action: string) => {
     if (action?.includes("LOGIN") || action?.includes("AUTH")) return <KeyRound className="w-4 h-4 text-emerald-500" />;
-    if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("BILLING")) return <CreditCard className="w-4 h-4 text-blue-500" />;
-    if (action?.includes("DRIVE") || action?.includes("WORKSPACE") || action?.includes("FORWARDING") || action?.includes("SIGNATURE")) return <FolderOpen className="w-4 h-4 text-indigo-500" />;
-    if (action?.includes("PASSWORD") || action?.includes("2FA") || action?.includes("BACKUP_CODES")) return <Shield className="w-4 h-4 text-purple-500" />;
+    if (action?.includes("PAYMENT") || action?.includes("PLAN") || action?.includes("BILLING")) return <CreditCard className="w-4 h-4 text-primary" />;
+    if (action?.includes("DRIVE") || action?.includes("WORKSPACE") || action?.includes("FORWARDING") || action?.includes("SIGNATURE")) return <FolderOpen className="w-4 h-4 text-brand-magenta" />;
+    if (action?.includes("PASSWORD") || action?.includes("2FA") || action?.includes("BACKUP_CODES")) return <Shield className="w-4 h-4 text-brand-magenta" />;
     return <Clock className="w-4 h-4 text-muted-foreground" />;
   };
 
@@ -286,7 +286,7 @@ export default function UserAuditLogs() {
                 {lastActiveTimestamp ? safeFormatDate(lastActiveTimestamp) : "No activity"}
               </h3>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
               <Clock className="w-5 h-5" />
             </div>
           </CardContent>
