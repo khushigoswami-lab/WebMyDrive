@@ -115,12 +115,7 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
                     collapsed && !mobile ? "justify-center" : "justify-between"
                 )}>
                     <div className={cn("flex items-center gap-2 text-primary font-bold text-lg min-w-0", collapsed && !mobile && "justify-center")}>
-                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-6 h-6 object-contain shrink-0" />
-                        {(!collapsed || mobile) && (
-                            <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="truncate text-base">
-                                WebMyDrive
-                            </motion.span>
-                        )}
+                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-7 h-7 object-contain shrink-0" />
                     </div>
                     {!mobile && !collapsed && (
                         <Tooltip>
@@ -218,6 +213,15 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
 
 
 
+                    {(user?.role === "admin" || user?.role === "superadmin" || sessionStorage.getItem("wmd_admin_auth") === "true") && (
+                        <Link
+                            to="/admin/dashboard"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors mr-auto"
+                        >
+                            <ChevronLeft className="w-3.5 h-3.5" /> Admin Console
+                        </Link>
+                    )}
+
                     <PanelSwitcher currentPanel="user" />
 
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
@@ -229,8 +233,7 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
                 {/* Mobile Top Bar — SINGLE theme toggle lives here */}
                 <header className="lg:hidden h-14 bg-card border-b border-border flex items-center justify-between px-4 sticky top-0 z-20">
                     <div className="flex items-center gap-2 text-primary font-bold">
-                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-5 h-5 object-contain" />
-                        <span className="text-sm">WebMyDrive</span>
+                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-6 h-6 object-contain" />
                     </div>
                     <div className="flex items-center gap-1">
 

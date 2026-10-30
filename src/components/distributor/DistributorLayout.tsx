@@ -123,11 +123,10 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
                     collapsed && !mobile ? "justify-center" : "justify-between"
                 )}>
                     <div className={cn("flex items-center gap-2 text-primary font-bold min-w-0", collapsed && !mobile && "justify-center")}>
-                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-6 h-6 object-contain shrink-0" />
+                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-7 h-7 object-contain shrink-0" />
                         {(!collapsed || mobile) && (
                             <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="leading-tight min-w-0">
-                                <p className="text-sm font-bold text-foreground truncate">WebMyDrive</p>
-                                <p className="text-[10px] text-muted-foreground">Distributor Portal</p>
+                                <p className="text-xs font-semibold text-muted-foreground">Distributor Portal</p>
                             </motion.div>
                         )}
                     </div>

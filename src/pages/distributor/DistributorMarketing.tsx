@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import { QRCodeSVG } from "qrcode.react";
 import { Megaphone, Copy, QrCode, Link, FileText, Share2, CheckCheck, Palette, Loader2, Tag } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -17,24 +18,11 @@ const templates = [
     { id: 4, name: "A4 Flyer Template", type: "Print", size: "A4 PDF", desc: "Printable partner flyer for events", preview: "🖨️" },
 ];
 
-/** Simple deterministic visual QR placeholder — same pattern every render */
-function QRPlaceholder({ code }: { code: string }) {
-    const seed = code.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
+/** Real, scannable QR code that encodes the distributor's referral link. */
+function ReferralQR({ value }: { value: string }) {
     return (
-        <div className="w-36 h-36 mx-auto bg-surface-1 rounded-xl p-3 flex items-center justify-center shadow-inner">
-            <div className="w-full h-full grid grid-cols-7 gap-0.5">
-                {Array.from({ length: 49 }).map((_, i) => {
-                    // corner finder patterns (top-left, top-right, bottom-left)
-                    const row = Math.floor(i / 7);
-                    const col = i % 7;
-                    const isCorner =
-                        (row < 2 && col < 2) || (row < 2 && col > 4) || (row > 4 && col < 2);
-                    const filled = isCorner || ((seed * (i + 1) * 2654435761) >>> 0) % 3 !== 0;
-                    return (
-                        <div key={i} className={`rounded-sm ${filled ? "bg-foreground" : "bg-surface-1"}`} />
-                    );
-                })}
-            </div>
+        <div className="w-44 h-44 mx-auto bg-white rounded-xl p-3 flex items-center justify-center shadow-inner border border-border">
+            <QRCodeSVG value={value} size={152} level="M" bgColor="#ffffff" fgColor="#0f172a" />
         </div>
     );
 }
@@ -168,7 +156,7 @@ export default function DistributorMarketing() {
                                 </div>
                             ) : refCode ? (
                                 <>
-                                    <QRPlaceholder code={refCode} />
+                                    <ReferralQR value={refLink} />
 
                                     {/* Big code badge */}
                                     <div className="flex items-center gap-3">

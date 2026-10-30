@@ -1,8 +1,41 @@
-import { Facebook, Twitter, Linkedin, Instagram, ShieldCheck, CheckCircle2, ArrowUpRight } from "lucide-react";
+import { useState } from "react";
+import { Facebook, Twitter, Linkedin, Instagram, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { WmdLogo } from "@/components/WmdLogo";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+
+type LegalKey = "privacy" | "terms" | "security";
+
+// NOTE: summary copy only — replace with the company's reviewed legal text.
+const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
+  privacy: {
+    title: "Privacy Policy",
+    body: [
+      "We collect only the information needed to provision and bill your WebMyDrive account: name, email, phone, billing details and usage data.",
+      "Your files stay in your Google Workspace account. We do not sell personal data to third parties.",
+      "Contact support@technodoc.in for access, correction or deletion requests.",
+    ],
+  },
+  terms: {
+    title: "Terms of Service",
+    body: [
+      "WebMyDrive provides storage plans on Google Workspace, billed in INR with GST invoices.",
+      "Plans renew per the billing period selected at checkout. You are responsible for keeping your credentials secure.",
+      "Accounts may be suspended for misuse or non-payment. Contact support@technodoc.in for any questions.",
+    ],
+  },
+  security: {
+    title: "Security",
+    body: [
+      "Accounts are protected by Google Workspace security, including optional 2-Step Verification.",
+      "Payments are processed through Zoho Payments; card details are never stored on our servers.",
+      "Report security concerns to support@technodoc.in.",
+    ],
+  },
+};
 
 export function Footer() {
+  const [legal, setLegal] = useState<LegalKey | null>(null);
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -24,7 +57,7 @@ export function Footer() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
         {/* Main Footer Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 lg:gap-8 mb-16">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 lg:gap-8 mb-16">
           {/* Brand & Mission Column */}
           <div className="lg:col-span-2 pr-0 lg:pr-8">
             <div className="flex items-center gap-2 mb-5 cursor-pointer" onClick={scrollToTop}>
@@ -86,56 +119,6 @@ export function Footer() {
                 <Instagram className="h-4 w-4" />
               </a>
             </div>
-          </div>
-
-          {/* Column 1: Storage Plans */}
-          <div>
-            <h4 className="text-white text-sm font-bold uppercase tracking-wider mb-5">
-              Storage Plans
-            </h4>
-            <ul className="space-y-3 text-sm text-slate-400">
-              <li>
-                <button
-                  onClick={() => scrollToSection("pricing")}
-                  className="hover:text-blue-400 transition-colors text-left"
-                >
-                  1 TB Starter Cloud
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => scrollToSection("pricing")}
-                  className="hover:text-blue-400 transition-colors text-left"
-                >
-                  2 TB Professional Tier
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => scrollToSection("pricing")}
-                  className="hover:text-blue-400 transition-colors text-left"
-                >
-                  5 TB Studio Capacity
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => scrollToSection("pricing")}
-                  className="hover:text-blue-400 transition-colors text-left"
-                >
-                  10 TB+ Enterprise Scale
-                </button>
-              </li>
-              <li>
-                <Link
-                  to="/activate"
-                  className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 transition-colors font-medium"
-                >
-                  <span>Activate Order Key</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
-              </li>
-            </ul>
           </div>
 
           {/* Column 2: Ecosystem & Reseller */}
@@ -204,14 +187,14 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href="#" className="hover:text-slate-200 transition-colors">
+                <button onClick={() => setLegal("privacy")} className="hover:text-slate-200 transition-colors text-left">
                   Privacy Policy
-                </a>
+                </button>
               </li>
               <li>
-                <a href="#" className="hover:text-slate-200 transition-colors">
+                <button onClick={() => setLegal("terms")} className="hover:text-slate-200 transition-colors text-left">
                   Terms of Service
-                </a>
+                </button>
               </li>
             </ul>
           </div>
@@ -220,14 +203,30 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-center sm:justify-end gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-5">
-            <a href="#" className="hover:text-slate-400 transition-colors">Privacy</a>
+            <button onClick={() => setLegal("privacy")} className="hover:text-slate-400 transition-colors">Privacy</button>
             <span>•</span>
-            <a href="#" className="hover:text-slate-400 transition-colors">Terms</a>
+            <button onClick={() => setLegal("terms")} className="hover:text-slate-400 transition-colors">Terms</button>
             <span>•</span>
-            <a href="#" className="hover:text-slate-400 transition-colors">Security</a>
+            <button onClick={() => setLegal("security")} className="hover:text-slate-400 transition-colors">Security</button>
           </div>
         </div>
       </div>
+
+      <Dialog open={!!legal} onOpenChange={(o) => { if (!o) setLegal(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          {legal && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{LEGAL_CONTENT[legal].title}</DialogTitle>
+                <DialogDescription>WebMyDrive</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
+                {LEGAL_CONTENT[legal].body.map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </footer>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Users, BarChart3 } from "lucide-react";
 
@@ -23,11 +24,17 @@ export function PanelSwitcher({ currentPanel }: PanelSwitcherProps) {
     return () => { window.removeEventListener("storage", sync); clearInterval(id); };
   }, []);
 
-  if (!hasUserToken || !hasDistToken) return null;
+  // Distributors always see the switch (so the option is discoverable); plain users only
+  // see it when they also hold a distributor session.
+  const isAdmin = sessionStorage.getItem("wmd_admin_auth") === "true";
+  if (currentPanel === "user" && (!hasDistToken || isAdmin)) return null;
 
   const switchToUser = () => {
     const userToken = localStorage.getItem("wmd_user_token");
-    if (!userToken) return;
+    if (!userToken) {
+      toast.error("No user account is linked to this distributor login yet.");
+      return;
+    }
     localStorage.setItem("wmd_dist_token", localStorage.getItem("token") || "");
     localStorage.setItem("token", userToken);
     sessionStorage.setItem("wmd_user_auth", "true");

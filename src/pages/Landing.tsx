@@ -5,7 +5,6 @@ import { Footer } from "@/components/layout/Footer";
 import { Hero } from "@/components/sections/Hero";
 import { TrustedBy } from "@/components/sections/TrustedBy";
 import { Stats } from "@/components/sections/Stats";
-import { StorageCalculator } from "@/components/sections/StorageCalculator";
 import { Features } from "@/components/sections/Features";
 import { HowItWorks } from "@/components/sections/HowItWorks";
 import { Pricing } from "@/components/sections/Pricing";
@@ -36,10 +35,9 @@ export default function Landing() {
         <Hero />
         <TrustedBy />
         <Stats />
-        <Pricing />
-        <StorageCalculator />
         <Features />
         <HowItWorks />
+        <Pricing />
         <FAQ />
         <Contact />
       </main>

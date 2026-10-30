@@ -7,7 +7,7 @@ import {
   ScrollText, Settings, ChevronLeft, ChevronRight,
   LogOut, Menu, X, Shield, CreditCard, Gift, Tag,
   FileText, ChevronDown, Handshake, Briefcase, ArrowLeftRight, ShieldCheck, Receipt, GitBranch, ClipboardList,
-  UserCheck, CalendarClock,
+  UserCheck, CalendarClock, Globe,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -343,7 +343,7 @@ export default function AdminLayout() {
         >
           {/* logo + name */}
           <div className={cn("flex items-center gap-2.5 min-w-0", collapsed && "justify-center")}>
-            <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-8 h-8 object-contain shrink-0" />
+            <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-8 h-8 object-contain shrink-0" />
             {!collapsed && (
               <motion.div
                 initial={{ opacity: 0, x: -6 }}
@@ -351,10 +351,7 @@ export default function AdminLayout() {
                 exit={{ opacity: 0 }}
                 className="min-w-0"
               >
-                <p className="text-sm font-bold text-foreground leading-tight truncate">
-                  WebMyDrive
-                </p>
-                <p className="text-[10px] text-muted-foreground leading-tight">
+                <p className="text-xs font-semibold text-muted-foreground leading-tight">
                   Admin Console
                 </p>
               </motion.div>
@@ -422,10 +419,9 @@ export default function AdminLayout() {
             >
               <div className="flex items-center justify-between h-14 border-b border-border px-3">
                 <div className="flex items-center gap-2.5">
-                  <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-8 h-8 object-contain shrink-0" />
+                  <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-8 h-8 object-contain shrink-0" />
                   <div>
-                    <p className="text-sm font-bold text-foreground leading-tight">WebMyDrive</p>
-                    <p className="text-[10px] text-muted-foreground">Admin Console</p>
+                    <p className="text-xs font-semibold text-muted-foreground leading-tight">Admin Console</p>
                   </div>
                 </div>
                 <button
@@ -469,8 +465,17 @@ export default function AdminLayout() {
 
           {/* RIGHT: User Portal & Tools */}
           <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground border border-border hover:bg-surface-3 transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Open Website</span>
+            </a>
             <button
-              onClick={() => navigate("/user/settings")}
+              onClick={() => navigate("/user/dashboard")}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
             >
               <Users className="w-3.5 h-3.5" />
