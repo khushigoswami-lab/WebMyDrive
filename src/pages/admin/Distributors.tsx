@@ -51,6 +51,7 @@ interface Distributor {
     joinedAt: string;
     lastActiveAt: string;
     monthlyBreakdown: { month: string; earned: number }[];
+    tierProgress?: any;
 }
 
 
@@ -1137,35 +1138,46 @@ function DistributorDrawer({ dist, onClose, onUpdate }: {
                         </div>
                     </div>
 
-                    {/* Progress Bar Mock */}
-                    {dist.tier !== "Gold" && (
+                    {/* Real tier progress (driven by configured tiers) */}
+                    {dist.tierProgress?.nextTier ? (
                         <>
                             <div className="h-2 w-full bg-surface-2 rounded-full overflow-hidden mb-2">
                                 <div
                                     className="h-full bg-primary rounded-full"
-                                    style={{ width: `${Math.min(100, (dist.revenueThisYearINR / (dist.tier === 'Starter' ? 100000 : 300000)) * 100)}%` }}
+                                    style={{ width: `${Math.min(100, Number(dist.tierProgress.progress?.overallPct ?? 0))}%` }}
                                 />
                             </div>
                             <p className="text-[11px] text-muted-foreground text-right">
-                                {fmt((dist.tier === 'Starter' ? 100000 : 300000) - dist.revenueThisYearINR)} needed for {dist.tier === 'Starter' ? 'Silver' : 'Gold'}
+                                {fmt(Math.max(0, Number(dist.tierProgress.nextTier.newOrdersThreshold) - Number(dist.tierProgress.revenue?.newOrders ?? 0)))} new orders
+                                {" + "}
+                                {fmt(Math.max(0, Number(dist.tierProgress.nextTier.renewalThreshold) - Number(dist.tierProgress.revenue?.renewals ?? 0)))} renewals
+                                {" needed for "}{dist.tierProgress.nextTier.name}
                             </p>
                         </>
-                    )}
+                    ) : dist.tierProgress ? (
+                        <p className="text-[11px] text-emerald-600 text-right font-medium">Top tier reached</p>
+                    ) : null}
                 </div>
 
                 {/* Monthly chart */}
                 <div className="p-6 border-b border-border">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Monthly Earnings</p>
-                    <ResponsiveContainer width="100%" height={100}>
-                        <BarChart data={dist.monthlyBreakdown} barSize={16}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                            <XAxis dataKey="month" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                            <YAxis hide />
-                            <RechartTooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
-                                formatter={(v: number) => [`₹${v.toLocaleString("en-IN")}`, "Earned"]} />
-                            <Bar dataKey="earned" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
-                        </BarChart>
-                    </ResponsiveContainer>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Monthly Earnings (last 6 months)</p>
+                    {(dist.monthlyBreakdown ?? []).some((m) => m.earned > 0) ? (
+                        <ResponsiveContainer width="100%" height={100}>
+                            <BarChart data={dist.monthlyBreakdown} barSize={16}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                                <XAxis dataKey="month" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
+                                <YAxis hide />
+                                <RechartTooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
+                                    formatter={(v: number) => [`₹${v.toLocaleString("en-IN")}`, "Earned"]} />
+                                <Bar dataKey="earned" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    ) : (
+                        <div className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
+                            No commission earned in the last 6 months yet.
+                        </div>
+                    )}
                 </div>
 
                 {/* Actions */}
@@ -1236,6 +1248,7 @@ export default function DistributorsPage() {
                     joinedAt: d.createdAt ?? new Date().toISOString(),
                     lastActiveAt: d.updatedAt ?? new Date().toISOString(),
                     monthlyBreakdown: d.monthlyBreakdown ?? [],
+                    tierProgress: d.tierProgress ?? null,
                 }));
                 setDistributors(mapped);
             })

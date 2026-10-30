@@ -2078,8 +2078,36 @@ class AdminController
             [':lim' => $limit, ':off' => $skip]
         );
 
+        // Last 6 months of commission per distributor (one grouped query for the whole page)
+        $monthKeys = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $ts = strtotime(date('Y-m-01') . " -{$i} months");
+            $monthKeys[date('Y-m', $ts)] = date('M', $ts);
+        }
+        $earnedByDist = [];
+        $ids = array_values(array_filter(array_map(fn($d) => (int) $d['id'], $distributors)));
+        if ($ids) {
+            $since = array_key_first($monthKeys) . '-01 00:00:00';
+            $rows = Database::query(
+                'SELECT distributorId, DATE_FORMAT(createdAt, \'%Y-%m\') AS ym, COALESCE(SUM(commissionEarned),0) AS earned
+                 FROM `DistributorSale`
+                 WHERE distributorId IN (' . implode(',', $ids) . ') AND createdAt >= :since
+                 GROUP BY distributorId, ym',
+                [':since' => $since]
+            );
+            foreach ($rows as $r) {
+                $earnedByDist[(int) $r['distributorId']][$r['ym']] = (float) $r['earned'];
+            }
+        }
+        $distConfig = ConfigService::getDistributorConfig();
+
         Response::json([
-            'distributors' => array_map(fn($d) => [
+            'distributors' => array_map(function ($d) use ($monthKeys, $earnedByDist, $distConfig) {
+                $monthly = [];
+                foreach ($monthKeys as $ym => $label) {
+                    $monthly[] = ['month' => $label, 'earned' => $earnedByDist[(int) $d['id']][$ym] ?? 0];
+                }
+                return [
                 'id' => (string) $d['id'],
                 'name' => $d['name'] ?? $d['email'],
                 'email' => $d['email'],
@@ -2097,10 +2125,12 @@ class AdminController
                 'pendingWithdrawalINR' => (float) $d['pendingWithdrawal'],
                 'joinedAt' => $d['joinDate'] ?? $d['createdAt'],
                 'lastActiveAt' => $d['updatedAt'],
-                'monthlyBreakdown' => [],
+                'monthlyBreakdown' => $monthly,
+                'tierProgress' => DistributorService::buildTierProgress($d, $distConfig),
                 'createdAt' => $d['createdAt'],
                 'updatedAt' => $d['updatedAt'],
-            ], $distributors),
+                ];
+            }, $distributors),
             'total' => $total,
             'page' => $page,
             'totalPages' => (int) ceil($total / $limit),
