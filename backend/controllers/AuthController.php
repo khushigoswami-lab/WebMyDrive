@@ -38,6 +38,62 @@ class AuthController
     /**
      * Generate a unique 8-character referral code (collision-safe, up to 10 attempts).
      */
+    /**
+     * Every distributor must have a User Portal account to switch into.
+     * Returns the linked User id, linking an existing User with the same email or
+     * creating one (same credentials) when none exists. Returns null on failure.
+     */
+    public static function ensureLinkedUserForDistributor(array $dist): ?int
+    {
+        try {
+            $linked = (int) ($dist['linkedUserId'] ?? 0);
+            if ($linked > 0 && Database::queryOne('SELECT id FROM `User` WHERE id = :id', [':id' => $linked])) {
+                return $linked;
+            }
+
+            $email = strtolower(trim((string) ($dist['email'] ?? '')));
+            $display = strtolower(trim((string) ($dist['displayEmail'] ?? '')));
+            if ($email === '' && $display === '') return null;
+
+            $user = Database::queryOne(
+                'SELECT id FROM `User` WHERE LOWER(email) = :e1 OR LOWER(displayEmail) = :e2 LIMIT 1',
+                [':e1' => $email ?: $display, ':e2' => $display ?: $email]
+            );
+
+            if ($user) {
+                $userId = (int) $user['id'];
+            } else {
+                $name = (string) ($dist['name'] ?? '') ?: explode('@', $email ?: $display)[0];
+                $now = date('Y-m-d H:i:s');
+                $userId = (int) Database::insert(
+                    'INSERT INTO `User`
+                     (name, email, passwordHash, role, referralCode, walletBalance,
+                      passwordResetRequired, first_login, createdAt, updatedAt)
+                     VALUES (:name, :email, :hash, \'USER\', :code, 0, 0, 0, :now1, :now2)',
+                    [
+                        ':name'  => $name,
+                        ':email' => $email ?: $display,
+                        ':hash'  => $dist['passwordHash'] ?? null,
+                        ':code'  => self::uniqueReferralCode($name, $email ?: $display),
+                        ':now1'  => $now, ':now2' => $now,
+                    ]
+                );
+            }
+
+            if ($userId > 0) {
+                Database::execute(
+                    'UPDATE `Distributor` SET linkedUserId = :u WHERE id = :id',
+                    [':u' => $userId, ':id' => (int) $dist['id']]
+                );
+                Logger::info("[Auth] Linked distributor #{$dist['id']} to user #{$userId} for portal switching");
+                return $userId;
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[Auth] ensureLinkedUserForDistributor failed: ' . $e->getMessage());
+        }
+        return null;
+    }
+
     private static function uniqueReferralCode(string $name, string $email): string
     {
         $src = trim($name) ?: explode('@', $email)[0];
@@ -225,8 +281,9 @@ class AuthController
             AuditService::log('LOGIN', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR']);
             $token = JwtHelper::generateToken(-(int) $distributor['id'], 'DISTRIBUTOR');
             $userToken = null;
-            if (!empty($distributor['linkedUserId'])) {
-                $userToken = JwtHelper::generateToken((int)$distributor['linkedUserId'], 'USER');
+            $linkedId = self::ensureLinkedUserForDistributor($distributor);
+            if ($linkedId) {
+                $userToken = JwtHelper::generateToken($linkedId, 'USER');
             }
             Response::json([
                 'token' => $token,

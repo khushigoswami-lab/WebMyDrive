@@ -74,8 +74,9 @@ class DistributorController
         );
 
         $userToken = null;
-        if (!empty($dist['linkedUserId'])) {
-            $userToken = JwtHelper::generateToken((int) $dist['linkedUserId'], 'USER');
+        $linkedId = AuthController::ensureLinkedUserForDistributor($dist);
+        if ($linkedId) {
+            $userToken = JwtHelper::generateToken($linkedId, 'USER');
         }
 
         $tierProgress = DistributorService::buildTierProgress($dist, $config);
