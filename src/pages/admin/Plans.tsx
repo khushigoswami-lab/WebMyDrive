@@ -59,8 +59,6 @@ const DEFAULT_GLOBAL_FEATURES: GlobalFeature[] = [
     { label: "Google Mails Login", enabled: true },
     { label: "Self Help Portal Access", enabled: true },
     { label: "Remote Support", enabled: true },
-    { label: "API Access Authorization", enabled: true },
-    { label: "MCP Server Access", enabled: true },
 ];
 
 const WEBSITE_DEFAULTS: Omit<Plan, "id" | "sortOrder">[] = [
@@ -399,47 +397,6 @@ function InlinePlanCard({
                         <Plus className="w-3 h-3 mr-1" /> Add Feature
                     </Button>
                 </div>
-                {/* Quick Attach API & MCP Access */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const hasApi = features.some(f => f.label.toLowerCase().includes("api access"));
-                            if (hasApi) {
-                                setFeatures(features.filter(f => !f.label.toLowerCase().includes("api access")));
-                            } else {
-                                setFeatures([...features, { label: "API Access Authorization", value: "Authorized" }]);
-                            }
-                        }}
-                        className={cn(
-                            "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
-                            features.some(f => f.label.toLowerCase().includes("api access"))
-                                ? "bg-primary/15 text-primary dark:text-primary-glow border-primary/30"
-                                : "bg-surface-2 text-muted-foreground border-border hover:text-foreground"
-                        )}
-                    >
-                        ⚡ {features.some(f => f.label.toLowerCase().includes("api access")) ? "API Access Attached" : "+ Attach API Access"}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const hasMcp = features.some(f => f.label.toLowerCase().includes("mcp"));
-                            if (hasMcp) {
-                                setFeatures(features.filter(f => !f.label.toLowerCase().includes("mcp")));
-                            } else {
-                                setFeatures([...features, { label: "MCP Server Access", value: "Enabled" }]);
-                            }
-                        }}
-                        className={cn(
-                            "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
-                            features.some(f => f.label.toLowerCase().includes("mcp"))
-                                ? "bg-brand-magenta/15 text-brand-magenta dark:text-brand-magenta border-brand-magenta/30"
-                                : "bg-surface-2 text-muted-foreground border-border hover:text-foreground"
-                        )}
-                    >
-                        ✨ {features.some(f => f.label.toLowerCase().includes("mcp")) ? "MCP Access Attached" : "+ Attach MCP Server"}
-                    </button>
-                </div>
                 {features.length > 0 ? (
                     <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                         {features.map((f, i) => (
@@ -655,47 +612,6 @@ function NewPlanCard({ onCreate, onCancel }: { onCreate: (data: any) => Promise<
                     >
                         <Plus className="w-3 h-3 mr-1" /> Add Feature
                     </Button>
-                </div>
-                {/* Quick Attach API & MCP Access */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const hasApi = features.some(f => f.label.toLowerCase().includes("api access"));
-                            if (hasApi) {
-                                setFeatures(features.filter(f => !f.label.toLowerCase().includes("api access")));
-                            } else {
-                                setFeatures([...features, { label: "API Access Authorization", value: "Authorized" }]);
-                            }
-                        }}
-                        className={cn(
-                            "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
-                            features.some(f => f.label.toLowerCase().includes("api access"))
-                                ? "bg-primary/15 text-primary dark:text-primary-glow border-primary/30"
-                                : "bg-surface-1 text-muted-foreground border-border hover:text-foreground"
-                        )}
-                    >
-                        ⚡ {features.some(f => f.label.toLowerCase().includes("api access")) ? "API Access Attached" : "+ Attach API Access"}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const hasMcp = features.some(f => f.label.toLowerCase().includes("mcp"));
-                            if (hasMcp) {
-                                setFeatures(features.filter(f => !f.label.toLowerCase().includes("mcp")));
-                            } else {
-                                setFeatures([...features, { label: "MCP Server Access", value: "Enabled" }]);
-                            }
-                        }}
-                        className={cn(
-                            "text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors flex items-center gap-1",
-                            features.some(f => f.label.toLowerCase().includes("mcp"))
-                                ? "bg-brand-magenta/15 text-brand-magenta dark:text-brand-magenta border-brand-magenta/30"
-                                : "bg-surface-1 text-muted-foreground border-border hover:text-foreground"
-                        )}
-                    >
-                        ✨ {features.some(f => f.label.toLowerCase().includes("mcp")) ? "MCP Access Attached" : "+ Attach MCP Server"}
-                    </button>
                 </div>
                 {features.length > 0 ? (
                     <div className="space-y-2 max-h-40 overflow-y-auto pr-1">

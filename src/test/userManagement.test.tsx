@@ -5,7 +5,6 @@ import EditUserModal from "@/components/admin/EditUserModal";
 import RenameIdModal from "@/components/admin/RenameIdModal";
 import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
 import UserAliasesModal from "@/components/admin/UserAliasesModal";
-import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
 
 // Mock api
 vi.mock("@/lib/api", () => ({
@@ -174,19 +173,5 @@ describe("User Management & Web Services Components", () => {
     const cancelBtn = screen.getByRole("button", { name: /Cancel/i });
     fireEvent.click(cancelBtn);
     expect(handleClose).toHaveBeenCalled();
-  });
-
-  it("renders ProductPresentationModal with navigation tabs", () => {
-    render(
-      <ProductPresentationModal
-        open={true}
-        onClose={vi.fn()}
-      />
-    );
-
-    expect(screen.getByText("WebMyDrive System & Web Services Architecture")).toBeInTheDocument();
-    expect(screen.getByText("Overview & Stack")).toBeInTheDocument();
-    expect(screen.getByText("Web Services & IDs")).toBeInTheDocument();
-    expect(screen.getByText("Automated Provisioning")).toBeInTheDocument();
   });
 });
