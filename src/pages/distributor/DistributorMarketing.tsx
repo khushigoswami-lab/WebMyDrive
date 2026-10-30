@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { QRCodeSVG } from "qrcode.react";
-import { Megaphone, Copy, QrCode, Link, FileText, Share2, CheckCheck, Palette, Loader2, Tag } from "lucide-react";
+import { Megaphone, Copy, QrCode, Link, FileText, Share2, CheckCheck, Palette, Loader2, Tag, Trophy, Rocket, Flame } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,17 +28,118 @@ function ReferralQR({ value }: { value: string }) {
     );
 }
 
+const inr = (n: number) => `₹${Math.max(0, Math.round(n)).toLocaleString("en-IN")}`;
+
+/** Motivational level-up tracker: current tier → next tier, driven by real tier progress data. */
+function LevelProgressCard({ tp, loading }: { tp: any; loading: boolean }) {
+    if (loading) return null;
+    if (!tp?.current) return null;
+
+    const tiers: any[] = Array.isArray(tp.tiers) ? tp.tiers : [];
+    const current = tp.current;
+    const next = tp.nextTier;
+    const overall = Number(tp.progress?.overallPct ?? 0);
+    const newRev = Number(tp.revenue?.newOrders ?? 0);
+    const renRev = Number(tp.revenue?.renewals ?? 0);
+    const newLeft = next ? Number(next.newOrdersThreshold || 0) - newRev : 0;
+    const renLeft = next ? Number(next.renewalThreshold || 0) - renRev : 0;
+    const currentIdx = Math.max(0, tiers.findIndex((t) => t.name === current.name));
+
+    let message = "";
+    if (!next) {
+        message = `You've reached the top level — ${current.name}! Keep going and enjoy ${Number(current.ratePct)}% commission on every sale.`;
+    } else if (overall >= 75) {
+        message = `So close! Only ${inr(Math.max(newLeft, 0))} in new orders and ${inr(Math.max(renLeft, 0))} in renewals to unlock ${next.name}.`;
+    } else if (overall >= 40) {
+        message = `Great momentum — you're past the halfway mark to ${next.name}. Keep sharing your link!`;
+    } else if (overall > 0) {
+        message = `Good start! Every referral moves you closer to ${next.name} and a higher commission.`;
+    } else {
+        message = `Your journey starts here. Share your link and make your first sale to begin levelling up to ${next.name}.`;
+    }
+
+    return (
+        <Card className="border-border shadow-sm overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-primary via-brand-magenta to-brand-orange" />
+            <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            {next ? <Rocket className="w-5 h-5 text-primary" /> : <Trophy className="w-5 h-5 text-amber-500" />}
+                            Your Level: {current.name}
+                        </CardTitle>
+                        <CardDescription className="mt-1">{message}</CardDescription>
+                    </div>
+                    {next && (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
+                            <Flame className="w-3.5 h-3.5" /> Next: {next.name} · {Number(next.ratePct)}% commission
+                        </span>
+                    )}
+                </div>
+            </CardHeader>
+            <CardContent className="space-y-5">
+                <div>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                        <span className="font-semibold text-foreground">{current.name}</span>
+                        <span className="font-bold text-primary">{next ? `${Math.round(overall)}%` : "MAX"}</span>
+                        <span className="font-semibold text-foreground">{next ? next.name : "🏆"}</span>
+                    </div>
+                    <Progress value={next ? overall : 100} className="h-3" />
+                </div>
+
+                {next && (
+                    <div className="grid sm:grid-cols-2 gap-4">
+                        {[
+                            { label: "New orders", have: newRev, need: Number(next.newOrdersThreshold || 0), pct: Number(tp.progress?.newOrdersPct ?? 0) },
+                            { label: "Renewals", have: renRev, need: Number(next.renewalThreshold || 0), pct: Number(tp.progress?.renewalsPct ?? 0) },
+                        ].map((b) => (
+                            <div key={b.label} className="rounded-lg border border-border bg-surface-2 p-3">
+                                <div className="flex justify-between text-xs mb-1.5">
+                                    <span className="text-muted-foreground">{b.label}</span>
+                                    <span className="font-semibold text-foreground">{inr(b.have)} / {inr(b.need)}</span>
+                                </div>
+                                <Progress value={b.pct} className="h-2" />
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {tiers.length > 1 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        {tiers.map((t, i) => (
+                            <span
+                                key={t.name}
+                                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                                    i < currentIdx
+                                        ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                                        : i === currentIdx
+                                            ? "bg-primary text-primary-foreground border-primary"
+                                            : "bg-muted text-muted-foreground border-border"
+                                }`}
+                            >
+                                {i < currentIdx ? "✓ " : ""}{t.name} · {Number(t.ratePct)}%
+                            </span>
+                        ))}
+                    </div>
+                )}
+            </CardContent>
+        </Card>
+    );
+}
+
 export default function DistributorMarketing() {
     const [copied, setCopied] = useState<string | null>(null);
     const [refCode, setRefCode] = useState<string | null>(null);
     const [promoCode, setPromoCode] = useState<string | null>(null);
     const [promoDiscounts, setPromoDiscounts] = useState<Record<string, number>>({});
     const [distName, setDistName] = useState("Distributor");
+    const [tierProgress, setTierProgress] = useState<any>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         api.get("/distributor/dashboard")
             .then((data: any) => {
+                setTierProgress(data?.tierProgress ?? null);
                 const code =
                     data?.referralCode ||
                     (data?.distributor as any)?.referralCode ||
@@ -83,6 +185,8 @@ export default function DistributorMarketing() {
                         Hi <span className="font-semibold text-foreground">{distName}</span> — all the tools you need to promote WebMyDrive and grow your network.
                     </p>
                 </div>
+
+                <LevelProgressCard tp={tierProgress} loading={loading} />
 
                 {/* Promo Code Card */}
                 <Card className="border-border shadow-sm">
@@ -206,7 +310,6 @@ export default function DistributorMarketing() {
                         <CardContent className="space-y-3">
                             {[
                                 { name: "WhatsApp", icon: "💬", color: "bg-green-600 hover:bg-green-700" },
-                                { name: "LinkedIn", icon: "💼", color: "bg-primary-dim hover:bg-primary-dim" },
                                 { name: "Email Share", icon: "✉️", color: "bg-brand-magenta hover:bg-brand-magenta" },
                                 { name: "Copy Message", icon: "📋", color: "bg-surface-3 hover:bg-muted border border-border text-foreground" },
                             ].map((s, i) => (
@@ -218,7 +321,6 @@ export default function DistributorMarketing() {
                                         const waMsg = `Hi! I'm sharing WebMyDrive with you. Use my referral code *${refCode}* or link: ${refLink}`;
                                         const copyMsg = `🚀 Get Google Workspace storage with WebMyDrive! Use my referral code *${refCode}* for tracking: ${refLink}`;
                                         if (s.name === "WhatsApp") window.open(`https://wa.me/?text=${encodeURIComponent(waMsg)}`, "_blank");
-                                        else if (s.name === "LinkedIn") window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(refLink)}`, "_blank");
                                         else if (s.name === "Email Share") window.location.href = `mailto:?subject=Try WebMyDrive&body=${encodeURIComponent(`Hi! Check out WebMyDrive: ${refLink}`)}`;
                                         else copyToClipboard(copyMsg).then(() => toast.success("Message copied to clipboard!"));
                                     }}
