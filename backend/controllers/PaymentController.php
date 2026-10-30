@@ -138,15 +138,22 @@ class PaymentController
         // Wallet deduction — check existing user's balance
         $walletDeduction  = 0.0;
         $existingUserId   = null;
-        $existingUserRow  = Database::queryOne('SELECT id, walletBalance FROM `User` WHERE email = :e', [':e' => $username]);
+        $existingUserRow  = Database::queryOne(
+            'SELECT id, walletBalance FROM `User` WHERE email = :e OR recoveryEmail = :re',
+            [':e' => $username, ':re' => $customerEmail]
+        );
         if ($existingUserRow && $useWalletAmount > 0) {
             $availableWallet = (float) $existingUserRow['walletBalance'];
             $walletDeduction = min($useWalletAmount, $availableWallet, $finalAmount);
+            // Minimum chargeable via Zoho is ₹1; if partial deduction leaves < ₹1, cap deduction so ₹1 remains
+            if ($walletDeduction > 0 && $walletDeduction < $finalAmount && ($finalAmount - $walletDeduction) < 1.0) {
+                $walletDeduction = max(0.0, round($finalAmount - 1.0, 2));
+            }
             $existingUserId  = (int) $existingUserRow['id'];
         }
         $amountAfterWallet = round($finalAmount - $walletDeduction, 2);
         // Minimum chargeable via Zoho is ₹1; if wallet covers everything charge ₹0 (free order)
-        $zohoChargeAmount = max(0, $amountAfterWallet);
+        $zohoChargeAmount = max(0.0, $amountAfterWallet);
 
         $passwordHash    = password_hash($password, PASSWORD_BCRYPT);
         $referenceNumber = 'WMD-' . strtoupper(bin2hex(random_bytes(5)));
@@ -170,6 +177,7 @@ class PaymentController
             'isPaidAd'          => $isPaidAd,
             'walletDeduction'   => $walletDeduction,
             'zohoChargeAmount'  => $zohoChargeAmount,
+            'existingUserId'    => $existingUserId,
         ];
         $checkoutMeta = json_encode($checkoutMetaArr);
 
@@ -384,11 +392,16 @@ class PaymentController
 
         Database::beginTransaction();
         try {
-            // 1. Mark checkout as processing
-            Database::execute(
-                'UPDATE `PendingCheckout` SET status=\'PROCESSING\', zohoPaymentId=:zpid, updatedAt=:now WHERE referenceNumber=:ref',
+            // 1. Mark checkout as processing idempotently
+            $affected = Database::execute(
+                'UPDATE `PendingCheckout` SET status=\'PROCESSING\', zohoPaymentId=:zpid, updatedAt=:now WHERE referenceNumber=:ref AND status IN (\'PENDING\', \'FAILED\')',
                 [':zpid' => $zohoPaymentId, ':now' => $now, ':ref' => $referenceNumber]
             );
+            if ($affected === 0) {
+                Database::rollback();
+                Logger::info("[ZohoWebhook] PendingCheckout {$referenceNumber} already processed or currently processing, skipping duplicate");
+                return;
+            }
 
             // 2. Create user account
             $username = $meta['username'] ?? '';
@@ -556,36 +569,38 @@ class PaymentController
                 }
             }
 
-            // 5. Mark checkout as completed
+            // 5. Deduct wallet if used (strictly consistent inside transaction)
+            $walletDeduction = (float)($meta['walletDeduction'] ?? 0);
+            if ($walletDeduction > 0 && $userId > 0) {
+                $u = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id FOR UPDATE', [':id' => $userId]);
+                $currentBal = (float)($u['walletBalance'] ?? 0);
+                $actualDed = min($walletDeduction, $currentBal);
+                if ($actualDed > 0) {
+                    $dedAffected = Database::execute(
+                        'UPDATE `User` SET walletBalance = walletBalance - :amt, updatedAt = :now WHERE id = :id AND walletBalance >= :amt',
+                        [':amt' => $actualDed, ':now' => $now, ':id' => $userId]
+                    );
+                    if ($dedAffected > 0) {
+                        Database::insert(
+                            "INSERT INTO `WalletTransaction`
+                             (userId, amount, type, source, description, orderId, createdAt)
+                             VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, :now)",
+                            [':uid' => $userId, ':amt' => $actualDed,
+                             ':desc' => "Wallet used for order #{$orderId}",
+                             ':oid' => $orderId, ':now' => $now]
+                        );
+                        Logger::info("[ZohoWebhook] Wallet ₹{$actualDed} deducted from user {$userId} for order #{$orderId}");
+                    }
+                }
+            }
+
+            // 6. Mark checkout as completed
             Database::execute(
                 'UPDATE `PendingCheckout` SET status=\'COMPLETED\', createdUserId=:uid, updatedAt=:now WHERE referenceNumber=:ref',
                 [':uid' => $userId, ':now' => $now, ':ref' => $referenceNumber]
             );
 
             Database::commit();
-
-            // 6. Deduct wallet if used (non-fatal, after commit)
-            $walletDeduction = (float)($meta['walletDeduction'] ?? 0);
-            if ($walletDeduction > 0) {
-                try {
-                    $now2 = date('Y-m-d H:i:s');
-                    Database::insert(
-                        "INSERT INTO `WalletTransaction`
-                         (userId, amount, type, source, description, orderId, createdAt)
-                         VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, :now)",
-                        [':uid' => $userId, ':amt' => $walletDeduction,
-                         ':desc' => "Wallet used for order #{$orderId}",
-                         ':oid' => $orderId, ':now' => $now2]
-                    );
-                    Database::execute(
-                        'UPDATE `User` SET walletBalance = GREATEST(0, walletBalance - :amt) WHERE id = :id',
-                        [':amt' => $walletDeduction, ':id' => $userId]
-                    );
-                    Logger::info("[ZohoWebhook] Wallet ₹{$walletDeduction} deducted from user {$userId}");
-                } catch (Throwable $we) {
-                    Logger::error('[ZohoWebhook] Wallet deduction failed (non-fatal): ' . $we->getMessage());
-                }
-            }
 
             // 7. Process referral/distributor commission (non-fatal, after commit)
             $promoCode = $checkout['promoCode'] ?? ($meta['promoCode'] ?? null);

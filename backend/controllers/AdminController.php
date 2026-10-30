@@ -789,38 +789,83 @@ class AdminController
     {
         $id = (int) ($req->params['id'] ?? 0);
         $amount = $req->body['amount'] ?? null;
-        $reason = (string) ($req->body['reason'] ?? 'Manual admin adjustment');
+        $reason = trim((string) ($req->body['reason'] ?? 'Manual admin adjustment'));
+        $reqType = strtoupper(trim((string) ($req->body['type'] ?? '')));
 
         if (!is_numeric($amount))
             Response::error('amount must be a number (positive to credit, negative to deduct)', 400);
-        $amount = (float) $amount;
+        $amount = round((float) $amount, 2);
 
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
-        if (!$user)
-            Response::error('User not found', 404);
-
-        $newBalance = round((float) $user['walletBalance'] + $amount, 2);
-        if ($newBalance < 0) {
-            Response::error("Deduction of ₹" . abs($amount) . " would result in negative balance (current: ₹{$user['walletBalance']})", 400);
+        if ($amount == 0.0) {
+            Response::error('amount cannot be zero', 400);
         }
 
-        Database::execute(
-            'UPDATE `User` SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
-            [':bal' => $newBalance, ':now' => date('Y-m-d H:i:s'), ':id' => $id]
-        );
+        // Support both signed amount (e.g. -50) and positive amount with type='DEBIT'
+        if ($reqType === 'DEBIT' && $amount > 0) {
+            $amount = -$amount;
+        } elseif ($reqType === 'CREDIT' && $amount < 0) {
+            $amount = abs($amount);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $creditExpiry = $amount > 0 ? date('Y-m-d H:i:s', strtotime('+24 months')) : null;
+
+        Database::beginTransaction();
+        try {
+            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id FOR UPDATE', [':id' => $id]);
+            if (!$user) {
+                Database::rollback();
+                Response::error('User not found', 404);
+            }
+
+            $currentBal = (float) $user['walletBalance'];
+            $newBalance = round($currentBal + $amount, 2);
+            if ($newBalance < 0) {
+                Database::rollback();
+                Response::error("Deduction of ₹" . abs($amount) . " would result in negative balance (current: ₹{$currentBal})", 400);
+            }
+
+            $type = $amount > 0 ? 'CREDIT' : 'DEBIT';
+            $desc = ($amount > 0 ? 'Admin credit: ' : 'Admin debit: ') . ($reason ?: 'Manual adjustment');
+
+            Database::insert(
+                "INSERT INTO `WalletTransaction`
+                 (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                 VALUES (:uid, :amt, :type, 'ADMIN', :desc, NULL, :exp, :now)",
+                [
+                    ':uid'  => $id,
+                    ':amt'  => abs($amount),
+                    ':type' => $type,
+                    ':desc' => $desc,
+                    ':exp'  => $creditExpiry,
+                    ':now'  => $now,
+                ]
+            );
+
+            Database::execute(
+                'UPDATE `User` SET walletBalance = :bal, updatedAt = :now WHERE id = :id',
+                [':bal' => $newBalance, ':now' => $now, ':id' => $id]
+            );
+
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollback();
+            Logger::error('[adjustWallet] failed: ' . $e->getMessage());
+            Response::error('Failed to adjust wallet balance: ' . $e->getMessage(), 500);
+        }
 
         AuditService::log('ADMIN_WALLET_ADJUST', $req->user['userId'] ?? null, $req->ip, [
-            'userId' => $id,
-            'email' => $user['email'],
-            'amount' => $amount,
+            'userId'     => $id,
+            'email'      => $user['email'],
+            'amount'     => $amount,
             'newBalance' => $newBalance,
-            'reason' => $reason,
+            'reason'     => $reason,
         ]);
 
         Response::json([
-            'success' => true,
+            'success'    => true,
             'newBalance' => $newBalance,
-            'message' => 'Wallet ' . ($amount >= 0 ? 'credited' : 'debited') . " ₹" . abs($amount),
+            'message'    => 'Wallet ' . ($amount >= 0 ? 'credited' : 'debited') . " ₹" . abs($amount),
         ]);
     }
 
@@ -3829,6 +3874,19 @@ class AdminController
         }
 
         if ($creditApplied > 0) {
+            $creditExp = date('Y-m-d H:i:s', strtotime('+24 months'));
+            Database::insert(
+                "INSERT INTO `WalletTransaction`
+                 (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                 VALUES (:uid, :amt, 'CREDIT', 'REFERRAL', :desc, NULL, :exp, :now)",
+                [
+                    ':uid'  => $referrerId,
+                    ':amt'  => $creditApplied,
+                    ':desc' => "Referral reward: linked to referee #{$refereeId} ({$referee['email']})",
+                    ':exp'  => $creditExp,
+                    ':now'  => $now,
+                ]
+            );
             Database::execute(
                 'UPDATE `User` SET walletBalance = walletBalance + :amt, updatedAt = :now WHERE id = :id',
                 [':amt' => $creditApplied, ':now' => $now, ':id' => $referrerId]
@@ -4199,25 +4257,74 @@ class AdminController
 
     public function getVouchers(Request $req): void
     {
-        $status = (string)($req->query['status'] ?? '');
+        $status = strtoupper(trim((string)($req->query['status'] ?? $req->query['filter'] ?? '')));
+        $search = trim((string)($req->query['search'] ?? ''));
         $limit  = min(500, max(1, (int)($req->query['limit'] ?? 100)));
         $skip   = max(0, (int)($req->query['skip']  ?? 0));
 
-        $where  = $status ? "WHERE v.status = :status" : '';
-        $params = $status ? [':status' => $status] : [];
+        $whereClauses = [];
+        $params = [];
+
+        if ($status === 'ACTIVE') {
+            $whereClauses[] = "v.status = 'ACTIVE' AND (v.expires_at IS NULL OR v.expires_at >= NOW())";
+        } elseif ($status === 'EXPIRED') {
+            $whereClauses[] = "(v.status = 'EXPIRED' OR (v.status = 'ACTIVE' AND v.expires_at IS NOT NULL AND v.expires_at < NOW()))";
+        } elseif ($status === 'USED') {
+            $whereClauses[] = "v.status = 'USED'";
+        } elseif ($status === 'INACTIVE') {
+            $whereClauses[] = "v.status = 'INACTIVE'";
+        }
+
+        if ($search !== '') {
+            $whereClauses[] = "(v.code LIKE :search OR v.description LIKE :search OR u.name LIKE :search OR u.email LIKE :search OR c.name LIKE :search)";
+            $params[':search'] = '%' . $search . '%';
+        }
+
+        $whereSql = !empty($whereClauses) ? ('WHERE ' . implode(' AND ', $whereClauses)) : '';
 
         $vouchers = Database::query(
-            "SELECT v.*, u.name AS usedByName, u.email AS usedByEmail,
+            "SELECT v.id, v.code, v.value, v.created_by, v.used_by, v.used_at, v.expires_at,
+                    v.description, v.createdAt,
+                    CASE
+                        WHEN v.status = 'USED' THEN 'USED'
+                        WHEN v.status = 'INACTIVE' THEN 'INACTIVE'
+                        WHEN v.expires_at IS NOT NULL AND v.expires_at < NOW() THEN 'EXPIRED'
+                        ELSE v.status
+                    END AS status,
+                    u.name AS usedByName, u.email AS usedByEmail,
                     c.name AS createdByName
              FROM `Voucher` v
              LEFT JOIN `User` u ON u.id = v.used_by
              LEFT JOIN `User` c ON c.id = v.created_by
-             $where
+             $whereSql
              ORDER BY v.createdAt DESC LIMIT $limit OFFSET $skip",
             $params
         );
 
-        Response::json(['vouchers' => $vouchers]);
+        // Aggregate counts across all vouchers for dashboard tabs
+        $countsRow = Database::queryOne(
+            "SELECT
+               COUNT(*) as total,
+               COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND (expires_at IS NULL OR expires_at >= NOW()) THEN 1 ELSE 0 END), 0) as active,
+               COALESCE(SUM(CASE WHEN status = 'USED' THEN 1 ELSE 0 END), 0) as used,
+               COALESCE(SUM(CASE WHEN status = 'EXPIRED' OR (status = 'ACTIVE' AND expires_at IS NOT NULL AND expires_at < NOW()) THEN 1 ELSE 0 END), 0) as expired,
+               COALESCE(SUM(CASE WHEN status = 'INACTIVE' THEN 1 ELSE 0 END), 0) as inactive
+             FROM `Voucher`"
+        );
+
+        $counts = [
+            'total'    => (int)($countsRow['total'] ?? 0),
+            'active'   => (int)($countsRow['active'] ?? 0),
+            'used'     => (int)($countsRow['used'] ?? 0),
+            'expired'  => (int)($countsRow['expired'] ?? 0),
+            'inactive' => (int)($countsRow['inactive'] ?? 0),
+        ];
+
+        Response::json([
+            'vouchers' => $vouchers,
+            'counts'   => $counts,
+            'total'    => $counts['total'],
+        ]);
     }
 
     public function createVouchers(Request $req): void
@@ -4264,6 +4371,10 @@ class AdminController
         $voucher = Database::queryOne('SELECT * FROM `Voucher` WHERE id = :id', [':id' => $voucherId]);
         if (!$voucher) Response::error('Voucher not found', 404);
         if ($voucher['status'] === 'USED') Response::error('Cannot deactivate an already-used voucher', 409);
+        if ($voucher['status'] === 'INACTIVE') Response::error('Voucher is already inactive', 400);
+        if (!empty($voucher['expires_at']) && strtotime($voucher['expires_at']) < time()) {
+            Response::error('Cannot deactivate an expired voucher', 400);
+        }
 
         Database::execute(
             "UPDATE `Voucher` SET status = 'INACTIVE', used_at = NOW() WHERE id = :id",
@@ -6721,6 +6832,129 @@ class AdminController
             'preservedRemaining' => $hasFutureExpiry,
             'message'            => "User successfully renewed until {$fmtNewDate}" . ($hasFutureExpiry ? " (remaining validity preserved)" : ""),
         ]);
+    }
+
+    // ── Google Admin Console Connection ───────────────────────────────────────
+
+    public function getGoogleConnection(Request $req): void
+    {
+        $credFile = GoogleWorkspaceService::getCredentialsFile();
+        $hasCreds = file_exists($credFile);
+        $clientEmail = null;
+        $projectId   = null;
+        $clientId    = null;
+
+        if ($hasCreds) {
+            $raw = @file_get_contents($credFile);
+            $parsed = $raw ? json_decode($raw, true) : null;
+            if (is_array($parsed)) {
+                $clientEmail = $parsed['client_email'] ?? null;
+                $projectId   = $parsed['project_id'] ?? null;
+                $clientId    = $parsed['client_id'] ?? null;
+            }
+        }
+
+        $domain     = defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com';
+        $adminEmail = GoogleWorkspaceService::getAdminEmail();
+        $testResult = $hasCreds ? GoogleWorkspaceService::testConnection($domain, $adminEmail) : ['connected' => false, 'error' => 'No credentials file configured'];
+
+        Response::json([
+            'domain'          => $domain,
+            'adminEmail'      => $adminEmail,
+            'hasCredentials'  => $hasCreds,
+            'credentialsPath' => $credFile,
+            'projectId'       => $projectId,
+            'clientEmail'     => $clientEmail,
+            'clientId'        => $clientId,
+            'connected'       => $testResult['connected'] ?? false,
+            'sampleUsers'     => $testResult['sampleUsers'] ?? [],
+            'error'           => $testResult['error'] ?? null,
+        ]);
+    }
+
+    public function saveGoogleConnection(Request $req): void
+    {
+        $domain     = strtolower(trim((string) ($req->body['domain'] ?? '')));
+        $adminEmail = strtolower(trim((string) ($req->body['adminEmail'] ?? '')));
+        $credsJson  = trim((string) ($req->body['credentialsJson'] ?? ''));
+
+        if ($domain === '' || $adminEmail === '') {
+            Response::error('Workspace Domain and Delegated Admin Email are required.', 400);
+        }
+        if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Delegated Admin Email must be a valid email address.', 400);
+        }
+
+        // If new service account JSON is provided, validate and write it
+        if ($credsJson !== '') {
+            $parsed = json_decode($credsJson, true);
+            if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
+                Response::error('Invalid Google Service Account JSON. Must contain client_email and private_key.', 400);
+            }
+            $customCredPath = BASE_PATH . '/config/google_credentials.json';
+            file_put_contents($customCredPath, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            @chmod($customCredPath, 0600);
+
+            $localGapiCred = BASE_PATH . '/google_api/credentials.json';
+            if (is_dir(dirname($localGapiCred))) {
+                @file_put_contents($localGapiCred, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+                @chmod($localGapiCred, 0600);
+            }
+        }
+
+        // Update backend/.env with APP_DOMAIN and GOOGLE_ADMIN_EMAIL
+        $envFile = BASE_PATH . '/.env';
+        $lines = file_exists($envFile) ? file($envFile, FILE_IGNORE_NEW_LINES) : [];
+        $foundDomain = false;
+        $foundAdmin  = false;
+        $updatedLines = [];
+
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*APP_DOMAIN\s*=/', $line)) {
+                $updatedLines[] = "APP_DOMAIN={$domain}";
+                $foundDomain = true;
+            } elseif (preg_match('/^\s*GOOGLE_ADMIN_EMAIL\s*=/', $line)) {
+                $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
+                $foundAdmin = true;
+            } else {
+                $updatedLines[] = $line;
+            }
+        }
+        if (!$foundDomain) $updatedLines[] = "APP_DOMAIN={$domain}";
+        if (!$foundAdmin)  $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
+
+        file_put_contents($envFile, implode("\n", $updatedLines) . "\n");
+        $_ENV['APP_DOMAIN'] = $domain;
+        $_ENV['GOOGLE_ADMIN_EMAIL'] = $adminEmail;
+        putenv("APP_DOMAIN={$domain}");
+        putenv("GOOGLE_ADMIN_EMAIL={$adminEmail}");
+
+        // Test connection immediately
+        $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+
+        AuditService::log('ADMIN_UPDATED_GOOGLE_CONNECTION', $req->user['userId'] ?? null, $req->ip, [
+            'domain'      => $domain,
+            'adminEmail'  => $adminEmail,
+            'updatedJson' => $credsJson !== '',
+            'connected'   => $testResult['connected'] ?? false,
+        ]);
+
+        Response::json([
+            'success'     => true,
+            'domain'      => $domain,
+            'adminEmail'  => $adminEmail,
+            'connected'   => $testResult['connected'] ?? false,
+            'sampleUsers' => $testResult['sampleUsers'] ?? [],
+            'error'       => $testResult['error'] ?? null,
+        ]);
+    }
+
+    public function testGoogleConnection(Request $req): void
+    {
+        $domain     = trim((string) ($req->body['domain'] ?? '')) ?: null;
+        $adminEmail = trim((string) ($req->body['adminEmail'] ?? '')) ?: null;
+        $result     = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+        Response::json($result);
     }
 }
 

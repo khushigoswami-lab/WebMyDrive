@@ -795,7 +795,12 @@ class UserController
 
         $walletDeduction = 0.0;
         if ($useWallet && $walletBalance > 0) {
-            $walletDeduction = min($walletBalance, $upgradeTotal);
+            $requestedWallet = isset($req->body['walletAmount']) ? (float)$req->body['walletAmount'] : null;
+            if ($requestedWallet !== null && $requestedWallet > 0) {
+                $walletDeduction = round(min($requestedWallet, min($walletBalance, $upgradeTotal)), 2);
+            } else {
+                $walletDeduction = min($walletBalance, $upgradeTotal);
+            }
         }
         $amountToPay = round($upgradeTotal - $walletDeduction, 2);
 
@@ -806,6 +811,14 @@ class UserController
         if ($useWallet && $amountToPay <= 0 && $walletDeduction > 0) {
             Database::beginTransaction();
             try {
+                // Ensure sufficient wallet balance atomically with row lock
+                $u = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id FOR UPDATE', [':id' => $userId]);
+                $currentBal = (float)($u['walletBalance'] ?? 0);
+                if ($currentBal < $walletDeduction) {
+                    Database::rollback();
+                    Response::error('Insufficient wallet balance to complete this purchase', 400);
+                }
+
                 $baseAmt = round($upgradeTotal / 1.18, 2);
                 $gstAmt  = round($upgradeTotal - $baseAmt, 2);
                 $orderId = Database::insert(
@@ -826,10 +839,14 @@ class UserController
                      ':desc' => "Wallet used for upgrade to {$targetPlan['name']}",
                      ':oid' => $orderId, ':now' => $now]
                 );
-                Database::execute(
-                    'UPDATE `User` SET walletBalance = GREATEST(0, walletBalance - :amt) WHERE id = :id',
-                    [':amt' => $walletDeduction, ':id' => $userId]
+                $affected = Database::execute(
+                    'UPDATE `User` SET walletBalance = walletBalance - :amt, updatedAt = :now WHERE id = :id AND walletBalance >= :amt',
+                    [':amt' => $walletDeduction, ':now' => $now, ':id' => $userId]
                 );
+                if ($affected === 0) {
+                    Database::rollback();
+                    Response::error('Insufficient wallet balance to complete this purchase', 400);
+                }
 
                 if (!empty($promoCode)) {
                     Database::execute(
@@ -944,15 +961,19 @@ class UserController
         $orderId = (int)($req->body['orderId'] ?? 0);
         if (!$orderId) Response::error('orderId required', 400);
 
-        // Load order
-        $order = Database::queryOne(
-            'SELECT * FROM `Order` WHERE id = :id AND userId = :uid AND status = \'PENDING\' AND orderType = \'UPGRADE\'',
+        // Check if already completed
+        $checkOrder = Database::queryOne(
+            'SELECT * FROM `Order` WHERE id = :id AND userId = :uid AND orderType = \'UPGRADE\'',
             [':id' => $orderId, ':uid' => $userId]
         );
-        if (!$order) Response::error('Order not found or already processed', 404);
+        if (!$checkOrder) Response::error('Order not found', 404);
+        if ($checkOrder['status'] === 'COMPLETED') {
+            Response::json(['success' => true, 'alreadyCompleted' => true]);
+            return;
+        }
 
         // Parse gatewayTxId and wallet deduction
-        $rawTx = $order['gatewayTxId'] ?? '';
+        $rawTx = $checkOrder['gatewayTxId'] ?? '';
         $walletDeduction = 0.0;
         $sessionId = $rawTx;
         if (str_starts_with($rawTx, 'WD:')) {
@@ -967,75 +988,102 @@ class UserController
 
         $paymentId = $sessionId;
 
-        $targetPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $order['planId']]);
+        $targetPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $checkOrder['planId']]);
         if (!$targetPlan) Response::error('Target plan not found', 404);
 
         $ws = $this->getActiveWorkspacePlan($userId);
         if (!$ws) Response::error('No active workspace', 400);
 
-        // Debit wallet if partial deduction was used
-        if ($walletDeduction > 0) {
-            Database::insert(
-                "INSERT INTO `WalletTransaction`
-                 (userId, amount, type, source, description, orderId, createdAt)
-                 VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, NOW())",
-                [':uid' => $userId, ':amt' => $walletDeduction,
-                 ':desc' => "Wallet used for upgrade to {$targetPlan['name']}",
-                 ':oid' => $orderId]
+        Database::beginTransaction();
+        try {
+            // Lock order row and verify still PENDING
+            $order = Database::queryOne(
+                'SELECT * FROM `Order` WHERE id = :id AND userId = :uid FOR UPDATE',
+                [':id' => $orderId, ':uid' => $userId]
             );
+            if (!$order || $order['status'] === 'COMPLETED') {
+                Database::rollback();
+                Response::json(['success' => true, 'alreadyCompleted' => true]);
+                return;
+            }
+
+            // Debit wallet if partial deduction was used
+            if ($walletDeduction > 0) {
+                $u = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id FOR UPDATE', [':id' => $userId]);
+                $currentBal = (float)($u['walletBalance'] ?? 0);
+                $actualDed = min($walletDeduction, $currentBal);
+                if ($actualDed > 0) {
+                    $affected = Database::execute(
+                        'UPDATE `User` SET walletBalance = walletBalance - :amt, updatedAt = NOW() WHERE id = :id AND walletBalance >= :amt',
+                        [':amt' => $actualDed, ':id' => $userId]
+                    );
+                    if ($affected > 0) {
+                        Database::insert(
+                            "INSERT INTO `WalletTransaction`
+                             (userId, amount, type, source, description, orderId, createdAt)
+                             VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, NOW())",
+                            [':uid' => $userId, ':amt' => $actualDed,
+                             ':desc' => "Wallet used for upgrade to {$targetPlan['name']}",
+                             ':oid' => $orderId]
+                        );
+                    }
+                }
+            }
+
+            // Mark order complete
             Database::execute(
-                'UPDATE `User` SET walletBalance = GREATEST(0, walletBalance - :amt) WHERE id = :id',
-                [':amt' => $walletDeduction, ':id' => $userId]
+                'UPDATE `Order` SET status = \'COMPLETED\', paymentId = :pid, updatedAt = NOW() WHERE id = :id',
+                [':pid' => $paymentId, ':id' => $orderId]
             );
-        }
 
-        // Mark order complete
-        Database::execute(
-            'UPDATE `Order` SET status = \'COMPLETED\', paymentId = :pid, updatedAt = NOW() WHERE id = :id',
-            [':pid' => $paymentId, ':id' => $orderId]
-        );
+            // Increment promo code usage counter if one was used
+            if (!empty($order['promoCode'])) {
+                Database::execute(
+                    'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = NOW() WHERE code = :c',
+                    [':c' => $order['promoCode']]
+                );
+            }
 
-        // Increment promo code usage counter if one was used
-        if (!empty($order['promoCode'])) {
+            // Move Google Workspace user to new OU
+            $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
+            $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+            $orgUnit = $targetPlan['googleOrgUnit'] ?? '';
+            if ($orgUnit) {
+                GoogleWorkspaceService::moveUserToOrgUnit($wsEmail, $orgUnit);
+            } else {
+                Logger::error("[Plans] confirmUpgrade: Plan {$targetPlan['id']} has no googleOrgUnit set — OU not changed");
+            }
+
+            // Update Workspace — keep discount_percent and renewalDate unchanged (pro-rata model)
+            $newRenewal      = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
+            $billingPeriod   = $order['billingPeriod'] ?? 'yearly';
+            $lockedDisc      = (float)($ws['discount_percent'] ?? 0);
+            $newPeriodBase   = ($billingPeriod === 'monthly')
+                ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
+                : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
+            $discountedBase  = round($newPeriodBase * (1 - $lockedDisc / 100), 2);
+
             Database::execute(
-                'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = NOW() WHERE code = :c',
-                [':c' => $order['promoCode']]
+                'UPDATE `Workspace` SET planId = :pid, billingPeriod = :bp,
+                 baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
+                [':pid' => $targetPlan['id'], ':bp' => $billingPeriod,
+                 ':base' => $discountedBase, ':wid' => $ws['id']]
             );
+
+            // Update Subscription
+            Database::execute(
+                'UPDATE "Subscription" SET plan_name = :pn, planId = :pid, billingPeriod = :bp,
+                 end_date = :ed, updated_at = NOW() WHERE user_id = :uid',
+                [':pn' => $targetPlan['name'], ':pid' => $targetPlan['id'],
+                 ':bp' => $billingPeriod, ':ed' => $newRenewal, ':uid' => $userId]
+            );
+
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollback();
+            Logger::error("[confirmUpgrade] failed: " . $e->getMessage());
+            Response::error("Failed to confirm upgrade: " . $e->getMessage(), 500);
         }
-
-        // Move Google Workspace user to new OU
-        $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-        $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
-        $orgUnit = $targetPlan['googleOrgUnit'] ?? '';
-        if ($orgUnit) {
-            GoogleWorkspaceService::moveUserToOrgUnit($wsEmail, $orgUnit);
-        } else {
-            Logger::error("[Plans] confirmUpgrade: Plan {$targetPlan['id']} has no googleOrgUnit set — OU not changed");
-        }
-
-        // Update Workspace — keep discount_percent and renewalDate unchanged (pro-rata model)
-        $newRenewal      = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
-        $billingPeriod   = $order['billingPeriod'] ?? 'yearly';
-        $lockedDisc      = (float)($ws['discount_percent'] ?? 0);
-        $newPeriodBase   = ($billingPeriod === 'monthly')
-            ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
-            : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
-        $discountedBase  = round($newPeriodBase * (1 - $lockedDisc / 100), 2);
-
-        Database::execute(
-            'UPDATE `Workspace` SET planId = :pid, billingPeriod = :bp,
-             baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
-            [':pid' => $targetPlan['id'], ':bp' => $billingPeriod,
-             ':base' => $discountedBase, ':wid' => $ws['id']]
-        );
-
-        // Update Subscription
-        Database::execute(
-            'UPDATE "Subscription" SET plan_name = :pn, planId = :pid, billingPeriod = :bp,
-             end_date = :ed, updated_at = NOW() WHERE user_id = :uid',
-            [':pn' => $targetPlan['name'], ':pid' => $targetPlan['id'],
-             ':bp' => $billingPeriod, ':ed' => $newRenewal, ':uid' => $userId]
-        );
 
         AuditService::log('PLAN_UPGRADED', $userId, $req->ip,
             ['fromPlanId' => $order['fromPlanId'], 'toPlanId' => $targetPlan['id'],
@@ -1240,6 +1288,52 @@ class UserController
         Response::json(['success' => true]);
     }
 
+    // ── Wallet: preview voucher ───────────────────────────────────────────────
+
+    public function previewVoucher(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? null;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $code = strtoupper(trim((string)($req->query['code'] ?? $req->body['code'] ?? '')));
+        if (!$code) Response::error('Voucher code required', 400);
+
+        $now = date('Y-m-d H:i:s');
+        $voucher = Database::queryOne(
+            "SELECT id, code, value, status, expires_at, description, used_at, used_by FROM `Voucher` WHERE code = :code",
+            [':code' => $code]
+        );
+
+        if (!$voucher) {
+            Response::error('Invalid voucher code. Please check the code and try again.', 404);
+        }
+
+        if ($voucher['status'] === 'USED' || !empty($voucher['used_by'])) {
+            Response::error('This voucher has already been redeemed', 409);
+        }
+
+        if ($voucher['status'] === 'INACTIVE') {
+            Response::error('This voucher has been deactivated', 400);
+        }
+
+        if (!empty($voucher['expires_at']) && strtotime($voucher['expires_at']) < strtotime($now)) {
+            Response::error('This voucher has expired', 410);
+        }
+
+        if ($voucher['status'] !== 'ACTIVE') {
+            Response::error('This voucher is not active', 400);
+        }
+
+        Response::json([
+            'valid' => true,
+            'code' => $voucher['code'],
+            'value' => (float)$voucher['value'],
+            'expires_at' => $voucher['expires_at'],
+            'description' => $voucher['description'],
+            'status' => 'ACTIVE',
+        ]);
+    }
+
     // ── Wallet: redeem voucher ────────────────────────────────────────────────
 
     public function redeemVoucher(Request $req): void
@@ -1251,38 +1345,72 @@ class UserController
         if (!$code) Response::error('Voucher code required', 400);
 
         $now = date('Y-m-d H:i:s');
-
-        $voucher = Database::queryOne(
-            "SELECT * FROM `Voucher`
-             WHERE code = :code AND status = 'ACTIVE'
-             AND (expires_at IS NULL OR expires_at > :now)",
-            [':code' => $code, ':now' => $now]
-        );
-
-        if (!$voucher) Response::error('Invalid or expired voucher code', 404);
-        if ($voucher['used_by']) Response::error('This voucher has already been redeemed', 409);
-
-        $value       = (float) $voucher['value'];
         $creditExpiry = date('Y-m-d H:i:s', strtotime('+24 months'));
 
         Database::beginTransaction();
         try {
-            Database::execute(
-                "UPDATE `Voucher` SET status='USED', used_by=:uid, used_at=:now WHERE id=:id",
+            // Lock voucher row to prevent simultaneous redemption race conditions
+            $voucher = Database::queryOne(
+                "SELECT * FROM `Voucher` WHERE code = :code FOR UPDATE",
+                [':code' => $code]
+            );
+
+            if (!$voucher) {
+                Database::rollback();
+                Response::error('Invalid voucher code', 404);
+            }
+
+            if ($voucher['status'] === 'USED' || !empty($voucher['used_by'])) {
+                Database::rollback();
+                Response::error('This voucher has already been redeemed', 409);
+            }
+
+            if ($voucher['status'] === 'INACTIVE') {
+                Database::rollback();
+                Response::error('This voucher has been deactivated', 400);
+            }
+
+            if (!empty($voucher['expires_at']) && strtotime($voucher['expires_at']) < strtotime($now)) {
+                Database::rollback();
+                Response::error('This voucher has expired', 410);
+            }
+
+            if ($voucher['status'] !== 'ACTIVE') {
+                Database::rollback();
+                Response::error('This voucher is not active', 400);
+            }
+
+            $value = (float) $voucher['value'];
+            if ($value <= 0) {
+                Database::rollback();
+                Response::error('Voucher has invalid value', 400);
+            }
+
+            // Atomic conditional update ensuring single-use execution
+            $affected = Database::execute(
+                "UPDATE `Voucher` SET status='USED', used_by=:uid, used_at=:now WHERE id=:id AND status='ACTIVE' AND used_by IS NULL",
                 [':uid' => $userId, ':now' => $now, ':id' => $voucher['id']]
             );
+
+            if ($affected === 0) {
+                Database::rollback();
+                Response::error('This voucher has already been redeemed', 409);
+            }
+
             Database::insert(
                 "INSERT INTO `WalletTransaction`
-                 (userId, amount, type, source, description, expires_at, createdAt)
-                 VALUES (:uid, :amt, 'CREDIT', 'VOUCHER', :desc, :exp, :now)",
+                 (userId, amount, type, source, description, orderId, expires_at, createdAt)
+                 VALUES (:uid, :amt, 'CREDIT', 'VOUCHER', :desc, NULL, :exp, :now)",
                 [':uid' => $userId, ':amt' => $value,
                  ':desc' => "Voucher redeemed: {$code}",
                  ':exp' => $creditExpiry, ':now' => $now]
             );
+
             Database::execute(
-                'UPDATE `User` SET walletBalance = walletBalance + :amt WHERE id = :id',
-                [':amt' => $value, ':id' => $userId]
+                'UPDATE `User` SET walletBalance = walletBalance + :amt, updatedAt = :now WHERE id = :id',
+                [':amt' => $value, ':now' => $now, ':id' => $userId]
             );
+
             Database::commit();
         } catch (Throwable $e) {
             Database::rollback();
@@ -1310,13 +1438,22 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
-        $now = date('Y-m-d H:i:s');
+        $limit = min(200, max(1, (int)($req->query['limit'] ?? 100)));
+        $type = strtoupper(trim((string)($req->query['type'] ?? '')));
+
+        $where = 'WHERE userId = :uid';
+        $params = [':uid' => $userId];
+        if (in_array($type, ['CREDIT', 'DEBIT'], true)) {
+            $where .= ' AND type = :type';
+            $params[':type'] = $type;
+        }
+
         $txs = Database::query(
-            "SELECT id, amount, type, source, description, expires_at, createdAt
+            "SELECT id, amount, type, source, description, orderId, expires_at, createdAt
              FROM `WalletTransaction`
-             WHERE userId = :uid
-             ORDER BY createdAt DESC LIMIT 50",
-            [':uid' => $userId]
+             $where
+             ORDER BY createdAt DESC, id DESC LIMIT $limit",
+            $params
         );
 
         $user = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id', [':id' => $userId]);

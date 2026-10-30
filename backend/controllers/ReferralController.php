@@ -100,6 +100,18 @@ class ReferralController
             Response::json(['success' => true, 'valid' => true, 'discountPct' => 0]);
         }
 
+        // Check if code is a wallet voucher code entered into the promo coupon field
+        $isVoucher = Database::queryOne(
+            'SELECT id, status, value FROM `Voucher` WHERE code = :code',
+            [':code' => strtoupper($promoCode)]
+        );
+        if ($isVoucher) {
+            Response::error(
+                'This is a wallet voucher code (₹' . number_format((float)$isVoucher['value'], 0) . '). Vouchers are redeemed to your account wallet under Plan & Billing (/user/billing). Please use a promotional coupon or referral code here.',
+                422
+            );
+        }
+
         // Check distributor promo code (PromoCode linked via DistributorPromoCode)
         $promoRow = Database::queryOne(
             'SELECT pc.*, dpc.distributorId FROM `PromoCode` pc

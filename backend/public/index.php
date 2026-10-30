@@ -226,6 +226,9 @@ $router->post('/api/admin/users/:id/followups',             [AdminController::cl
 $router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
 $router->post('/api/admin/users/:id/mark-renewed',          [AdminController::class, 'markUserRenewed'],         $adminOnly);
 $router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
+$router->get('/api/admin/google-connection',                [AdminController::class, 'getGoogleConnection'],     $adminOnly);
+$router->post('/api/admin/google-connection',               [AdminController::class, 'saveGoogleConnection'],    $adminOnly);
+$router->post('/api/admin/google-connection/test',          [AdminController::class, 'testGoogleConnection'],    $adminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [
@@ -271,6 +274,7 @@ $router->post('/api/user/enable-autorenewal',    [UserController::class, 'enable
 $router->post('/api/user/confirm-mandate',       [UserController::class, 'confirmMandate'],       $auth);
 $router->post('/api/user/disable-autorenewal',   [UserController::class, 'disableAutoRenewal'],   $auth);
 $router->patch('/api/user/referral-code',        [UserController::class, 'updateReferralCode'],   $auth);
+$router->get('/api/user/preview-voucher',       [UserController::class, 'previewVoucher'],       $auth);
 $router->post('/api/user/redeem-voucher',        [UserController::class, 'redeemVoucher'],         $auth);
 $router->get('/api/user/wallet-transactions',    [UserController::class, 'getWalletTransactions'], $auth);
 $router->patch('/api/user/rename',               [UserController::class, 'renameAccount'],         $auth);
