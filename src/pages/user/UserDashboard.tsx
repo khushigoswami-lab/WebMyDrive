@@ -56,7 +56,6 @@ import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
 
 import { MIGRATION_TOOL_URL } from "@/lib/migration";
-const MIGRATION_CARD_WINDOW_DAYS = 30;
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -172,8 +171,6 @@ const APP_SHORTCUTS = [
 
 export default function UserDashboard() {
     const { user } = useUser();
-    const accountAgeDays = user.createdAt ? (Date.now() - new Date(user.createdAt).getTime()) / 86400000 : 0;
-    const showMigrationCard = (!user.workspace || user.workspace?.status === "ACTIVE") && accountAgeDays <= MIGRATION_CARD_WINDOW_DAYS;
 
     const rawName = user.name || (user.email ? user.email.split("@")[0] : "User");
     const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
@@ -536,38 +533,21 @@ export default function UserDashboard() {
                             </Card>
                         </div>
 
-                        {/* 3rd card: Migrate previous account (for new/active accounts within 30 days) or Starred shortcut */}
-                        {showMigrationCard ? (
-                            <a href={MIGRATION_TOOL_URL} target="_blank" rel="noopener noreferrer" className="block group">
-                                <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-muted-foreground">Migration</CardTitle>
-                                        <ArrowRightLeft className="h-4 w-4 text-primary" />
-                                    </CardHeader>
-                                    <CardContent>
-                                        <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
-                                            Do you need to migrate your previous account? <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                                        </p>
-                                        <p className="text-xs text-muted-foreground mt-1">Open the migration tool</p>
-                                    </CardContent>
-                                </Card>
-                            </a>
-                        ) : (
-                            <a href="https://drive.google.com/drive/starred" target="_blank" rel="noopener noreferrer" className="block group">
-                                <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-yellow-400/60">
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-muted-foreground">Starred</CardTitle>
-                                        <Star className="h-4 w-4 text-yellow-500" />
-                                    </CardHeader>
-                                    <CardContent>
-                                        <p className="text-sm font-semibold text-foreground group-hover:text-yellow-600 transition-colors flex items-center gap-1">
-                                            Starred Files <ExternalLink className="w-3.5 h-3.5" />
-                                        </p>
-                                        <p className="text-xs text-muted-foreground mt-1">Your pinned &amp; quick-access files</p>
-                                    </CardContent>
-                                </Card>
-                            </a>
-                        )}
+                        {/* 3rd card: Migrate previous account */}
+                        <a href={MIGRATION_TOOL_URL} target="_blank" rel="noopener noreferrer" className="block group h-full">
+                            <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
+                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                    <CardTitle className="text-sm font-medium text-muted-foreground">Migration</CardTitle>
+                                    <ArrowRightLeft className="h-4 w-4 text-primary" />
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
+                                        Do you need to migrate your previous account? <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                    </p>
+                                    <p className="text-xs text-muted-foreground mt-1">Open the migration tool</p>
+                                </CardContent>
+                            </Card>
+                        </a>
                     </div>
 
                     {/* Drive Quick Access + Google Apps */}
