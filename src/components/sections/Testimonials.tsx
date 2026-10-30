@@ -21,7 +21,7 @@ const testimonials: Testimonial[] = [
     avatarBg: "bg-blue-600",
     initials: "RK",
     quote:
-      "Managing 40 TB of multi-camera 4K video rushes used to cost our studio a fortune in overseas dollar credit card bills. Switching to WebMyDrive saved us ₹2.4 Lakhs a year, while our editors continue using native Google Drive without learning any new software.",
+      "Managing 40 TB of multi-camera 4K video rushes used to cost our studio a fortune in overseas dollar credit card bills. Switching to WebMyDrive saved us ₹2.4 Lakhs a year, while our editors continue using native WebMyDrive Drive without learning any new software.",
     highlight: "Massive Cost Savings",
     metric: "Saved ₹2.4L / yr",
   },

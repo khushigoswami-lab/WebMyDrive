@@ -416,7 +416,7 @@ export function CheckoutSheet({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">Account & Contact Details</h4>
-                  <p className="text-xs text-slate-500">Your Google Workspace credentials and invoices will be sent here.</p>
+                  <p className="text-xs text-slate-500">Your WebMyDrive Workspace credentials and invoices will be sent here.</p>
                 </div>
               </div>
 

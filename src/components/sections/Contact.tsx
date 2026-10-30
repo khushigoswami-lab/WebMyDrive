@@ -145,7 +145,7 @@ export function Contact() {
                 Business & High-Capacity Workflows
               </h3>
               <p className="text-slate-300 text-sm leading-relaxed mb-4">
-                Need customized multi-terabyte plans, automated Google Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
+                Need customized multi-terabyte plans, automated WebMyDrive Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
               </p>
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
                 <span className="flex items-center gap-1.5">

@@ -26,7 +26,7 @@ export function Hero() {
               <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600 dark:bg-blue-400" />
             </span>
             <span className="text-xs sm:text-sm font-semibold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
-              <span>Google Workspace Integrated Cloud Storage</span>
+              <span>WebMyDrive Workspace Integrated Cloud Storage</span>
               <span className="text-blue-500 group-hover:translate-x-0.5 transition-transform">→</span>
             </span>
           </div>
@@ -41,7 +41,7 @@ export function Hero() {
 
           {/* Subtitle */}
           <p className="text-base sm:text-xl text-slate-600 dark:text-slate-300 mb-10 max-w-2xl mx-auto leading-relaxed">
-            Store, sync, and collaborate with enterprise-grade cloud storage. Unified Google Drive, Photos, and Gmail with high-speed bandwidth, automated ransomware rollback, and GST invoicing.
+            Store, sync, and collaborate with enterprise-grade cloud storage. Unified WebMyDrive Drive, Photos, and Gmail with high-speed bandwidth, automated ransomware rollback, and GST invoicing.
           </p>
 
           {/* CTA Group */}
@@ -99,7 +99,7 @@ export function Hero() {
                   {[
                     { key: "drive", label: "My Drive", icon: HardDrive },
                     { key: "shared", label: "Shared Team Drives", icon: Users },
-                    { key: "photos", label: "Google Photos", icon: Image },
+                    { key: "photos", label: "WebMyDrive Photos", icon: Image },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -203,7 +203,7 @@ export function Hero() {
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-900 dark:text-white">Google Workspace</p>
+              <p className="text-xs font-bold text-slate-900 dark:text-white">WebMyDrive Workspace</p>
               <p className="text-[11px] text-slate-500">Instant Automated Provisioning</p>
             </div>
           </div>

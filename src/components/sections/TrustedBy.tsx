@@ -4,7 +4,7 @@ export function TrustedBy() {
   const partners = [
     {
       icon: <Cloud className="w-5 h-5 text-blue-500" />,
-      label: "Google Workspace",
+      label: "WebMyDrive Workspace",
       sub: "Native Cloud Ecosystem",
     },
     {

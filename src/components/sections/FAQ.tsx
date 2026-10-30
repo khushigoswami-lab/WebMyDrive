@@ -14,8 +14,8 @@ const faqs: FAQItem[] = [
     category: "General",
   },
   {
-    q: "How does the Google Workspace integration work?",
-    a: "WebMyDrive provisions high-capacity cloud storage directly into the enterprise Google Workspace ecosystem. This allows you to utilize native Google Drive desktop sync apps, mobile apps, and Google Photos backup with the speed, scale, and high-uptime infrastructure of Google Cloud.",
+    q: "How does the WebMyDrive Workspace integration work?",
+    a: "WebMyDrive provisions high-capacity cloud storage directly into the enterprise WebMyDrive Workspace ecosystem. This allows you to utilize native WebMyDrive Drive desktop sync apps, mobile apps, and WebMyDrive Photos backup with the speed, scale, and high-uptime infrastructure of WebMyDrive Cloud.",
     category: "Integration",
   },
   {
@@ -82,7 +82,7 @@ export function FAQ() {
             </span>
           </h2>
           <p className="text-lg text-slate-600 max-w-2xl mx-auto">
-            Everything you need to know about our cloud architecture, Google Workspace synergy, billing, and team collaboration.
+            Everything you need to know about our cloud architecture, WebMyDrive Workspace synergy, billing, and team collaboration.
           </p>
         </div>
 

@@ -5,8 +5,8 @@ const bentoFeatures = [
     colSpan: "lg:col-span-2",
     icon: Globe2,
     badge: "Unified Ecosystem",
-    title: "Google Workspace & Drive Integration",
-    description: "Connect seamlessly to Google Drive, Photos, and Gmail under your own company domain. Centralize storage across team members with instant automated provisioning.",
+    title: "WebMyDrive Workspace & Drive Integration",
+    description: "Connect seamlessly to WebMyDrive Drive, Photos, and Gmail under your own company domain. Centralize storage across team members with instant automated provisioning.",
     gradient: "from-blue-600/10 via-sky-500/10 to-transparent",
     iconColor: "text-blue-600 dark:text-blue-400",
     iconBg: "bg-blue-500/10",
@@ -93,7 +93,7 @@ export function Features() {
           </h2>
 
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 leading-relaxed">
-            Built from the ground up for modern businesses. Enjoy seamless Google Workspace storage without complicated IT setups or exorbitant multi-user fees.
+            Built from the ground up for modern businesses. Enjoy seamless WebMyDrive Workspace storage without complicated IT setups or exorbitant multi-user fees.
           </p>
         </div>
 

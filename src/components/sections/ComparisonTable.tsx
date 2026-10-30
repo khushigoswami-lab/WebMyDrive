@@ -26,7 +26,7 @@ const comparisonData: ComparisonRow[] = [
     awsS3: "Complex",
   },
   {
-    feature: "Native Google Workspace Ecosystem Integration",
+    feature: "Native WebMyDrive Workspace Ecosystem Integration",
     wmd: true,
     googleOne: "Consumer Only",
     dropbox: false,
@@ -139,7 +139,7 @@ export function ComparisonTable() {
                 <p className="text-[11px] text-blue-700 font-semibold">Recommended for India</p>
               </div>
               <div className="col-span-2 p-5 text-center text-slate-600 font-semibold text-xs uppercase tracking-wider">
-                Google One
+                Consumer Plans
               </div>
               <div className="col-span-2 p-5 text-center text-slate-600 font-semibold text-xs uppercase tracking-wider">
                 Dropbox / AWS

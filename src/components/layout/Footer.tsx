@@ -12,14 +12,14 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
     title: "Privacy Policy",
     body: [
       "We collect only the information needed to provision and bill your WebMyDrive account: name, email, phone, billing details and usage data.",
-      "Your files stay in your Google Workspace account. We do not sell personal data to third parties.",
+      "Your files stay in your WebMyDrive Workspace account. We do not sell personal data to third parties.",
       "Contact support@technodoc.in for access, correction or deletion requests.",
     ],
   },
   terms: {
     title: "Terms of Service",
     body: [
-      "WebMyDrive provides storage plans on Google Workspace, billed in INR with GST invoices.",
+      "WebMyDrive provides storage plans on WebMyDrive Workspace, billed in INR with GST invoices.",
       "Plans renew per the billing period selected at checkout. You are responsible for keeping your credentials secure.",
       "Accounts may be suspended for misuse or non-payment. Contact support@technodoc.in for any questions.",
     ],
@@ -27,7 +27,7 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
   security: {
     title: "Security",
     body: [
-      "Accounts are protected by Google Workspace security, including optional 2-Step Verification.",
+      "Accounts are protected by WebMyDrive Workspace security, including optional 2-Step Verification.",
       "Payments are processed through Zoho Payments; card details are never stored on our servers.",
       "Report security concerns to support@technodoc.in.",
     ],
@@ -65,7 +65,7 @@ export function Footer() {
             </div>
 
             <p className="text-slate-400 text-sm leading-relaxed mb-6 max-w-sm">
-              High-performance, enterprise-grade cloud storage integrated seamlessly into the Google Workspace ecosystem. Built for Indian businesses with local compliance, INR billing, and instant GST invoices.
+              High-performance, enterprise-grade cloud storage integrated seamlessly into the WebMyDrive Workspace ecosystem. Built for Indian businesses with local compliance, INR billing, and instant GST invoices.
             </p>
 
             {/* Trust Badges */}
@@ -137,7 +137,7 @@ export function Footer() {
                   onClick={() => scrollToSection("features")}
                   className="hover:text-blue-400 transition-colors text-left"
                 >
-                  Google Workspace Synergy
+                  WebMyDrive Workspace Synergy
                 </button>
               </li>
               <li>

@@ -27,7 +27,7 @@ const steps = [
     time: "Zero config",
     icon: <CloudUpload className="h-6 w-6 text-cyan-600" />,
     title: "Upload & Sync Files",
-    description: "Seamlessly upload documents, videos, and raw assets. Sync directly through Google Workspace native apps or web portal.",
+    description: "Seamlessly upload documents, videos, and raw assets. Sync directly through WebMyDrive Workspace native apps or web portal.",
     highlight: "Blazing fast upload",
     gradient: "from-cyan-500/10 via-blue-500/5 to-transparent",
     badgeColor: "bg-cyan-50 text-cyan-700 border-cyan-200",
@@ -65,7 +65,7 @@ export function HowItWorks() {
             </span>
           </h2>
           <p className="text-lg text-slate-600 leading-relaxed">
-            Engineered for zero technical overhead. Transition your team's workflow to enterprise-grade Google Workspace storage in minutes.
+            Engineered for zero technical overhead. Transition your team's workflow to enterprise-grade WebMyDrive Workspace storage in minutes.
           </p>
         </div>
 

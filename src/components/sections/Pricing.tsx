@@ -20,9 +20,9 @@ function useIsDesktop() {
 }
 
 const defaultGlobalFeatures = [
-  "Google Drive & Shared Drives",
-  "Google Photos Full Resolution",
-  "Native Google Mails Login",
+  "WebMyDrive Drive & Shared Drives",
+  "WebMyDrive Photos Full Resolution",
+  "Native WebMyDrive Mails Login",
   "Self-Help Portal & Admin Tools",
   "30-Day Version History & Rollback",
   "Automated GST Invoice Generation",
@@ -270,7 +270,7 @@ export function Pricing() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-1 font-medium">
-                              Combined Google Drive, Photos & Workspace
+                              Combined WebMyDrive Drive, Photos & Workspace
                             </p>
                           </div>
 
