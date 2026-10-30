@@ -90,8 +90,20 @@ const DEFAULT_USER: UserProfile = {
     role: (sessionStorage.getItem("wmd_user_role") as "user" | "distributor") || "user",
 };
 
+const getInitialUser = (): UserProfile => {
+    try {
+        const cached = sessionStorage.getItem("wmd_cached_user");
+        if (cached) {
+            return { ...DEFAULT_USER, ...JSON.parse(cached) };
+        }
+    } catch {
+        // ignore parse error
+    }
+    return DEFAULT_USER;
+};
+
 export function UserProvider({ children }: { children: ReactNode }) {
-    const [user, setUser] = useState<UserProfile>(DEFAULT_USER);
+    const [user, setUser] = useState<UserProfile>(getInitialUser);
     const [files, setFiles] = useState<UserFile[]>([]);
     const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
@@ -100,29 +112,36 @@ export function UserProvider({ children }: { children: ReactNode }) {
         const isAdmin = fetchedRole === "admin" || fetchedRole === "superadmin";
         if (isAdmin) sessionStorage.setItem("wmd_admin_auth", "true");
 
-        const rawEmail = data?.user?.email || prev.email;
-        const wsEmail = data?.user?.workspaceEmail || (rawEmail && rawEmail.includes("@webmydrive.com") ? rawEmail : null);
-
-        setUser((prev) => ({
-            ...prev,
-            id: data?.user?.id,
-            name: data?.user?.name,
-            email: rawEmail,
-            displayEmail: data?.user?.displayEmail ?? prev.displayEmail,
-            workspaceEmail: wsEmail ?? prev.workspaceEmail,
-            role: fetchedRole as any,
-            referralCode: data?.user?.referralCode,
-            walletBalance: data?.user?.walletBalance,
-            workspace: data?.user?.workspace ?? prev.workspace,
-            phone: data?.user?.phone ?? prev.phone,
-            country: data?.user?.country ?? prev.country,
-            timezone: data?.user?.timezone ?? prev.timezone,
-            recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
-            recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
-            hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
-            createdAt: data?.user?.createdAt ?? prev.createdAt,
-            userRights: data?.user?.userRights ?? prev.userRights,
-        }));
+        setUser((prev) => {
+            const rawEmail = data?.user?.email || prev.email;
+            const wsEmail = data?.user?.workspaceEmail || (rawEmail && rawEmail.includes("@webmydrive.com") ? rawEmail : null);
+            const next: UserProfile = {
+                ...prev,
+                id: data?.user?.id ?? prev.id,
+                name: data?.user?.name ?? prev.name,
+                email: rawEmail,
+                displayEmail: data?.user?.displayEmail ?? prev.displayEmail,
+                workspaceEmail: wsEmail ?? prev.workspaceEmail,
+                role: fetchedRole as any,
+                referralCode: data?.user?.referralCode ?? prev.referralCode,
+                walletBalance: data?.user?.walletBalance ?? prev.walletBalance,
+                workspace: data?.user?.workspace ?? prev.workspace,
+                phone: data?.user?.phone ?? prev.phone,
+                country: data?.user?.country ?? prev.country,
+                timezone: data?.user?.timezone ?? prev.timezone,
+                recoveryEmail: data?.user?.recoveryEmail ?? prev.recoveryEmail,
+                recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
+                hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
+                createdAt: data?.user?.createdAt ?? prev.createdAt,
+                userRights: data?.user?.userRights ?? prev.userRights,
+            };
+            try {
+                sessionStorage.setItem("wmd_cached_user", JSON.stringify(next));
+            } catch {
+                // ignore storage quota errors
+            }
+            return next;
+        });
     };
 
     // Full refresh from /auth/me — call this after payments, referrals, etc.
@@ -184,7 +203,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
     };
 
     const loginAs = (data: Partial<UserProfile>) => {
-        setUser((prev) => ({ ...prev, ...data }));
+        setUser((prev) => {
+            const next = { ...prev, ...data };
+            try {
+                sessionStorage.setItem("wmd_cached_user", JSON.stringify(next));
+            } catch {}
+            return next;
+        });
         if (data.email) sessionStorage.setItem("wmd_user_email", data.email);
         if (data.role) sessionStorage.setItem("wmd_user_role", data.role);
     };
@@ -193,10 +218,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
         setUser(DEFAULT_USER);
         setFiles([]);
         localStorage.removeItem("token");
+        sessionStorage.removeItem("token");
         sessionStorage.removeItem("wmd_user_auth");
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
         sessionStorage.removeItem("wmd_admin_auth");
+        sessionStorage.removeItem("wmd_cached_user");
+        sessionStorage.removeItem("wmd_cached_storage");
+        sessionStorage.removeItem("wmd_cached_2fa");
         localStorage.removeItem("wmd_pending_ref");
     };
 

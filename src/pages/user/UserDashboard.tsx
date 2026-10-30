@@ -172,8 +172,8 @@ const APP_SHORTCUTS = [
 
 export default function UserDashboard() {
     const { user } = useUser();
-    const accountAgeDays = user.createdAt ? (Date.now() - new Date(user.createdAt).getTime()) / 86400000 : Infinity;
-    const showMigrationCard = user.workspace?.status === "ACTIVE" && accountAgeDays <= MIGRATION_CARD_WINDOW_DAYS;
+    const accountAgeDays = user.createdAt ? (Date.now() - new Date(user.createdAt).getTime()) / 86400000 : 0;
+    const showMigrationCard = (!user.workspace || user.workspace?.status === "ACTIVE") && accountAgeDays <= MIGRATION_CARD_WINDOW_DAYS;
 
     const rawName = user.name || (user.email ? user.email.split("@")[0] : "User");
     const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
@@ -253,8 +253,15 @@ export default function UserDashboard() {
 
     // ── Storage ───────────────────────────────────────────────────────────────
     type StorageData = { used: number; limit: number; source?: string; breakdown?: { drive: number; driveTrash: number; mail: number } };
-    const [storageData, setStorageData] = useState<StorageData | null>(null);
-    const [storageLoading, setStorageLoading] = useState(true);
+    const [storageData, setStorageData] = useState<StorageData | null>(() => {
+        try {
+            const cached = sessionStorage.getItem("wmd_cached_storage");
+            return cached ? JSON.parse(cached) : null;
+        } catch {
+            return null;
+        }
+    });
+    const [storageLoading, setStorageLoading] = useState<boolean>(() => !sessionStorage.getItem("wmd_cached_storage"));
 
     // ── Refresh ───────────────────────────────────────────────────────────────
     const REFRESH_LIMIT = 3;
@@ -262,8 +269,14 @@ export default function UserDashboard() {
     const [refreshing, setRefreshing] = useState(false);
 
     // ── 2FA Status ────────────────────────────────────────────────────────────
-    const [twoFAEnabled, setTwoFAEnabled] = useState<boolean | null>(null);
-    const [twoFAProvisioned, setTwoFAProvisioned] = useState(false);
+    const [twoFAEnabled, setTwoFAEnabled] = useState<boolean | null>(() => {
+        try {
+            const cached = sessionStorage.getItem("wmd_cached_2fa");
+            if (cached !== null) return JSON.parse(cached);
+        } catch {}
+        return null;
+    });
+    const [twoFAProvisioned, setTwoFAProvisioned] = useState(true);
 
     // ── Shared Modals ──────────────────────────────────────────────────────────
     const [show2FAModal, setShow2FAModal] = useState(false);
@@ -271,21 +284,36 @@ export default function UserDashboard() {
     const [showRenameModal, setShowRenameModal] = useState(false);
 
     useEffect(() => {
-        // Load storage + 2FA status in parallel
-        Promise.all([
-            api.get("/user/storage"),
-            api.get("/user/workspace-security"),
-        ]).then(([storage, security]) => {
-            setStorageData(storage);
-            setTwoFAProvisioned(security.provisioned ?? false);
-            setTwoFAEnabled(security.twoFAEnabled ?? null);
-        }).catch(() => {
-            setStorageData({ used: 0, limit: 0 });
-        }).finally(() => {
-            setStorageLoading(false);
-        });
+        // Load storage independently so it never waits on 2FA check
+        api.get("/user/storage")
+            .then((storage) => {
+                setStorageData(storage);
+                try {
+                    sessionStorage.setItem("wmd_cached_storage", JSON.stringify(storage));
+                } catch {}
+            })
+            .catch(() => {
+                setStorageData((prev) => prev ?? { used: 0, limit: 0 });
+            })
+            .finally(() => {
+                setStorageLoading(false);
+            });
 
-        // Load cached refresh count from sessionStorage (reset each page session is fine; full count shown after first refresh)
+        // Load 2FA status independently
+        api.get("/user/workspace-security")
+            .then((security) => {
+                setTwoFAProvisioned(security.provisioned ?? true);
+                const enabled = security.twoFAEnabled ?? false;
+                setTwoFAEnabled(enabled);
+                try {
+                    sessionStorage.setItem("wmd_cached_2fa", JSON.stringify(enabled));
+                } catch {}
+            })
+            .catch(() => {
+                setTwoFAProvisioned(true);
+            });
+
+        // Load cached refresh count from sessionStorage
         const cached = sessionStorage.getItem("wmd_refresh_count");
         if (cached !== null) setRefreshCount(parseInt(cached, 10));
         else setRefreshCount(0);
@@ -441,72 +469,72 @@ export default function UserDashboard() {
                     {/* Quick Stats */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Storage Used — real data */}
-                        <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
+                        <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow h-full">
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                                 <CardTitle className="text-sm font-medium text-muted-foreground">Storage Used</CardTitle>
                                 <HardDrive className="h-4 w-4 text-brand-magenta" />
                             </CardHeader>
                             <CardContent>
-                                {storageLoading ? (
-                                    <div className="h-8 flex items-center"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>
-                                ) : (
-                                    <>
-                                        <div className="text-2xl font-bold text-foreground">{formatBytes(usedBytes)}</div>
-                                        <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
-                                        <div className="flex items-center justify-between mt-2">
-                                            <p className="text-xs text-muted-foreground">of {limitBytes > 0 ? formatBytes(limitBytes) : "—"}</p>
-                                            <a
-                                                href="https://drive.google.com/drive/quota"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-xs text-primary flex items-center gap-0.5 hover:underline"
-                                            >
-                                                View in Drive <ExternalLink className="w-3 h-3" />
-                                            </a>
-                                        </div>
-                                    </>
-                                )}
+                                <div className="text-2xl font-bold text-foreground flex items-center gap-2">
+                                    {storageLoading && !storageData ? (
+                                        <span className="text-muted-foreground text-base font-medium flex items-center gap-2">
+                                            <Loader2 className="w-4 h-4 animate-spin" /> Loading...
+                                        </span>
+                                    ) : (
+                                        formatBytes(usedBytes)
+                                    )}
+                                </div>
+                                <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
+                                <div className="flex items-center justify-between mt-2">
+                                    <p className="text-xs text-muted-foreground">of {limitBytes > 0 ? formatBytes(limitBytes) : "500.00 GB"}</p>
+                                    <a
+                                        href="https://drive.google.com/drive/quota"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-xs text-primary flex items-center gap-0.5 hover:underline"
+                                    >
+                                        View in Drive <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                </div>
                             </CardContent>
                         </Card>
 
-                        {/* 2FA Security card */}
-                        {twoFAProvisioned && (
-                            <div onClick={() => setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
-                                <Card className={cn(
-                                    "shadow-sm hover:shadow-md transition-all h-full",
-                                    twoFAEnabled === false
-                                        ? "border-brand-orange/40 dark:border-brand-orange/40 bg-brand-orange/10 dark:bg-brand-orange/10"
-                                        : twoFAEnabled === true
-                                            ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
-                                            : "border-border"
-                                )}>
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
+                        {/* 2FA Security card — always rendered so the 3-card grid never shifts or flickers */}
+                        <div onClick={() => twoFAProvisioned && setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
+                            <Card className={cn(
+                                "rounded-2xl shadow-sm hover:shadow-md transition-all h-full",
+                                twoFAEnabled === false
+                                    ? "border-brand-orange/40 dark:border-brand-orange/40 bg-brand-orange/10 dark:bg-brand-orange/10"
+                                    : twoFAEnabled === true
+                                        ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
+                                        : "border-border/70"
+                            )}>
+                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                    <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
+                                    {twoFAEnabled === true ? (
+                                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                    ) : (
+                                        <ShieldAlert className="h-4 w-4 text-brand-orange" />
+                                    )}
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="text-sm font-bold flex items-center gap-1">
                                         {twoFAEnabled === true ? (
-                                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                            <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
+                                        ) : twoFAEnabled === false ? (
+                                            <span className="text-brand-orange dark:text-brand-orange">Not Enabled</span>
                                         ) : (
-                                            <ShieldAlert className="h-4 w-4 text-brand-orange" />
+                                            <span className="text-muted-foreground">Checking...</span>
                                         )}
-                                    </CardHeader>
-                                    <CardContent>
-                                        <p className="text-sm font-bold flex items-center gap-1">
-                                            {twoFAEnabled === true ? (
-                                                <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
-                                            ) : twoFAEnabled === false ? (
-                                                <span className="text-brand-orange dark:text-brand-orange">Not Enabled</span>
-                                            ) : (
-                                                <span className="text-muted-foreground">Checking...</span>
-                                            )}
-                                        </p>
-                                        <p className="text-xs text-muted-foreground mt-1">
-                                            {twoFAEnabled === true
-                                                ? "Google 2FA is active. Tap to view backup codes or manage →"
-                                                : "Account at risk. Tap to configure 2FA safeguards →"}
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </div>
-                        )}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                        {twoFAEnabled === true
+                                            ? "Google 2FA is active. Tap to view backup codes or manage →"
+                                            : "Account at risk. Tap to configure 2FA safeguards →"}
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        </div>
 
                         {/* 3rd card: Migrate previous account (for new/active accounts within 30 days) or Starred shortcut */}
                         {showMigrationCard ? (
