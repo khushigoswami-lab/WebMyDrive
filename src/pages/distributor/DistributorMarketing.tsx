@@ -13,7 +13,7 @@ import { copyToClipboard } from "@/lib/utils";
 import { api } from "@/lib/api";
 
 const templates = [
-    { id: 1, name: "Cloud Storage Promo", type: "Banner", size: "1200×628", desc: "LinkedIn/Facebook ad banner", preview: "🖼️" },
+    { id: 1, name: "Cloud Storage Promo", type: "Banner", size: "1200×628", desc: "Facebook/Instagram ad banner", preview: "🖼️" },
     { id: 2, name: "Referral WhatsApp Post", type: "Social", size: "1080×1080", desc: "Square WhatsApp/Instagram post", preview: "📱" },
     { id: 3, name: "Email Signature Block", type: "Email", size: "HTML", desc: "Professional email signature with referral link", preview: "✉️" },
     { id: 4, name: "A4 Flyer Template", type: "Print", size: "A4 PDF", desc: "Printable partner flyer for events", preview: "🖨️" },
@@ -168,7 +168,6 @@ export default function DistributorMarketing() {
 
     const trackingLinks = refLink
         ? [
-            { id: 1, name: "LinkedIn Campaign", url: `${refLink}&utm_source=linkedin&utm_medium=social`, clicks: 0, conversions: 0 },
             { id: 2, name: "WhatsApp Blast", url: `${refLink}&utm_source=whatsapp&utm_medium=chat`, clicks: 0, conversions: 0 },
             { id: 3, name: "Email Sequence", url: `${refLink}&utm_source=email&utm_medium=newsletter`, clicks: 0, conversions: 0 },
         ]
