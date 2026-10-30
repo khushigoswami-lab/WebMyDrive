@@ -11,7 +11,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import DistributorLayout from "@/components/distributor/DistributorLayout";
 import { LevelProgressCard } from "@/components/distributor/LevelProgressCard";
 import { toast } from "sonner";
@@ -94,14 +93,11 @@ export default function DistributorDashboard() {
 
     const dist = data.distributor;
     const tierProgress = data.tierProgress ?? null;
-    const nextTier = data.nextTier ?? tierProgress?.nextTier ?? null;
     const currentTier = tierProgress?.current ?? { name: dist.tier || "Starter", ratePct: 0 };
     const promoCode: string | null = data.promoCode ?? null;
     const promoDiscounts: Record<string, number> = data.promoDiscounts ?? {};
     const walletBal = Number(dist?.walletBalance) || 0;
     const availablePayout = Math.max(0, walletBal - 2000);
-    const newOrdersRev = Number(tierProgress?.revenue?.newOrders ?? dist?.newOrdersRevenueThisYear) || 0;
-    const renewalRev = Number(tierProgress?.revenue?.renewals ?? dist?.renewalRevenueThisYear) || 0;
     const refCode: string = data.referralCode || (dist as any).referralCode || `DIST${dist.id}`;
     const refLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${refCode}`;
     const recentActivity = history.slice(0, 5);
@@ -244,66 +240,6 @@ export default function DistributorDashboard() {
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Commission</p>
                             <p className="text-2xl font-bold text-foreground mt-2">Rs {(Number(dist?.totalCommission) || 0).toLocaleString("en-IN")}</p>
-                        </CardContent>
-                    </Card>
-                    <Card className="border-border shadow-sm col-span-2 md:col-span-4">
-                        <CardContent className="p-5 space-y-5">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div>
-                                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                        Tier Progress (This Year)
-                                    </p>
-                                    <p className="text-sm text-muted-foreground mt-1">
-                                        Upgrade when <strong>both</strong> new-order and renewal thresholds are met.
-                                    </p>
-                                </div>
-                                {nextTier ? (
-                                    <Badge variant="secondary" className="w-fit">
-                                        Next: {nextTier.name} ({Number(nextTier.ratePct ?? 0)}%)
-                                    </Badge>
-                                ) : (
-                                    <Badge className="w-fit bg-green-600 hover:bg-green-600">Max Tier Reached</Badge>
-                                )}
-                            </div>
-
-                            <div className="space-y-2">
-                                <div className="flex justify-between text-sm font-medium">
-                                    <span>New orders revenue</span>
-                                    <span className="text-muted-foreground">
-                                        Rs {newOrdersRev.toLocaleString("en-IN")}
-                                        {nextTier ? ` / Rs ${Number(nextTier.newOrdersThreshold || 0).toLocaleString("en-IN")}` : ""}
-                                    </span>
-                                </div>
-                                <Progress value={Number(tierProgress?.progress?.newOrdersPct ?? 0)} className="h-2.5" />
-                            </div>
-
-                            <div className="space-y-2">
-                                <div className="flex justify-between text-sm font-medium">
-                                    <span>Renewal revenue</span>
-                                    <span className="text-muted-foreground">
-                                        Rs {renewalRev.toLocaleString("en-IN")}
-                                        {nextTier ? ` / Rs ${Number(nextTier.renewalThreshold || 0).toLocaleString("en-IN")}` : ""}
-                                    </span>
-                                </div>
-                                <Progress value={Number(tierProgress?.progress?.renewalsPct ?? 0)} className="h-2.5" />
-                            </div>
-
-                            {Array.isArray(tierProgress?.tiers) && tierProgress.tiers.length > 0 && (
-                                <div className="flex flex-wrap gap-2 pt-1">
-                                    {tierProgress.tiers.map((t: any) => {
-                                        const isCurrent = t.name === (currentTier.name || dist.tier);
-                                        return (
-                                            <Badge
-                                                key={t.name}
-                                                variant={isCurrent ? "default" : "outline"}
-                                                className="text-xs"
-                                            >
-                                                {t.name} · {Number(t.ratePct ?? 0)}%
-                                            </Badge>
-                                        );
-                                    })}
-                                </div>
-                            )}
                         </CardContent>
                     </Card>
                 </div>
