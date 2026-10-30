@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import DistributorLayout from "@/components/distributor/DistributorLayout";
+import { LevelProgressCard } from "@/components/distributor/LevelProgressCard";
 import { toast } from "sonner";
 import { copyToClipboard } from "@/lib/utils";
 import { Link, useNavigate } from "react-router-dom";
@@ -144,6 +145,8 @@ export default function DistributorDashboard() {
                         </Button>
                     </div>
                 </motion.div>
+
+                <LevelProgressCard tp={tierProgress} loading={false} />
 
                 {/* Promo Code Card */}
                 <Card className="border-border shadow-sm">
