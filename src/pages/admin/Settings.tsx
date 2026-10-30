@@ -29,6 +29,25 @@ const DEFAULT_FEATURES: Record<string, { enabled: boolean; description: string }
     MAINTENANCE_MODE: { enabled: false, description: "Put site in read-only maintenance mode" },
 };
 
+const GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/admin.directory.user",
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/gmail.settings.basic",
+    "https://www.googleapis.com/auth/gmail.settings.sharing",
+    "https://www.googleapis.com/auth/gmail.send",
+].join(",");
+
+/** Turn Google's raw error into a plain-language "what to do next". */
+function googleErrorHint(err?: string | null): string {
+    const e = (err || "").toLowerCase();
+    if (!e) return "";
+    if (e.includes("unauthorized_client")) return "Step 3 isn't finished: authorize the Client ID with the scopes in Google Admin, then click Verify again.";
+    if (e.includes("not found") || e.includes("credentials")) return "Step 2 isn't finished: upload the key file.";
+    if (e.includes("invalid_grant") || e.includes("subject") || e.includes("delegat")) return "Google rejected the admin email. Use a real Super Admin of this domain in Step 1 (and make sure Step 3 is done).";
+    return "Google returned an error. Check Steps 1–3 below, then Verify again.";
+}
+
 interface GoogleConnectionState {
     domain: string;
     adminEmail: string;
@@ -124,6 +143,7 @@ export default function Settings() {
                 }
                 setCredentialsJsonText(content);
                 toast.success(`Loaded ${file.name} (${parsed.client_email})`);
+                handleSaveGoogleConnection(content);
             } catch {
                 toast.error("Selected file is not valid JSON");
             }
@@ -131,13 +151,13 @@ export default function Settings() {
         reader.readAsText(file);
     };
 
-    const handleSaveGoogleConnection = async () => {
+    const handleSaveGoogleConnection = async (jsonOverride?: string) => {
         setGoogleSaving(true);
         try {
             const res = await api.post("/admin/google-connection", {
                 domain: googleConn.domain,
                 adminEmail: googleConn.adminEmail,
-                credentialsJson: credentialsJsonText.trim() || undefined,
+                credentialsJson: (jsonOverride ?? credentialsJsonText).trim() || undefined,
             });
             setCredentialsJsonText("");
             await fetchGoogleConnection();
@@ -249,198 +269,171 @@ export default function Settings() {
                     </TabsTrigger>
                 </TabsList>
 
-                {/* ── Google Admin Console ─────────────────────────────────────────── */}
+                {/* ── Google Admin Console (guided setup) ─────────────────────────── */}
                 <TabsContent value="google">
-                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                        <Card className="bg-surface-1 border-border">
-                            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                <div>
-                                    <div className="flex items-center gap-2.5">
-                                        <CardTitle>Google Admin Console Connection</CardTitle>
-                                        {googleLoading ? (
-                                            <Badge variant="outline" className="text-xs">Checking...</Badge>
-                                        ) : googleConn.connected ? (
-                                            <Badge className="bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 gap-1">
-                                                <CheckCircle2 className="w-3.5 h-3.5" /> Connected
-                                            </Badge>
-                                        ) : (
-                                            <Badge variant="destructive" className="gap-1">
-                                                <AlertCircle className="w-3.5 h-3.5" /> Disconnected
-                                            </Badge>
-                                        )}
+                    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+                        {/* Status banner */}
+                        <Card className={googleConn.connected ? "border-emerald-500/40 bg-emerald-500/5" : "border-border bg-surface-1"}>
+                            <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div className="flex items-start gap-3">
+                                    {googleLoading ? (
+                                        <RefreshCw className="w-6 h-6 text-muted-foreground animate-spin mt-0.5" />
+                                    ) : googleConn.connected ? (
+                                        <CheckCircle2 className="w-6 h-6 text-emerald-500 mt-0.5" />
+                                    ) : (
+                                        <AlertCircle className="w-6 h-6 text-amber-500 mt-0.5" />
+                                    )}
+                                    <div>
+                                        <p className="font-semibold text-foreground">
+                                            {googleLoading ? "Checking connection…" : googleConn.connected ? `Connected to ${googleConn.domain}` : "Not connected yet"}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">
+                                            {googleConn.connected
+                                                ? `Managing accounts as ${googleConn.adminEmail}.`
+                                                : googleConn.error
+                                                    ? googleErrorHint(googleConn.error)
+                                                    : "Complete the 3 quick steps below — it only has to be done once."}
+                                        </p>
                                     </div>
-                                    <CardDescription className="mt-1">
-                                        Connect your Google Workspace domain via Service Account (Domain-Wide Delegation) to sync users, manage Organizational Units, Drive storage, and Gmail settings.
-                                    </CardDescription>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={handleTestGoogleConnection}
-                                        disabled={googleTesting || googleLoading}
-                                        className="gap-1.5"
-                                    >
+                                    <Button variant="outline" size="sm" onClick={handleTestGoogleConnection} disabled={googleTesting || googleLoading} className="gap-1.5">
                                         <RefreshCw className={`w-3.5 h-3.5 ${googleTesting ? "animate-spin" : ""}`} />
-                                        {googleTesting ? "Testing..." : "Test Connection"}
+                                        {googleTesting ? "Verifying…" : "Verify connection"}
                                     </Button>
                                     {googleConn.connected && (
-                                        <Button
-                                            size="sm"
-                                            onClick={handleSyncUsersFromGoogle}
-                                            disabled={googleSyncing}
-                                            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-                                        >
+                                        <Button size="sm" onClick={handleSyncUsersFromGoogle} disabled={googleSyncing} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5">
                                             <RefreshCw className={`w-3.5 h-3.5 ${googleSyncing ? "animate-spin" : ""}`} />
-                                            {googleSyncing ? "Syncing Users..." : "Sync Users from Google →"}
+                                            {googleSyncing ? "Syncing…" : "Sync users"}
                                         </Button>
                                     )}
                                 </div>
+                            </CardContent>
+                        </Card>
+
+                        {/* Step 1 */}
+                        <Card className="bg-surface-1 border-border">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="text-base flex items-center gap-2.5">
+                                    <span className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${googleConn.domain && googleConn.adminEmail ? "bg-emerald-500 text-white" : "bg-primary text-primary-foreground"}`}>1</span>
+                                    Your domain and admin
+                                </CardTitle>
+                                <CardDescription>The Google Workspace domain and the Super Admin account WebMyDrive should act as.</CardDescription>
                             </CardHeader>
-
-                            <CardContent className="space-y-6">
-                                {/* Active Service Account Info */}
-                                {googleConn.hasCredentials && (
-                                    <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2 text-xs">
-                                        <div className="font-semibold text-foreground flex items-center justify-between">
-                                            <span>Active Service Account Credentials</span>
-                                            <span className="text-emerald-500 font-mono">{googleConn.projectId || "Loaded"}</span>
-                                        </div>
-                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-muted-foreground pt-1">
-                                            <div>
-                                                <span className="block text-[11px] uppercase tracking-wider opacity-70">Service Account Email</span>
-                                                <div className="flex items-center gap-1.5 mt-0.5 font-mono text-foreground break-all">
-                                                    <span>{googleConn.clientEmail || "—"}</span>
-                                                    {googleConn.clientEmail && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                navigator.clipboard.writeText(googleConn.clientEmail || "");
-                                                                toast.success("Copied Service Account Email");
-                                                            }}
-                                                            className="text-muted-foreground hover:text-foreground"
-                                                        >
-                                                            <Copy className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <span className="block text-[11px] uppercase tracking-wider opacity-70">OAuth2 Client ID (for Domain-Wide Delegation)</span>
-                                                <div className="flex items-center gap-1.5 mt-0.5 font-mono text-foreground">
-                                                    <span>{googleConn.clientId || "—"}</span>
-                                                    {googleConn.clientId && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                navigator.clipboard.writeText(googleConn.clientId || "");
-                                                                toast.success("Copied Client ID");
-                                                            }}
-                                                            className="text-muted-foreground hover:text-foreground"
-                                                        >
-                                                            <Copy className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        {googleConn.connected && googleConn.sampleUsers && googleConn.sampleUsers.length > 0 && (
-                                            <div className="pt-2 border-t border-border/60">
-                                                <span className="text-[11px] uppercase tracking-wider opacity-70 block mb-1">Verified Directory Access (Sample Accounts):</span>
-                                                <div className="flex flex-wrap gap-1.5">
-                                                    {googleConn.sampleUsers.map(u => (
-                                                        <Badge key={u} variant="secondary" className="font-mono text-[11px]">{u}</Badge>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                        {!googleConn.connected && googleConn.error && (
-                                            <div className="pt-2 border-t border-destructive/30 text-destructive font-mono text-xs">
-                                                Error: {googleConn.error}
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
+                            <CardContent className="space-y-3">
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="gwsDomain">Google Workspace Domain</Label>
-                                        <Input
-                                            id="gwsDomain"
-                                            placeholder="webmydrive.com"
-                                            value={googleConn.domain}
-                                            onChange={e => setGoogleConn(prev => ({ ...prev, domain: e.target.value }))}
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            Primary domain in your Google Admin Console (e.g., <code>webmydrive.com</code>).
-                                        </p>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="gwsDomain">Domain</Label>
+                                        <Input id="gwsDomain" placeholder="webmydrive.com" value={googleConn.domain}
+                                            onChange={e => setGoogleConn(prev => ({ ...prev, domain: e.target.value }))} />
                                     </div>
-
-                                    <div className="space-y-2">
-                                        <Label htmlFor="gwsAdminEmail">Delegated SuperAdmin Email / Username</Label>
-                                        <Input
-                                            id="gwsAdminEmail"
-                                            type="text"
-                                            placeholder="admin or admin@webmydrive.com"
-                                            value={googleConn.adminEmail}
-                                            onChange={e => setGoogleConn(prev => ({ ...prev, adminEmail: e.target.value }))}
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            Enter username (e.g. <code>admin</code>) or full email.
-                                        </p>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="gwsAdminEmail">Super Admin email</Label>
+                                        <Input id="gwsAdminEmail" type="text" placeholder="admin@webmydrive.com" value={googleConn.adminEmail}
+                                            onChange={e => setGoogleConn(prev => ({ ...prev, adminEmail: e.target.value }))} />
                                     </div>
                                 </div>
+                                <Button variant="outline" size="sm" onClick={() => handleSaveGoogleConnection()} disabled={googleSaving} className="gap-1.5">
+                                    <Save className="w-3.5 h-3.5" /> {googleSaving ? "Saving…" : "Save"}
+                                </Button>
+                            </CardContent>
+                        </Card>
 
-                                <Separator />
-
-                                <div className="space-y-3">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <div>
-                                            <Label>Service Account Key (<code>credentials.json</code>)</Label>
-                                            <p className="text-xs text-muted-foreground">
-                                                Leave blank to keep the existing key, or upload/paste a new Google Cloud Service Account JSON key.
-                                            </p>
-                                        </div>
-                                        <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md border border-border bg-background hover:bg-muted transition-colors">
-                                            <Upload className="w-3.5 h-3.5" />
-                                            Upload JSON File
-                                            <input
-                                                type="file"
-                                                accept=".json,application/json"
-                                                onChange={handleFileUpload}
-                                                className="hidden"
-                                            />
-                                        </label>
-                                    </div>
-
+                        {/* Step 2 */}
+                        <Card className="bg-surface-1 border-border">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="text-base flex items-center gap-2.5">
+                                    <span className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${googleConn.hasCredentials ? "bg-emerald-500 text-white" : "bg-primary text-primary-foreground"}`}>2</span>
+                                    Upload the key file
+                                </CardTitle>
+                                <CardDescription>
+                                    The <code>.json</code> key of your Google service account. Choosing the file saves and connects automatically.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors">
+                                        <Upload className="w-4 h-4" />
+                                        {googleConn.hasCredentials ? "Replace key file" : "Choose key file"}
+                                        <input type="file" accept=".json,application/json" onChange={handleFileUpload} className="hidden" />
+                                    </label>
+                                    {googleConn.hasCredentials && (
+                                        <span className="text-xs text-emerald-600 flex items-center gap-1">
+                                            <CheckCircle2 className="w-3.5 h-3.5" /> Key loaded{googleConn.projectId ? ` (${googleConn.projectId})` : ""}
+                                        </span>
+                                    )}
+                                    <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noreferrer"
+                                        className="text-xs text-primary hover:underline inline-flex items-center gap-1">
+                                        Don't have one? Open Google Cloud <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                </div>
+                                <details className="text-xs text-muted-foreground">
+                                    <summary className="cursor-pointer hover:text-foreground">Paste the key text instead</summary>
                                     <textarea
-                                        rows={5}
+                                        rows={4}
                                         value={credentialsJsonText}
                                         onChange={e => setCredentialsJsonText(e.target.value)}
-                                        placeholder='Paste Service Account JSON here (optional if already configured)... {"type": "service_account", "project_id": "...", ...}'
-                                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                        placeholder='{"type": "service_account", ...}'
+                                        className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono"
                                     />
-                                </div>
+                                    <Button size="sm" variant="outline" className="mt-2" disabled={!credentialsJsonText.trim() || googleSaving}
+                                        onClick={() => handleSaveGoogleConnection()}>
+                                        Save pasted key
+                                    </Button>
+                                </details>
+                            </CardContent>
+                        </Card>
 
-                                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                                    <a
-                                        href="https://admin.google.com/ac/owl/domainwidedelegation"
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-xs text-primary hover:underline inline-flex items-center gap-1"
-                                    >
-                                        Open Google Admin Domain-Wide Delegation <ExternalLink className="w-3 h-3" />
-                                    </a>
-
-                                    <Button
-                                        onClick={handleSaveGoogleConnection}
-                                        disabled={googleSaving}
-                                        className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
-                                    >
-                                        <Save className="w-4 h-4" />
-                                        {googleSaving ? "Connecting & Saving..." : "Save & Connect Google Admin Console"}
+                        {/* Step 3 */}
+                        <Card className="bg-surface-1 border-border">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="text-base flex items-center gap-2.5">
+                                    <span className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${googleConn.connected ? "bg-emerald-500 text-white" : "bg-primary text-primary-foreground"}`}>3</span>
+                                    Allow it in Google Admin
+                                </CardTitle>
+                                <CardDescription>
+                                    One-time approval in Google Admin: open the page, click <strong>Add new</strong>, paste the Client ID and the scopes, then <strong>Authorize</strong>.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                {[
+                                    { label: "Client ID", value: googleConn.clientId },
+                                    { label: "Scopes (comma-separated)", value: GOOGLE_SCOPES },
+                                ].map(row => (
+                                    <div key={row.label}>
+                                        <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1">{row.label}</p>
+                                        <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+                                            <code className="text-xs break-all flex-1 text-foreground">{row.value || "Upload the key file in Step 2 to see this"}</code>
+                                            {row.value && (
+                                                <Button size="sm" variant="ghost" className="h-6 px-2 gap-1 shrink-0"
+                                                    onClick={() => { navigator.clipboard.writeText(row.value || ""); toast.success(`${row.label} copied`); }}>
+                                                    <Copy className="w-3.5 h-3.5" /> Copy
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                                <div className="flex flex-wrap items-center gap-3 pt-1">
+                                    <Button asChild size="sm" className="gap-1.5">
+                                        <a href="https://admin.google.com/ac/owl/domainwidedelegation" target="_blank" rel="noreferrer">
+                                            Open Google Admin <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                    </Button>
+                                    <Button variant="outline" size="sm" onClick={handleTestGoogleConnection} disabled={googleTesting} className="gap-1.5">
+                                        <RefreshCw className={`w-3.5 h-3.5 ${googleTesting ? "animate-spin" : ""}`} />
+                                        {googleTesting ? "Verifying…" : "I've done it — Verify"}
                                     </Button>
                                 </div>
+                                {googleConn.connected && googleConn.sampleUsers && googleConn.sampleUsers.length > 0 && (
+                                    <div className="pt-2 border-t border-border/60">
+                                        <span className="text-[11px] uppercase tracking-wider text-muted-foreground block mb-1">Verified — sample accounts</span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {googleConn.sampleUsers.map(u => (
+                                                <Badge key={u} variant="secondary" className="font-mono text-[11px]">{u}</Badge>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     </motion.div>
