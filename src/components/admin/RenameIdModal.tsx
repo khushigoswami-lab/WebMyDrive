@@ -22,7 +22,7 @@ interface RenameIdModalProps {
 
 export default function RenameIdModal({ open, user, onClose, onRenamed }: RenameIdModalProps) {
   const [usernamePart, setUsernamePart] = useState("");
-  const [domainPart, setDomainPart] = useState("webmydrive.com");
+  const [domainPart, setDomainPart] = useState(APP_DOMAIN);
   const [confirmUnderstood, setConfirmUnderstood] = useState(false);
   const [saving, setSaving] = useState(false);
 

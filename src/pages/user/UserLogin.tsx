@@ -11,10 +11,10 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
-import { APP_DOMAIN } from "@/lib/api-config";
+import { APP_DOMAIN, COMPANY_CONFIG } from "@/lib/api-config";
 
 // Domain appended when someone signs in with just a username
-const LOGIN_DOMAIN = "webmydrive.com";
+const LOGIN_DOMAIN = APP_DOMAIN;
 import { WmdLogo } from "@/components/WmdLogo";
 
 
@@ -470,11 +470,11 @@ export default function Login() {
                                         We couldn't find a recovery email for this account. Please contact our helpdesk for assistance.
                                     </p>
                                     <a
-                                        href="tel:+919825027360"
+                                        href={`tel:${COMPANY_CONFIG.phoneRaw}`}
                                         className="inline-flex items-center gap-2 mt-3 text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-200 hover:underline"
                                     >
                                         <Phone className="w-4 h-4" />
-                                        +91-9825027360
+                                        {COMPANY_CONFIG.phone}
                                     </a>
                                 </div>
                             )}

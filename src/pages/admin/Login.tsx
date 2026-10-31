@@ -8,6 +8,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { api } from "@/lib/api";
 import { WmdLogo } from "@/components/WmdLogo";
+import { APP_DOMAIN } from "@/lib/api-config";
 
 export default function AdminLogin() {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export default function AdminLogin() {
     setLoading(true);
     try {
       const loginEmail = email.trim().toLowerCase();
-      const data = await api.post("/auth/login", { email: loginEmail.includes("@") ? loginEmail : `${loginEmail}@webmydrive.com`, password });
+      const data = await api.post("/auth/login", { email: loginEmail.includes("@") ? loginEmail : `${loginEmail}@${APP_DOMAIN}`, password });
 
       if (!data.success && !data.token) {
         throw new Error(data.message || "Invalid credentials");
@@ -142,7 +143,7 @@ export default function AdminLogin() {
                   className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                 />
                 <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
-                  @webmydrive.com
+                  @{APP_DOMAIN}
                 </span>
               </div>
             </div>

@@ -5,6 +5,18 @@
 
 export const APP_DOMAIN = import.meta.env.VITE_APP_DOMAIN || "webmydrive.com";
 
+export const COMPANY_CONFIG = {
+  companyName: import.meta.env.VITE_COMPANY_NAME || "Technodoc Solutions",
+  brandName: import.meta.env.VITE_BRAND_NAME || "WebMyDrive",
+  supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || "support@technodoc.in",
+  salesEmail: import.meta.env.VITE_SALES_EMAIL || "support@technodoc.in",
+  phone: import.meta.env.VITE_SUPPORT_PHONE || "+91 98250 27360",
+  phoneRaw: import.meta.env.VITE_SUPPORT_PHONE_RAW || "919825027360",
+  whatsappUrl: import.meta.env.VITE_WHATSAPP_URL || "https://wa.me/919825027360",
+  address: import.meta.env.VITE_COMPANY_ADDRESS || "Ahmedabad, Gujarat, India",
+  domain: APP_DOMAIN,
+};
+
 export const API_CONFIG = {
   // Admin Console Backend
   ADMIN_API_URL: (() => {

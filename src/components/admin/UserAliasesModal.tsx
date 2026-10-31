@@ -15,6 +15,7 @@ import {
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { safeDistanceToNow } from "@/lib/utils";
+import { APP_DOMAIN } from "@/lib/api-config";
 
 interface Alias {
   id: number;
@@ -40,7 +41,7 @@ export default function UserAliasesModal({ open, user, onClose }: UserAliasesMod
 
   // Add alias form state
   const [newAliasPrefix, setNewAliasPrefix] = useState("");
-  const [domainPart, setDomainPart] = useState("webmydrive.com");
+  const [domainPart, setDomainPart] = useState(APP_DOMAIN);
   const [adding, setAdding] = useState(false);
 
   // Edit alias state
@@ -52,7 +53,7 @@ export default function UserAliasesModal({ open, user, onClose }: UserAliasesMod
   const [deleteConfirmAlias, setDeleteConfirmAlias] = useState<Alias | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const userDomain = user ? user.email.split("@")[1] || "webmydrive.com" : "webmydrive.com";
+  const userDomain = user ? user.email.split("@")[1] || APP_DOMAIN : APP_DOMAIN;
 
   const fetchAliases = useCallback(async () => {
     if (!user) return;
@@ -253,7 +254,7 @@ export default function UserAliasesModal({ open, user, onClose }: UserAliasesMod
                   className="bg-transparent border-0 text-xs text-foreground font-mono focus:outline-none cursor-pointer pr-1"
                 >
                   <option value={userDomain}>{userDomain}</option>
-                  {userDomain !== "webmydrive.com" && <option value="webmydrive.com">webmydrive.com</option>}
+                  {userDomain !== APP_DOMAIN && <option value={APP_DOMAIN}>{APP_DOMAIN}</option>}
                 </select>
               </div>
               <Button

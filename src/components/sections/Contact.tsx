@@ -1,5 +1,6 @@
 import { Mail, MapPin, Phone, MessageSquare, Clock, ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { COMPANY_CONFIG } from "@/lib/api-config";
 
 export function Contact() {
   return (
@@ -44,10 +45,10 @@ export function Contact() {
               <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Technical & Sales Email</h3>
               <p className="text-slate-500 text-xs mb-4">Average response in under 15 minutes during working hours.</p>
               <a
-                href="mailto:support@technodoc.in"
+                href={`mailto:${COMPANY_CONFIG.supportEmail}`}
                 className="text-base font-semibold text-blue-600 hover:text-blue-800 break-all transition-colors flex items-center gap-1.5"
               >
-                <span>support@technodoc.in</span>
+                <span>{COMPANY_CONFIG.supportEmail}</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </a>
             </div>
@@ -55,7 +56,7 @@ export function Contact() {
             <div className="mt-8 pt-4 border-t border-slate-100">
               <Button
                 className="w-full h-11 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-2"
-                onClick={() => (window.location.href = "mailto:support@technodoc.in")}
+                onClick={() => (window.location.href = `mailto:${COMPANY_CONFIG.supportEmail}`)}
               >
                 <Mail className="w-4 h-4" />
                 <span>Send Direct Email</span>
@@ -75,10 +76,10 @@ export function Contact() {
               <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Direct Phone Line</h3>
               <p className="text-slate-500 text-xs mb-4">Monday through Saturday, 9:30 AM to 6:30 PM IST.</p>
               <a
-                href="tel:+919825027360"
+                href={`tel:${COMPANY_CONFIG.phoneRaw}`}
                 className="text-base font-semibold text-emerald-700 hover:text-emerald-900 transition-colors flex items-center gap-1.5"
               >
-                <span>+91 98250 27360</span>
+                <span>{COMPANY_CONFIG.phone}</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </a>
             </div>
@@ -86,14 +87,14 @@ export function Contact() {
             <div className="mt-8 pt-4 border-t border-slate-100 flex gap-2">
               <Button
                 className="flex-1 h-11 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 hover:border-emerald-400 shadow-sm transition-all flex items-center justify-center gap-1.5"
-                onClick={() => (window.location.href = "tel:+919825027360")}
+                onClick={() => (window.location.href = `tel:${COMPANY_CONFIG.phoneRaw}`)}
               >
                 <Phone className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Call Line</span>
               </Button>
               <Button
                 className="flex-1 h-11 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5"
-                onClick={() => window.open("https://wa.me/919825027360", "_blank")}
+                onClick={() => window.open(COMPANY_CONFIG.whatsappUrl, "_blank")}
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 <span>WhatsApp</span>
@@ -111,19 +112,19 @@ export function Contact() {
                 Data & Operations
               </span>
               <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Corporate Office</h3>
-              <p className="text-slate-500 text-xs mb-4">Technodoc Solutions • Registered Indian Entity.</p>
+              <p className="text-slate-500 text-xs mb-4">{COMPANY_CONFIG.companyName} • Registered Indian Entity.</p>
               <p className="text-base font-semibold text-slate-800">
-                Technodoc Solutions
+                {COMPANY_CONFIG.companyName}
               </p>
               <p className="text-sm text-slate-500 mt-1">
-                Ahmedabad, Gujarat, India
+                {COMPANY_CONFIG.address}
               </p>
             </div>
 
             <div className="mt-8 pt-4 border-t border-slate-100">
               <Button
                 className="w-full h-11 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-2"
-                onClick={() => window.open("https://www.google.com/maps/search/?api=1&query=Technodoc+Solutions+Ahmedabad", "_blank")}
+                onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(COMPANY_CONFIG.companyName + " " + COMPANY_CONFIG.address)}`, "_blank")}
               >
                 <MapPin className="w-4 h-4" />
                 <span>Open in Maps</span>
@@ -159,7 +160,7 @@ export function Contact() {
             <div className="shrink-0 flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
               <Button
                 className="w-full sm:w-auto h-12 px-8 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 hover:shadow-xl transition-all"
-                onClick={() => (window.location.href = "mailto:support@technodoc.in?subject=Enterprise%20Storage%20Inquiry")}
+                onClick={() => (window.location.href = `mailto:${COMPANY_CONFIG.supportEmail}?subject=Enterprise%20Storage%20Inquiry`)}
               >
                 Inquire for Enterprise Plan
               </Button>

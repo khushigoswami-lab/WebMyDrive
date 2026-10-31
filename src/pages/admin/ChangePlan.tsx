@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowLeftRight, Search, User, Calendar, CreditCard, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { COMPANY_CONFIG } from "@/lib/api-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -269,7 +270,7 @@ function ChangePlanDrawer({
           </Button>
 
           <p className="text-[11px] text-muted-foreground text-center">
-            Confirmation emails will be sent to the user and support@technodoc.in
+            Confirmation emails will be sent to the user and {COMPANY_CONFIG.supportEmail}
           </p>
         </div>
       </SheetContent>

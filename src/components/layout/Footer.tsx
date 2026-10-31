@@ -3,6 +3,7 @@ import { Facebook, Twitter, Linkedin, Instagram, ShieldCheck, CheckCircle2 } fro
 import { Link } from "react-router-dom";
 import { WmdLogo } from "@/components/WmdLogo";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { COMPANY_CONFIG } from "@/lib/api-config";
 
 type LegalKey = "privacy" | "terms" | "security";
 
@@ -13,7 +14,7 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
     body: [
       "We collect only the information needed to provision and bill your WebMyDrive account: name, email, phone, billing details and usage data.",
       "Your files stay in your WebMyDrive Workspace account. We do not sell personal data to third parties.",
-      "Contact support@technodoc.in for access, correction or deletion requests.",
+      `Contact ${COMPANY_CONFIG.supportEmail} for access, correction or deletion requests.`,
     ],
   },
   terms: {
@@ -21,7 +22,7 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
     body: [
       "WebMyDrive provides storage plans on WebMyDrive Workspace, billed in INR with GST invoices.",
       "Plans renew per the billing period selected at checkout. You are responsible for keeping your credentials secure.",
-      "Accounts may be suspended for misuse or non-payment. Contact support@technodoc.in for any questions.",
+      `Accounts may be suspended for misuse or non-payment. Contact ${COMPANY_CONFIG.supportEmail} for any questions.`,
     ],
   },
   security: {
@@ -29,7 +30,7 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
     body: [
       "Accounts are protected by WebMyDrive Workspace security, including optional 2-Step Verification.",
       "Payments are processed through Zoho Payments; card details are never stored on our servers.",
-      "Report security concerns to support@technodoc.in.",
+      `Report security concerns to ${COMPANY_CONFIG.supportEmail}.`,
     ],
   },
 };
@@ -180,10 +181,10 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="mailto:support@technodoc.in"
+                  href={`mailto:${COMPANY_CONFIG.supportEmail}`}
                   className="hover:text-blue-400 transition-colors"
                 >
-                  support@technodoc.in
+                  {COMPANY_CONFIG.supportEmail}
                 </a>
               </li>
               <li>
