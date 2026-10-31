@@ -54,11 +54,11 @@ export function Contact() {
 
             <div className="mt-8 pt-4 border-t border-slate-100">
               <Button
-                variant="outline"
-                className="w-full rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200"
+                className="w-full h-11 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-2"
                 onClick={() => (window.location.href = "mailto:support@technodoc.in")}
               >
-                Send Direct Email
+                <Mail className="w-4 h-4" />
+                <span>Send Direct Email</span>
               </Button>
             </div>
           </div>
@@ -85,17 +85,18 @@ export function Contact() {
 
             <div className="mt-8 pt-4 border-t border-slate-100 flex gap-2">
               <Button
-                variant="outline"
-                className="flex-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 hover:border-emerald-200"
+                className="flex-1 h-11 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 hover:border-emerald-400 shadow-sm transition-all flex items-center justify-center gap-1.5"
                 onClick={() => (window.location.href = "tel:+919825027360")}
               >
-                Call Line
+                <Phone className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Call Line</span>
               </Button>
               <Button
-                className="flex-1 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                className="flex-1 h-11 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-1.5"
                 onClick={() => window.open("https://wa.me/919825027360", "_blank")}
               >
-                WhatsApp
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
               </Button>
             </div>
           </div>
@@ -121,11 +122,11 @@ export function Contact() {
 
             <div className="mt-8 pt-4 border-t border-slate-100">
               <Button
-                variant="outline"
-                className="w-full rounded-xl text-xs font-semibold text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 hover:border-indigo-200"
+                className="w-full h-11 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm hover:shadow transition-all flex items-center justify-center gap-2"
                 onClick={() => window.open("https://www.google.com/maps/search/?api=1&query=Technodoc+Solutions+Ahmedabad", "_blank")}
               >
-                Open in Maps
+                <MapPin className="w-4 h-4" />
+                <span>Open in Maps</span>
               </Button>
             </div>
           </div>
