@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { usePermissions } from "@/contexts/PermissionsContext";
-import { Navigate, useNavigate, Link } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 
 
@@ -307,12 +307,6 @@ export default function Settings() {
                                             {googleSyncing ? "Syncing…" : "Sync users"}
                                         </Button>
                                     )}
-                                    <Button asChild variant="outline" size="sm" className="gap-1.5 text-xs">
-                                        <Link to="/backup" target="_blank">
-                                            <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                                            Recovery Phone Guide
-                                        </Link>
-                                    </Button>
                                 </div>
                             </CardContent>
                         </Card>

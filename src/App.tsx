@@ -37,7 +37,6 @@ import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
 import QuickRenew from "./pages/QuickRenew";
-import Backup from "./pages/Backup";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
@@ -130,7 +129,6 @@ const App = () => (
                 <Route path="/user/renew" element={<QuickRenew />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
-                <Route path="/backup" element={<Backup />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
 
                 {/* ── Legacy / shorthand redirects ─────────────────────────────── */}
