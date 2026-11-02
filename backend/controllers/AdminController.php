@@ -230,7 +230,7 @@ class AdminController
         $callerRights      = ConfigService::getEffectiveUserRights($callerId, $callerRole);
         $callerPermissions = ConfigService::getEffectiveRolePermissions($callerId, $callerRole);
 
-        $userWhere = '1=1';
+        $userWhere = 'u.role != \'SUPERADMIN\'';
         $params = [];
 
         if ($search) {
