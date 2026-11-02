@@ -10,9 +10,6 @@
   RewriteEngine On
   RewriteBase /
 
-  # Route /backup to React Router (avoid Apache serving physical backup/ folder)
-  RewriteRule ^backup(/.*)?$ index.html [QSA,L]
-
   # If the requested file or directory exists, serve it directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
