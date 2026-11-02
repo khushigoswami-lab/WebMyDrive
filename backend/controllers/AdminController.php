@@ -3643,17 +3643,13 @@ class AdminController
         );
 
         // Create Workspace
-        $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
         Database::insert(
-            'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
-             VALUES (:uid, :domain, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
+            'INSERT INTO `Workspace` (userId, planId, status, renewalDate, createdAt, updatedAt)
+             VALUES (:uid, :pid, :status, :renewal, :now1, :now2)',
             [
                 ':uid'     => $userId,
-                ':domain'  => $domainPart,
-                ':email'   => $email,
                 ':pid'     => $planId,
                 ':status'  => $status,
-                ':ou'      => $ou,
                 ':renewal' => $renewalDate . ' 00:00:00',
                 ':now1'    => $now,
                 ':now2'    => $now,
@@ -3832,10 +3828,9 @@ class AdminController
             // Update Workspace
             $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1', [':uid' => $linkedId]);
             if ($ws) {
-                $wsSql = 'UPDATE `Workspace` SET status = :st, orgUnitPath = :ou, updatedAt = :now';
+                $wsSql = 'UPDATE `Workspace` SET status = :st, updatedAt = :now';
                 $wsParams = [
                     ':st'  => $status,
-                    ':ou'  => $ou,
                     ':now' => $now,
                     ':wid' => $ws['id'],
                 ];
