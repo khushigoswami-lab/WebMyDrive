@@ -32,6 +32,7 @@ type AppDetail = AppRow & {
   accountantEmail?: string;
   hasPanFile?: boolean;
   hasAadharFile?: boolean;
+  hasGstFile?: boolean;
   reviewNotes?: string;
   updatedAt?: string;
   bankAccountHolder?: string;
@@ -226,10 +227,10 @@ function DetailDrawer({
   onUpdate: (status: "APPROVED" | "REJECTED" | "PENDING", notes: string) => void;
 }) {
   const [notes, setNotes] = useState(app.reviewNotes || "");
-  const fileUrl = (type: "pan" | "aadhar") =>
+  const fileUrl = (type: "pan" | "aadhar" | "gst") =>
     `${getApiUrl(`/admin/distributor-applications/${app.id}/files/${type}`)}&auth=header`; // auth hint only; real fetch uses headers
   // Open file via fetch-with-headers to preserve auth
-  async function viewFile(type: "pan" | "aadhar") {
+  async function viewFile(type: "pan" | "aadhar" | "gst") {
     try {
       const token = sessionStorage.getItem("token") || localStorage.getItem("token");
       const res = await fetch(getApiUrl(`/admin/distributor-applications/${app.id}/files/${type}`), {
@@ -283,12 +284,15 @@ function DetailDrawer({
           </div>
         </div>
 
-        <div className="mt-6 flex gap-3">
+        <div className="mt-6 flex flex-wrap gap-3">
           <Button variant="outline" size="sm" disabled={!app.hasPanFile} onClick={() => viewFile("pan")}>
             <FileText className="w-4 h-4 mr-1" /> View PAN {app.hasPanFile ? "" : "(missing)"}
           </Button>
           <Button variant="outline" size="sm" disabled={!app.hasAadharFile} onClick={() => viewFile("aadhar")}>
             <FileText className="w-4 h-4 mr-1" /> View Aadhar {app.hasAadharFile ? "" : "(missing)"}
+          </Button>
+          <Button variant="outline" size="sm" disabled={!app.hasGstFile} onClick={() => viewFile("gst")}>
+            <FileText className="w-4 h-4 mr-1" /> View GST {app.hasGstFile ? "" : "(missing)"}
           </Button>
         </div>
 

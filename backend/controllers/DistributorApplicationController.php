@@ -253,8 +253,9 @@ class DistributorApplicationController
         if (!$row) Response::error('Not found', 404);
         $row['hasPanFile'] = !empty($row['panFilePath']) && file_exists($row['panFilePath']);
         $row['hasAadharFile'] = !empty($row['aadharFilePath']) && file_exists($row['aadharFilePath']);
+        $row['hasGstFile'] = !empty($row['gstFilePath']) && file_exists($row['gstFilePath']);
         // Never leak server paths to client
-        unset($row['panFilePath'], $row['aadharFilePath']);
+        unset($row['panFilePath'], $row['aadharFilePath'], $row['gstFilePath']);
         Response::json(['application' => $row]);
     }
 
@@ -288,31 +289,23 @@ class DistributorApplicationController
      * @return array{id:int,created:bool}
      * @throws RuntimeException when the account cannot be created
      */
-    private static function ensureDistributorForApplication(array $app): array
+    public static function ensureDistributorForApplication(array $app): array
     {
         $linkedUserId = (int) ($app['linkedUserId'] ?? 0);
-        $accountEmail = (string) ($app['accountEmail'] ?? '');
+        $accountEmail = strtolower(trim((string) ($app['accountEmail'] ?? '')));
 
         self::ensureDistributorColumns();
 
-        // 1) A Distributor for this applicant may already exist (by email or by linked user).
-        $existing = Database::queryOne(
-            'SELECT id FROM "Distributor" WHERE (email = :e1 OR displayEmail = :e2) OR (:uid1 > 0 AND linkedUserId = :uid2) LIMIT 1',
-            [':e1' => $accountEmail, ':e2' => $accountEmail, ':uid1' => $linkedUserId, ':uid2' => $linkedUserId]
-        );
-        if ($existing) {
-            Database::execute('UPDATE "Distributor" SET status = \'ACTIVE\' WHERE id = :id', [':id' => $existing['id']]);
-            return ['id' => (int) $existing['id'], 'created' => false];
-        }
-
-        // 2) Find the user account: the stored link first, then fall back to the account email
-        //    (the link can be stale if the user was recreated or renamed).
-        $user = $linkedUserId ? Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $linkedUserId]) : null;
-        if (!$user && $accountEmail !== '') {
+        // 1) Find the user account first: by canonical account email, then fall back to linkedUserId
+        $user = null;
+        if ($accountEmail !== '') {
             $user = Database::queryOne(
                 'SELECT * FROM `User` WHERE LOWER(email) = LOWER(:e1) OR LOWER(displayEmail) = LOWER(:e2) LIMIT 1',
                 [':e1' => $accountEmail, ':e2' => $accountEmail]
             );
+        }
+        if (!$user && $linkedUserId > 0) {
+            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $linkedUserId]);
         }
         if (!$user) {
             throw new RuntimeException("No user account exists for $accountEmail (stored link #$linkedUserId is stale).");
@@ -320,6 +313,16 @@ class DistributorApplicationController
         $linkedUserId = (int) $user['id'];
         if ((int) ($app['linkedUserId'] ?? 0) !== $linkedUserId && !empty($app['id'])) {
             Database::execute('UPDATE "DistributorApplication" SET linkedUserId = :u WHERE id = :id', [':u' => $linkedUserId, ':id' => $app['id']]);
+        }
+
+        // 2) A Distributor for this applicant may already exist (by email or by linked user).
+        $existing = Database::queryOne(
+            'SELECT id FROM "Distributor" WHERE (LOWER(email) = :e1 OR LOWER(displayEmail) = :e2) OR (:uid1 > 0 AND linkedUserId = :uid2) LIMIT 1',
+            [':e1' => $accountEmail, ':e2' => $accountEmail, ':uid1' => $linkedUserId, ':uid2' => $linkedUserId]
+        );
+        if ($existing) {
+            Database::execute('UPDATE "Distributor" SET status = \'ACTIVE\' WHERE id = :id', [':id' => $existing['id']]);
+            return ['id' => (int) $existing['id'], 'created' => false];
         }
 
         $name = trim(($app['firstName'] ?? '') . ' ' . ($app['lastName'] ?? '')) ?: ($user['name'] ?? $accountEmail);
@@ -421,9 +424,8 @@ class DistributorApplicationController
 
     /**
      * Create/link Distributor accounts for every APPROVED application that doesn't have one yet.
-     * POST /api/admin/distributor-applications/sync-approved
      */
-    public function adminSyncApproved(Request $req): void
+    public static function syncApprovedInternal(): array
     {
         $apps = Database::query('SELECT * FROM "DistributorApplication" WHERE status = \'APPROVED\' ORDER BY id');
         $created = [];
@@ -439,18 +441,28 @@ class DistributorApplicationController
                 $failed[] = ['id' => (int) $app['id'], 'email' => $app['accountEmail'], 'error' => $e->getMessage()];
             }
         }
-        Logger::info('[DistributorApp] sync approved: created=' . count($created) . ' linked=' . count($linked) . ' failed=' . count($failed));
-        Response::json(['success' => true, 'created' => $created, 'linked' => $linked, 'failed' => $failed]);
+        return ['created' => $created, 'linked' => $linked, 'failed' => $failed];
+    }
+
+    /**
+     * Create/link Distributor accounts for every APPROVED application that doesn't have one yet.
+     * POST /api/admin/distributor-applications/sync-approved
+     */
+    public function adminSyncApproved(Request $req): void
+    {
+        $res = self::syncApprovedInternal();
+        Logger::info('[DistributorApp] sync approved: created=' . count($res['created']) . ' linked=' . count($res['linked']) . ' failed=' . count($res['failed']));
+        Response::json(array_merge(['success' => true], $res));
     }
 
     public function adminDownload(Request $req): void
     {
         $id   = (int) ($req->params['id'] ?? 0);
         $type = (string) ($req->params['type'] ?? '');
-        if (!in_array($type, ['pan', 'aadhar'], true)) Response::error('Invalid file type', 400);
-        $row = Database::queryOne('SELECT panFilePath, aadharFilePath FROM "DistributorApplication" WHERE id = :id', [':id' => $id]);
+        if (!in_array($type, ['pan', 'aadhar', 'gst'], true)) Response::error('Invalid file type', 400);
+        $row = Database::queryOne('SELECT panFilePath, aadharFilePath, gstFilePath FROM "DistributorApplication" WHERE id = :id', [':id' => $id]);
         if (!$row) Response::error('Not found', 404);
-        $path = $type === 'pan' ? $row['panFilePath'] : $row['aadharFilePath'];
+        $path = $type === 'pan' ? $row['panFilePath'] : ($type === 'aadhar' ? $row['aadharFilePath'] : $row['gstFilePath']);
         if (!$path || !file_exists($path)) Response::error('File not found', 404);
 
         $mime = mime_content_type($path) ?: 'application/octet-stream';

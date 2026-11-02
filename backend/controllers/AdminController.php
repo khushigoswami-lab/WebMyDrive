@@ -89,7 +89,7 @@ class AdminController
 
     public function getKpis(Request $req): void
     {
-        $userCount = Database::count('`User`', 'role != \'SUPERADMIN\'');
+        $userCount = Database::count('`User`');
         $distCount = Database::count('"Distributor"', 'status = \'ACTIVE\'');
         $pendingOrders = Database::count('`Order`', 'status = \'PENDING\'');
         $pendingDistributorPayouts = (int) Database::scalar(
@@ -230,7 +230,7 @@ class AdminController
         $callerRights      = ConfigService::getEffectiveUserRights($callerId, $callerRole);
         $callerPermissions = ConfigService::getEffectiveRolePermissions($callerId, $callerRole);
 
-        $userWhere = 'u.role != \'SUPERADMIN\'';
+        $userWhere = '1=1';
         $params = [];
 
         if ($search) {
@@ -442,9 +442,9 @@ class AdminController
             $email = explode('@', $rawEmail)[0] . '@' . APP_DOMAIN;
         }
 
-        // Only SUPERADMIN may create ADMIN-role (support) users
-        if ($requestedRole === 'ADMIN' && $callerRole !== 'SUPERADMIN') {
-            Response::error('Only SUPERADMIN can create support users', 403);
+        // Only SUPERADMIN or ADMIN may create ADMIN-role (support) users
+        if ($requestedRole === 'ADMIN' && !in_array($callerRole, ['SUPERADMIN', 'ADMIN'], true)) {
+            Response::error('Admin or SuperAdmin role required to create support users', 403);
         }
         // ADMIN portal accounts must use @APP_DOMAIN or @webmydrive.com
         if ($requestedRole === 'ADMIN' && !str_ends_with($email, '@' . APP_DOMAIN) && !str_ends_with($email, '@webmydrive.com')) {
@@ -1193,8 +1193,8 @@ class AdminController
     public function updateUserRights(Request $req): void
     {
         $caller = $req->user;
-        if (strtoupper($caller['role'] ?? '') !== 'SUPERADMIN') {
-            Response::error('Only SUPERADMIN can configure admin rights and permissions', 403);
+        if (!in_array(strtoupper($caller['role'] ?? ''), ['SUPERADMIN', 'ADMIN'], true)) {
+            Response::error('Only SUPERADMIN or ADMIN can configure admin rights and permissions', 403);
         }
 
         $id = (int) ($req->params['id'] ?? 0);
@@ -2058,6 +2058,12 @@ class AdminController
 
     public function getDistributors(Request $req): void
     {
+        try {
+            DistributorApplicationController::syncApprovedInternal();
+        } catch (Throwable $e) {
+            Logger::warn('[AdminController] auto-sync approved distributors failed: ' . $e->getMessage());
+        }
+
         $page = max(1, (int) ($req->query['page'] ?? 1));
         $limit = min(100, (int) ($req->query['limit'] ?? 50));
         $skip = ($page - 1) * $limit;
@@ -3160,17 +3166,35 @@ class AdminController
         $updated = 0;
         $now     = date('Y-m-d H:i:s');
 
+        $resolvePlanId = function (string $ou): int {
+            $ouLower = strtolower($ou);
+            if (str_contains($ouLower, 'enterpriseplus') || str_contains($ouLower, '500 tb')) return 5;
+            if (str_contains($ouLower, 'enterprise') || str_contains($ouLower, '100tb')) return 4;
+            if (str_contains($ouLower, 'premium') || str_contains($ouLower, '50tb')) return 3;
+            if (str_contains($ouLower, 'professional') || str_contains($ouLower, '5tb')) return 2;
+            if (str_contains($ouLower, 'basic') || str_contains($ouLower, '500gb')) return 1;
+            return 1;
+        };
+
         foreach ($googleUsers as $gu) {
             $email = strtolower(trim($gu['username']));
             if (!$email || !str_contains($email, '@')) continue;
+
+            $firstName = trim((string)($gu['firstName'] ?? ''));
+            $lastName  = trim((string)($gu['lastName'] ?? ''));
+            $fullName  = trim("$firstName $lastName") ?: explode('@', $email)[0];
+            $isSuspended = (strtoupper((string)($gu['status'] ?? '')) === 'SUSPENDED') ? 1 : 0;
+            $googleCreatedAt = $gu['googleCreatedAt'] ?: $now;
+            $planId = $resolvePlanId((string)($gu['ou'] ?? ''));
 
             $existing = Database::queryOne(
                 'SELECT id, linkedUserId FROM `ExistingUser` WHERE username = :u',
                 [':u' => $email]
             );
 
+            $existingId = null;
             if ($existing) {
-                // Update fields that Google is authoritative for — never overwrite linkedUserId or billing fields
+                $existingId = (int)$existing['id'];
                 Database::execute(
                     'UPDATE `ExistingUser`
                      SET firstName = COALESCE(:fn, firstName),
@@ -3197,32 +3221,12 @@ class AdminController
                         ':rp'     => $gu['recoveryPhone'],
                         ':gci'    => $gu['googleCustomerId'],
                         ':now'    => $now,
-                        ':id'     => $existing['id'],
+                        ':id'     => $existingId,
                     ]
                 );
                 $updated++;
-
-                // If already imported as User, also sync name/recovery on the User record
-                if ($existing['linkedUserId'] && ($gu['firstName'] || $gu['lastName'])) {
-                    $fullName = trim(($gu['firstName'] ?? '') . ' ' . ($gu['lastName'] ?? ''));
-                    Database::execute(
-                        'UPDATE `User`
-                         SET name = COALESCE(NULLIF(:name,""), name),
-                             recoveryEmail = COALESCE(:re, recoveryEmail),
-                             recoveryPhone = COALESCE(:rp, recoveryPhone),
-                             updatedAt = :now
-                         WHERE id = :uid',
-                        [
-                            ':name' => $fullName ?: null,
-                            ':re'   => $gu['recoveryEmail'],
-                            ':rp'   => $gu['recoveryPhone'],
-                            ':now'  => $now,
-                            ':uid'  => $existing['linkedUserId'],
-                        ]
-                    );
-                }
             } else {
-                Database::insert(
+                $existingId = (int) Database::insert(
                     'INSERT INTO `ExistingUser`
                      (username, firstName, lastName, status, twoStepStatus, lastSignIn, googleCreatedAt, ou, recoveryEmail, recoveryPhone, googleCustomerId, source, createdAt, updatedAt)
                      VALUES (:u, :fn, :ln, :status, :twoStep, :lsi, :gca, :ou, :re, :rp, :gci, \'google_sync\', :createdAt, :updatedAt)',
@@ -3238,11 +3242,113 @@ class AdminController
                         ':re'        => $gu['recoveryEmail'],
                         ':rp'        => $gu['recoveryPhone'],
                         ':gci'       => $gu['googleCustomerId'],
-                        ':createdAt' => $now,
+                        ':createdAt' => $googleCreatedAt,
                         ':updatedAt' => $now,
                     ]
                 );
                 $created++;
+            }
+
+            // Also ensure User and Workspace records exist for portal access
+            $user = Database::queryOne('SELECT id, role FROM `User` WHERE email = :e', [':e' => $email]);
+            $uid = null;
+
+            if ($user) {
+                $uid = (int) $user['id'];
+                Database::execute(
+                    'UPDATE `User`
+                     SET name = :name,
+                         recoveryEmail = COALESCE(:re, recoveryEmail),
+                         recoveryPhone = COALESCE(:rp, recoveryPhone),
+                         isDisabled = :dis,
+                         updatedAt = :now
+                     WHERE id = :uid',
+                    [
+                        ':name' => $fullName,
+                        ':re'   => $gu['recoveryEmail'],
+                        ':rp'   => $gu['recoveryPhone'],
+                        ':dis'  => $isSuspended,
+                        ':now'  => $now,
+                        ':uid'  => $uid,
+                    ]
+                );
+            } else {
+                $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $gu['firstName'] ?: explode('@', $email)[0]));
+                if (strlen($baseRef) < 4) $baseRef = str_pad($baseRef, 4, 'U');
+                else $baseRef = substr($baseRef, 0, 4);
+                $refCode = $baseRef . date('Y');
+                $refAttempt = 0;
+                while (Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c', [':c' => $refCode])) {
+                    $refAttempt++;
+                    $refCode = $baseRef . rand(1000, 9999);
+                    if ($refAttempt > 20) break;
+                }
+                $defaultHash = password_hash('WebMyDrive@2026!', PASSWORD_BCRYPT);
+                $uid = (int) Database::insert(
+                    'INSERT INTO `User` (
+                        name, email, recoveryEmail, recoveryPhone, passwordHash,
+                        role, referralCode, walletBalance, isDisabled,
+                        passwordResetRequired, first_login, createdAt, updatedAt
+                    ) VALUES (
+                        :name, :email, :recEmail, :recPhone, :hash,
+                        \'USER\', :ref, 0, :dis,
+                        1, 1, :ca, :ua
+                    )',
+                    [
+                        ':name'     => $fullName,
+                        ':email'    => $email,
+                        ':recEmail' => $gu['recoveryEmail'],
+                        ':recPhone' => $gu['recoveryPhone'],
+                        ':hash'     => $defaultHash,
+                        ':ref'      => $refCode,
+                        ':dis'      => $isSuspended,
+                        ':ca'       => $googleCreatedAt,
+                        ':ua'       => $now,
+                    ]
+                );
+            }
+
+            if ($existingId && $uid) {
+                Database::execute('UPDATE `ExistingUser` SET linkedUserId = :uid WHERE id = :id', [':uid' => $uid, ':id' => $existingId]);
+            }
+
+            // Upsert Workspace
+            $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $uid]);
+            $wsStatus = $isSuspended ? 'SUSPENDED' : 'ACTIVE';
+            $renewalDate = date('Y-m-d H:i:s', strtotime($googleCreatedAt . ' +1 year'));
+            if ($ws) {
+                Database::execute(
+                    'UPDATE `Workspace`
+                     SET planId = COALESCE(planId, :pid),
+                         status = :status,
+                         orgUnitPath = COALESCE(orgUnitPath, :ou),
+                         googleCustomerId = COALESCE(googleCustomerId, :gci),
+                         updatedAt = :now
+                     WHERE id = :id',
+                    [
+                        ':pid'    => $planId,
+                        ':status' => $wsStatus,
+                        ':ou'     => $gu['ou'] ?: null,
+                        ':gci'    => $gu['googleCustomerId'],
+                        ':now'    => $now,
+                        ':id'     => $ws['id'],
+                    ]
+                );
+            } else {
+                Database::insert(
+                    'INSERT INTO `Workspace` (userId, planId, status, orgUnitPath, googleCustomerId, renewalDate, createdAt, updatedAt)
+                     VALUES (:uid, :pid, :status, :ou, :gci, :ren, :ca, :ua)',
+                    [
+                        ':uid'    => $uid,
+                        ':pid'    => $planId,
+                        ':status' => $wsStatus,
+                        ':ou'     => $gu['ou'] ?: null,
+                        ':gci'    => $gu['googleCustomerId'],
+                        ':ren'    => $renewalDate,
+                        ':ca'     => $googleCreatedAt,
+                        ':ua'     => $now,
+                    ]
+                );
             }
         }
 
@@ -3253,7 +3359,7 @@ class AdminController
             'total'   => count($googleUsers),
             'created' => $created,
             'updated' => $updated,
-            'message' => "Sync complete: {$created} new accounts added, {$updated} existing records updated.",
+            'message' => "Sync complete: " . count($googleUsers) . " accounts synced with Google Workspace.",
         ]);
     }
 

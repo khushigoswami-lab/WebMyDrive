@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
     Users, TrendingUp, Wallet, CheckCircle2, Clock, XCircle,
     MoreHorizontal, Copy, ExternalLink, UserPlus, Search,
-    ChevronRight, BarChart3, ArrowUpRight, ChevronLeft, Loader2,
+    ChevronRight, BarChart3, ArrowUpRight, ChevronLeft, Loader2, RefreshCw,
     Tag, Plus, X, Link, Eye, Lock, Unlock, ShieldAlert,
     DollarSign, Award, ChevronUp, ArrowDownLeft, CreditCard, Zap,
     MessageSquare, Building, Download, LayoutDashboard
@@ -1222,38 +1222,64 @@ export default function DistributorsPage() {
     const [showAdd, setShowAdd] = useState(false);
     const [selected, setSelected] = useState<Distributor | null>(null);
     const [page, setPage] = useState(1);
+    const [syncing, setSyncing] = useState(false);
     const PAGE_SIZE = 20;
 
+    const fetchDistributors = async (silent = false) => {
+        if (!silent) setLoading(true);
+        try {
+            const data = await api.get("/admin/distributors");
+            const mapped = (data.distributors || []).map((d: any) => ({
+                id: String(d.id),
+                name: d.name ?? d.email,
+                email: d.email,
+                phone: d.phone ?? "",
+                status: (d.status?.toLowerCase() as DistributorStatus) || "pending",
+                referralCode: d.referralCode ?? "",
+                promoCode: d.promoCode ?? undefined,
+                tier: d.tier ?? "Starter",
+                commissionPct: d.commissionPct ?? 10,
+                totalCustomers: d.totalCustomers ?? 0,
+                activeCustomers: d.activeCustomers ?? 0,
+                revenueGeneratedINR: d.revenueGeneratedINR ?? 0,
+                commissionEarnedINR: d.commissionEarnedINR ?? 0,
+                walletBalanceINR: d.walletBalanceINR ?? 0,
+                pendingWithdrawalINR: d.pendingWithdrawalINR ?? 0,
+                revenueThisYearINR: d.revenueThisYearINR ?? 0,
+                joinedAt: d.createdAt ?? new Date().toISOString(),
+                lastActiveAt: d.updatedAt ?? new Date().toISOString(),
+                monthlyBreakdown: d.monthlyBreakdown ?? [],
+                tierProgress: d.tierProgress ?? null,
+            }));
+            setDistributors(mapped);
+        } catch (e) {
+            console.error(e);
+            if (!silent) toast.error("Failed to load distributors");
+        } finally {
+            if (!silent) setLoading(false);
+        }
+    };
+
+    const handleSyncApproved = async () => {
+        setSyncing(true);
+        try {
+            const res: any = await api.post("/admin/distributor-applications/sync-approved", {});
+            const made = (res.created?.length || 0);
+            if (made) {
+                toast.success(`${made} Distributor account${made === 1 ? "" : "s"} synced from approved applications`);
+            } else {
+                toast.success("All approved applicants are synced as active distributors");
+            }
+            await fetchDistributors(true);
+        } catch (e: any) {
+            toast.error(e.message || "Sync failed");
+        } finally {
+            setSyncing(false);
+        }
+    };
+
     useEffect(() => {
-        api.get("/admin/distributors")
-            .then(data => {
-                // Map backend shape → component shape
-                const mapped = (data.distributors || []).map((d: any) => ({
-                    id: String(d.id),
-                    name: d.name ?? d.email,
-                    email: d.email,
-                    phone: d.phone ?? "",
-                    status: (d.status?.toLowerCase() as DistributorStatus) || "pending",
-                    referralCode: d.referralCode ?? "",
-                    promoCode: d.promoCode ?? undefined,
-                    tier: d.tier ?? "Starter",
-                    commissionPct: d.commissionPct ?? 10,
-                    totalCustomers: d.totalCustomers ?? 0,
-                    activeCustomers: d.activeCustomers ?? 0,
-                    revenueGeneratedINR: d.revenueGeneratedINR ?? 0,
-                    commissionEarnedINR: d.commissionEarnedINR ?? 0,
-                    walletBalanceINR: d.walletBalanceINR ?? 0,
-                    pendingWithdrawalINR: d.pendingWithdrawalINR ?? 0,
-                    revenueThisYearINR: d.revenueThisYearINR ?? 0,
-                    joinedAt: d.createdAt ?? new Date().toISOString(),
-                    lastActiveAt: d.updatedAt ?? new Date().toISOString(),
-                    monthlyBreakdown: d.monthlyBreakdown ?? [],
-                    tierProgress: d.tierProgress ?? null,
-                }));
-                setDistributors(mapped);
-            })
-            .catch(console.error)
-            .finally(() => setLoading(false));
+        fetchDistributors();
     }, []);
 
     if (loading) return (
@@ -1333,9 +1359,14 @@ export default function DistributorsPage() {
                     <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributors</h1>
                     <p className="text-xs text-muted-foreground mt-0.5">Manage your reseller partner network</p>
                 </div>
-                <Button onClick={() => setShowAdd(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 self-start">
-                    <UserPlus className="w-4 h-4" /> Add Distributor
-                </Button>
+                <div className="flex items-center gap-2 self-start">
+                    <Button variant="outline" onClick={handleSyncApproved} disabled={syncing} className="gap-2">
+                        <RefreshCw className={cn("w-4 h-4", syncing && "animate-spin")} /> Sync Approved
+                    </Button>
+                    <Button onClick={() => setShowAdd(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2">
+                        <UserPlus className="w-4 h-4" /> Add Distributor
+                    </Button>
+                </div>
             </div>
 
             {/* KPI row */}
