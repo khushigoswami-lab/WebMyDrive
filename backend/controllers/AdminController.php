@@ -230,7 +230,7 @@ class AdminController
         $callerRights      = ConfigService::getEffectiveUserRights($callerId, $callerRole);
         $callerPermissions = ConfigService::getEffectiveRolePermissions($callerId, $callerRole);
 
-        $userWhere = 'u.role != \'SUPERADMIN\'';
+        $userWhere = '1=1';
         $params = [];
 
         if ($search) {
@@ -3162,7 +3162,7 @@ class AdminController
 
         foreach ($googleUsers as $gu) {
             $email = strtolower(trim($gu['username']));
-            if (!$email || !str_ends_with($email, '@webmydrive.com')) continue;
+            if (!$email || !str_contains($email, '@')) continue;
 
             $existing = Database::queryOne(
                 'SELECT id, linkedUserId FROM `ExistingUser` WHERE username = :u',
@@ -3265,7 +3265,6 @@ class AdminController
             "SELECT eu.*, p.name AS planName
              FROM `ExistingUser` eu
              LEFT JOIN `Plan` p ON p.id = eu.activePlanId
-             WHERE eu.username LIKE '%@webmydrive.com'
              ORDER BY eu.status ASC, eu.firstName ASC"
         );
 
