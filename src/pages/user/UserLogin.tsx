@@ -339,7 +339,7 @@ export default function Login() {
                         </h1>
                         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 font-medium">
                             {mode === "login"
-                                ? "Access your Google Workspace & WebMyDrive storage"
+                                ? "Access your workspace & cloud storage"
                                 : mode === "force_change"
                                     ? (isFirstLogin ? `Set a secure password for your @${APP_DOMAIN} account.` : "Please set a new secure password to continue.")
                                     : forgotStep === 1
@@ -368,23 +368,25 @@ export default function Login() {
                         <form onSubmit={handleLogin} className="space-y-4">
                             {/* Email or User ID */}
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">User ID</Label>
+                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">User ID or Email</Label>
                                 <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder="yourname"
+                                        placeholder={username.includes("@") ? "email@domain.com" : "yourname"}
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
+                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
                                         autoComplete="username"
                                         autoFocus
                                         className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
-                                    <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
-                                        @{LOGIN_DOMAIN}
-                                    </span>
+                                    {!username.includes("@") && (
+                                        <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
+                                            @{LOGIN_DOMAIN}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -443,22 +445,24 @@ export default function Login() {
                     {mode === "forgot" && forgotStep === 1 && (
                         <form onSubmit={handleRequestOtp} className="space-y-4">
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your WebMyDrive ID</Label>
+                                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your WebMyDrive ID or Email</Label>
                                 <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-[#0b8fb8] dark:focus-within:border-[#0b8fb8] focus-within:ring-4 focus-within:ring-[#0b8fb8]/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder="yourname"
+                                        placeholder={username.includes("@") ? "email@domain.com" : "yourname"}
                                         value={username}
-                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, "").replace(/@.*/g, ""))}
+                                        onChange={e => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
                                         autoFocus
                                         className="flex-1 min-w-0 h-full pl-3 pr-3 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
-                                    <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
-                                        @{LOGIN_DOMAIN}
-                                    </span>
+                                    {!username.includes("@") && (
+                                        <span className="px-3.5 h-full flex items-center text-sm font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 whitespace-nowrap select-none shrink-0">
+                                            @{LOGIN_DOMAIN}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -667,6 +671,14 @@ export default function Login() {
                                 className="hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
                             >
                                 Back to Home
+                            </button>
+                            <span>•</span>
+                            <button
+                                type="button"
+                                onClick={() => navigate("/admin/login")}
+                                className="hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                            >
+                                Admin Portal
                             </button>
                         </div>
                     </div>

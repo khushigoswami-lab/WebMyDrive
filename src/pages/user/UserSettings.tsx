@@ -93,7 +93,7 @@ type PwTarget = "portal" | "google" | "both";
 function TargetPicker({ value, onChange }: { value: PwTarget; onChange: (v: PwTarget) => void }) {
     const opts: { v: PwTarget; label: string; desc: string }[] = [
         { v: "portal", label: "Portal only",    desc: "WebMyDrive login password" },
-        { v: "google", label: "Google only",    desc: `@${APP_DOMAIN} account` },
+        { v: "google", label: "Workspace only", desc: `@${APP_DOMAIN} account` },
         { v: "both",   label: "Both (keep same)", desc: "Sync both to same password" },
     ];
     return (
@@ -246,10 +246,10 @@ export default function UserSettings() {
             });
             const parts: string[] = [];
             if (res.portalUpdated) parts.push("portal");
-            if (res.googleUpdated) parts.push("Google Workspace");
+            if (res.googleUpdated) parts.push("Workspace account");
             toast.success(`Password updated for: ${parts.join(" & ") || "nothing"}`);
             if (!res.googleUpdated && (pwTarget === "google" || pwTarget === "both")) {
-                toast.warning("Google Workspace password could not be updated — your workspace may not be provisioned yet.");
+                toast.warning("Workspace password could not be updated — your workspace may not be provisioned yet.");
             }
             setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
             setShowCurrentPw(false); setShowNewPw(false); setShowConfirmPw(false);
@@ -347,7 +347,7 @@ export default function UserSettings() {
         try {
             const res = await api.post("/user/drive/trash/restore", { fileId });
             if (res.success) {
-                toast.success(`"${fileName}" restored back to your Google Drive!`);
+                toast.success(`"${fileName}" restored back to your Drive!`);
                 setTrashFiles(prev => prev.filter(f => f.id !== fileId));
             } else {
                 toast.error(res.error || "Failed to restore file");

@@ -27,6 +27,9 @@ import {
     Image,
     Lock,
     Share2,
+    Headset,
+    Phone,
+    ArrowRight,
 } from "lucide-react";
 import {
     Dialog,
@@ -49,13 +52,11 @@ import UserLayout from "@/components/user/UserLayout";
 import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { APP_DOMAIN } from "@/lib/api-config";
+import { APP_DOMAIN, COMPANY_CONFIG } from "@/lib/api-config";
 import { cn } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
-
-import { MIGRATION_TOOL_URL } from "@/lib/migration";
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -85,7 +86,7 @@ const DRIVE_SHORTCUTS = [
 
 const APP_SHORTCUTS = [
     {
-        label: "Google Drive",
+        label: "Drive",
         desc: "Cloud storage",
         icon: FolderOpen,
         href: "https://drive.google.com/drive/home",
@@ -103,7 +104,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-red-500/20",
     },
     {
-        label: "Google Meet",
+        label: "Meet",
         desc: "Video calls",
         icon: Video,
         href: "https://meet.google.com/",
@@ -112,7 +113,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-emerald-500/20",
     },
     {
-        label: "Google Docs",
+        label: "Docs",
         desc: "Word documents",
         icon: FileText,
         href: "https://docs.google.com/document/",
@@ -121,7 +122,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-primary/20",
     },
     {
-        label: "Google Sheets",
+        label: "Sheets",
         desc: "Spreadsheets",
         icon: FileSpreadsheet,
         href: "https://docs.google.com/spreadsheets/",
@@ -130,7 +131,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-emerald-500/20",
     },
     {
-        label: "Google Slides",
+        label: "Slides",
         desc: "Presentations",
         icon: Presentation,
         href: "https://docs.google.com/presentation/",
@@ -139,7 +140,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-amber-500/20",
     },
     {
-        label: "Google Calendar",
+        label: "Calendar",
         desc: "Schedule & events",
         icon: Calendar,
         href: "https://calendar.google.com/",
@@ -148,7 +149,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-brand-magenta/20",
     },
     {
-        label: "Google Contacts",
+        label: "Contacts",
         desc: "Address book",
         icon: Contact,
         href: "https://contacts.google.com/",
@@ -157,7 +158,7 @@ const APP_SHORTCUTS = [
         borderColor: "border-primary/20",
     },
     {
-        label: "Google Photos",
+        label: "Photos",
         desc: "Photos & media",
         icon: Image,
         href: "https://photos.google.com/",
@@ -249,7 +250,16 @@ export default function UserDashboard() {
     };
 
     // ── Storage ───────────────────────────────────────────────────────────────
-    type StorageData = { used: number; limit: number; source?: string; breakdown?: { drive: number; driveTrash: number; mail: number } };
+    type StorageData = {
+        used: number;
+        totalUsed?: number;
+        myDriveUsed?: number;
+        sharedDrivesStorage?: number;
+        sharedDrivesCount?: number;
+        limit: number;
+        source?: string;
+        breakdown?: { drive: number; driveTrash: number; mail: number };
+    };
     const [storageData, setStorageData] = useState<StorageData | null>(() => {
         try {
             const cached = sessionStorage.getItem("wmd_cached_storage");
@@ -279,6 +289,7 @@ export default function UserDashboard() {
     const [show2FAModal, setShow2FAModal] = useState(false);
     const [showReferralModal, setShowReferralModal] = useState(false);
     const [showRenameModal, setShowRenameModal] = useState(false);
+    const [showSupportModal, setShowSupportModal] = useState(false);
 
     useEffect(() => {
         // Load storage independently so it never waits on 2FA check
@@ -325,7 +336,7 @@ export default function UserDashboard() {
             sessionStorage.setItem("wmd_refresh_count", String(res.refreshCount));
             if (res.storage) {
                 setStorageData(prev => ({ ...prev, ...res.storage }));
-                toast.success("Storage data refreshed from Google.");
+                toast.success("Storage data refreshed.");
             } else {
                 toast.info("Workspace data refreshed (storage not available yet).");
             }
@@ -385,7 +396,7 @@ export default function UserDashboard() {
                                         rel="noopener noreferrer"
                                         className="bg-primary-dim text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-primary-dim transition-colors border border-primary flex items-center gap-1.5"
                                     >
-                                        Open Google Drive <ExternalLink className="w-3.5 h-3.5" />
+                                        Open Drive <ExternalLink className="w-3.5 h-3.5" />
                                     </a>
                                 </div>
                             </div>
@@ -404,7 +415,7 @@ export default function UserDashboard() {
                                     <button
                                         onClick={handleRefresh}
                                         disabled={refreshDisabled}
-                                        title={refreshDisabled && !refreshing ? "Daily refresh limit reached" : "Refresh workspace data from Google"}
+                                        title={refreshDisabled && !refreshing ? "Daily refresh limit reached" : "Refresh workspace storage data"}
                                         className={[
                                             "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
                                             refreshDisabled && !refreshing
@@ -468,7 +479,7 @@ export default function UserDashboard() {
                         {/* Storage Used — real data */}
                         <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow h-full">
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground">Storage Used</CardTitle>
+                                <CardTitle className="text-sm font-medium text-muted-foreground">Total Storage Used</CardTitle>
                                 <HardDrive className="h-4 w-4 text-brand-magenta" />
                             </CardHeader>
                             <CardContent>
@@ -483,7 +494,7 @@ export default function UserDashboard() {
                                 </div>
                                 <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
                                 <div className="flex items-center justify-between mt-2">
-                                    <p className="text-xs text-muted-foreground">of {limitBytes > 0 ? formatBytes(limitBytes) : "500.00 GB"}</p>
+                                    <p className="text-xs text-muted-foreground">Total: {formatBytes(usedBytes)} of {limitBytes > 0 ? formatBytes(limitBytes) : "500.00 GB"}</p>
                                     <a
                                         href="https://drive.google.com/drive/quota"
                                         target="_blank"
@@ -493,6 +504,12 @@ export default function UserDashboard() {
                                         View in Drive <ExternalLink className="w-3 h-3" />
                                     </a>
                                 </div>
+                                {((storageData?.sharedDrivesStorage ?? 0) > 0 || (storageData?.myDriveUsed ?? 0) > 0) && (
+                                    <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between text-[11px] text-muted-foreground">
+                                        <span>My Drive: <strong className="text-foreground">{formatBytes(storageData?.myDriveUsed ?? usedBytes)}</strong></span>
+                                        <span>Shared: <strong className="text-foreground">{formatBytes(storageData?.sharedDrivesStorage ?? 0)}</strong> {storageData?.sharedDrivesCount ? `(${storageData.sharedDrivesCount} drives)` : ""}</span>
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
 
@@ -526,28 +543,30 @@ export default function UserDashboard() {
                                     </p>
                                     <p className="text-xs text-muted-foreground mt-1">
                                         {twoFAEnabled === true
-                                            ? "Google 2FA is active. Tap to view backup codes or manage →"
+                                            ? "2-Step Verification is active. Tap to view backup codes or manage →"
                                             : "Account at risk. Tap to configure 2FA safeguards →"}
                                     </p>
                                 </CardContent>
                             </Card>
                         </div>
 
-                        {/* 3rd card: Migrate previous account */}
-                        <a href={MIGRATION_TOOL_URL} target="_blank" rel="noopener noreferrer" className="block group h-full">
+                        {/* 3rd card: Link Your Account */}
+                        <div onClick={() => setShowSupportModal(true)} className="block group h-full">
                             <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
                                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">Migration</CardTitle>
+                                    <CardTitle className="text-sm font-medium text-muted-foreground">Link Your Account</CardTitle>
                                     <ArrowRightLeft className="h-4 w-4 text-primary" />
                                 </CardHeader>
                                 <CardContent>
                                     <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
-                                        Do you need to migrate your previous account? <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                        Do you need to link or migrate your account?
                                     </p>
-                                    <p className="text-xs text-muted-foreground mt-1">Open the migration tool</p>
+                                    <p className="text-xs text-primary font-semibold mt-1.5 flex items-center gap-1 group-hover:underline">
+                                        Contact Support <ArrowRight className="w-3 h-3" />
+                                    </p>
                                 </CardContent>
                             </Card>
-                        </a>
+                        </div>
                     </div>
 
                     {/* Drive Quick Access + Google Apps */}
@@ -560,7 +579,7 @@ export default function UserDashboard() {
                                         <CardTitle className="text-lg flex items-center gap-2">
                                             <FolderOpen className="w-4 h-4 text-primary" /> Drive Quick Access
                                         </CardTitle>
-                                        <CardDescription>Jump directly to sections of your Google Drive</CardDescription>
+                                        <CardDescription>Jump directly to sections of your Drive</CardDescription>
                                     </CardHeader>
                                     <CardContent className="p-0">
                                         <div className="divide-y divide-border">
@@ -592,8 +611,8 @@ export default function UserDashboard() {
                                     <CardHeader className="pb-3">
                                         <div className="flex items-center justify-between">
                                             <div>
-                                                <CardTitle className="text-lg">Google Workspace Apps</CardTitle>
-                                                <CardDescription>Access your Google Workspace applications</CardDescription>
+                                                <CardTitle className="text-lg">Workspace Apps</CardTitle>
+                                                <CardDescription>Access your Workspace applications</CardDescription>
                                             </div>
                                             <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                                                 9 Apps
@@ -811,6 +830,96 @@ export default function UserDashboard() {
                     open={showRenameModal}
                     onOpenChange={setShowRenameModal}
                 />
+
+                {/* Contact Support Dialog for Link / Migrate Account */}
+                <Dialog open={showSupportModal} onOpenChange={setShowSupportModal}>
+                    <DialogContent className="sm:max-w-md bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+                        <DialogHeader>
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0 border border-blue-500/20">
+                                    <Headset className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <DialogTitle className="text-lg font-bold text-foreground">Contact Support</DialogTitle>
+                                    <DialogDescription className="text-xs text-muted-foreground">
+                                        Assisted Account Linking & Migration
+                                    </DialogDescription>
+                                </div>
+                            </div>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-2">
+                            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                                To securely link your existing account or transfer data with zero downtime, our dedicated support engineering team handles the process directly for you.
+                            </p>
+
+                            <div className="space-y-2.5">
+                                {/* WhatsApp */}
+                                <a
+                                    href={COMPANY_CONFIG.whatsappUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center justify-between p-3 rounded-xl border border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-950/20 hover:bg-emerald-100/60 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 flex items-center justify-center text-sm font-bold">
+                                            💬
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Chat on WhatsApp</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.phone}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Chat Now <ExternalLink className="w-3 h-3" />
+                                    </span>
+                                </a>
+
+                                {/* Phone Call */}
+                                <a
+                                    href={`tel:${COMPANY_CONFIG.phoneRaw}`}
+                                    className="flex items-center justify-between p-3 rounded-xl border border-blue-500/20 bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-100/60 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-600 flex items-center justify-center text-sm font-bold">
+                                            📞
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Call Support Hotline</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.phone}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-blue-600 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Call Now <Phone className="w-3 h-3" />
+                                    </span>
+                                </a>
+
+                                {/* Email Support */}
+                                <a
+                                    href={`mailto:${COMPANY_CONFIG.supportEmail}?subject=Assisted%20Account%20Linking%20/%20Migration%20Request`}
+                                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-surface-1 hover:bg-surface-2 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm font-bold">
+                                            ✉️
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Email Support Desk</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.supportEmail}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-primary flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Send Email <Mail className="w-3 h-3" />
+                                    </span>
+                                </a>
+                            </div>
+
+                            <div className="p-2.5 rounded-lg bg-muted/60 text-[11px] text-muted-foreground text-center">
+                                Operating Hours: Monday – Friday, 9:30 AM to 6:30 PM IST
+                            </div>
+                        </div>
+                    </DialogContent>
+                </Dialog>
             </UserLayout>
         </>
     );

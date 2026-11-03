@@ -490,7 +490,7 @@ export default function SubscribeUsernamePage() {
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-              Google Workspace Cloud Storage
+              Workspace Cloud Storage
             </p>
           </div>
           <div className="text-right shrink-0 flex flex-col items-end">
@@ -512,7 +512,7 @@ export default function SubscribeUsernamePage() {
           {/* LEFT COLUMN: Configuration Cards */}
           <div className="lg:col-span-7 space-y-4 sm:space-y-6">
 
-            {/* Card 1: Google Workspace ID Creation */}
+            {/* Card 1: Workspace ID Creation */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none p-4 sm:p-7 transition-all hover:border-slate-300 dark:hover:border-slate-700">
               <div className="flex items-center gap-3 mb-4 sm:mb-6">
                 <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
@@ -520,10 +520,10 @@ export default function SubscribeUsernamePage() {
                 </div>
                 <div>
                   <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display tracking-tight">
-                    Choose your Google Workspace ID
+                    Choose your Workspace ID
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Your primary login and email address for Google Drive & Workspace.
+                    Your primary login and email address for Drive & Workspace.
                   </p>
                 </div>
               </div>
@@ -640,7 +640,7 @@ export default function SubscribeUsernamePage() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                          Active Google Account
+                          Active Workspace Account
                         </p>
                         <p className="font-semibold text-slate-900 dark:text-white text-xs sm:text-base truncate font-sans">
                           {availability.email}
@@ -666,7 +666,7 @@ export default function SubscribeUsernamePage() {
                     Set your account password
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Used to sign in directly to Google Drive, Photos, and Gmail.
+                    Used to sign in directly to Drive, Photos, and Mail.
                   </p>
                 </div>
               </div>
@@ -784,7 +784,7 @@ export default function SubscribeUsernamePage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                      Google Workspace Cloud
+                      Workspace Cloud Storage
                     </span>
                     <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg font-display mt-1">
                       {state.planName}
@@ -1000,9 +1000,9 @@ export default function SubscribeUsernamePage() {
               <div className="w-16 h-16 bg-emerald-500/10 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-6">
                 <Check className="w-8 h-8" />
               </div>
-              <h3 className="text-2xl font-bold text-slate-900 dark:text-white mb-2 font-display">Payment Successful!</h3>
+              <h3 className="text-2xl font-bold text-slate-900 dark:white mb-2 font-display">Payment Successful!</h3>
               <p className="text-slate-600 dark:text-slate-300 text-sm mb-8 leading-relaxed">
-                Your Google Workspace storage account is being provisioned. Credentials will be sent to {state?.email}.
+                Your WebMyDrive storage account is being provisioned. Credentials will be sent to {state?.email}.
               </p>
               <Button
                 onClick={() => (window.location.href = "/user/dashboard")}

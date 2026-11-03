@@ -1,10 +1,13 @@
-import { Trophy, Rocket, Flame } from "lucide-react";
+import { Trophy, Rocket, Flame, Award, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 
 const inr = (n: number) => `₹${Math.max(0, Math.round(n)).toLocaleString("en-IN")}`;
 
-/** Motivational level-up tracker: current tier → next tier, driven by real tier progress data. */
+/**
+ * Motivational level-up tracker:
+ * Clear, simple, and transparently driven by Superadmin commission configuration and total sales.
+ */
 export function LevelProgressCard({ tp, loading }: { tp: any; loading: boolean }) {
     if (loading) return null;
     if (!tp?.current) return null;
@@ -12,88 +15,131 @@ export function LevelProgressCard({ tp, loading }: { tp: any; loading: boolean }
     const tiers: any[] = Array.isArray(tp.tiers) ? tp.tiers : [];
     const current = tp.current;
     const next = tp.nextTier;
-    const overall = Number(tp.progress?.overallPct ?? 0);
-    const newRev = Number(tp.revenue?.newOrders ?? 0);
-    const renRev = Number(tp.revenue?.renewals ?? 0);
-    const newLeft = next ? Number(next.newOrdersThreshold || 0) - newRev : 0;
-    const renLeft = next ? Number(next.renewalThreshold || 0) - renRev : 0;
+    const currentRate = Number(current.ratePct ?? 0);
+    const nextRate = next ? Number(next.ratePct ?? 0) : null;
+
+    const totalRev = Number(tp.revenue?.total ?? ((Number(tp.revenue?.newOrders || 0) + Number(tp.revenue?.renewals || 0))));
+    const targetThreshold = next ? Number(next.threshold || next.newOrdersThreshold || 0) : 0;
+    const needed = Math.max(0, targetThreshold - totalRev);
+    const overall = next && targetThreshold > 0
+        ? Math.min(100, Math.round((totalRev / targetThreshold) * 100))
+        : 100;
+
     const currentIdx = Math.max(0, tiers.findIndex((t) => t.name === current.name));
 
     let message = "";
     if (!next) {
-        message = `You've reached the top level — ${current.name}! Keep going and enjoy ${Number(current.ratePct)}% commission on every sale.`;
+        message = `You've unlocked the highest tier — ${current.name}! You earn ${currentRate}% commission on every customer order.`;
+    } else if (needed === 0) {
+        message = `Congratulations! You have reached the sales target for ${next.name}. Your upgrade to ${nextRate}% commission will reflect shortly.`;
     } else if (overall >= 75) {
-        message = `So close! Only ${inr(Math.max(newLeft, 0))} in new orders and ${inr(Math.max(renLeft, 0))} in renewals to unlock ${next.name}.`;
+        message = `Almost there! Just ${inr(needed)} more in sales this year to upgrade to ${next.name} and earn ${nextRate}% commission!`;
     } else if (overall >= 40) {
-        message = `Great momentum — you're past the halfway mark to ${next.name}. Keep sharing your link!`;
-    } else if (overall > 0) {
-        message = `Good start! Every referral moves you closer to ${next.name} and a higher commission.`;
+        message = `Great momentum! You're past 40% of the target to unlock ${next.name} (${nextRate}% commission). Keep sharing your link!`;
     } else {
-        message = `Your journey starts here. Share your link and make your first sale to begin levelling up to ${next.name}.`;
+        message = `You are earning ${currentRate}% commission. Reach ${inr(targetThreshold)} in total annual sales to unlock ${next.name} (${nextRate}% commission).`;
     }
 
     return (
-        <Card className="border-border shadow-sm overflow-hidden">
-            <div className="h-1 w-full bg-gradient-to-r from-primary via-brand-magenta to-brand-orange" />
+        <Card className="border-border shadow-sm overflow-hidden bg-card">
+            <div className="h-1.5 w-full bg-gradient-to-r from-primary via-brand-magenta to-brand-orange" />
             <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div>
-                        <CardTitle className="flex items-center gap-2 text-base">
+                        <div className="flex items-center gap-2 mb-1">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                Your Partnership Level
+                            </span>
+                        </div>
+                        <CardTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
                             {next ? <Rocket className="w-5 h-5 text-primary" /> : <Trophy className="w-5 h-5 text-amber-500" />}
-                            Your Level: {current.name}
+                            <span>{current.name} Partner</span>
+                            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                {currentRate}% Commission
+                            </span>
                         </CardTitle>
-                        <CardDescription className="mt-1">{message}</CardDescription>
+                        <CardDescription className="mt-1.5 text-sm text-muted-foreground">
+                            {message}
+                        </CardDescription>
                     </div>
+
                     {next && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
-                            <Flame className="w-3.5 h-3.5" /> Next: {next.name} · {Number(next.ratePct)}% commission
-                        </span>
+                        <div className="flex items-center gap-2 self-start rounded-xl px-3 py-1.5 bg-gradient-to-r from-primary/10 to-brand-magenta/10 border border-primary/20">
+                            <Flame className="w-4 h-4 text-primary animate-pulse" />
+                            <div className="text-right">
+                                <p className="text-xs font-semibold text-foreground">Next: {next.name}</p>
+                                <p className="text-[11px] font-bold text-primary">{nextRate}% Commission</p>
+                            </div>
+                        </div>
                     )}
                 </div>
             </CardHeader>
-            <CardContent className="space-y-5">
-                <div>
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-semibold text-foreground">{current.name}</span>
-                        <span className="font-bold text-primary">{next ? `${Math.round(overall)}%` : "MAX"}</span>
-                        <span className="font-semibold text-foreground">{next ? next.name : "🏆"}</span>
-                    </div>
-                    <Progress value={next ? overall : 100} className="h-3" />
-                </div>
 
+            <CardContent className="space-y-5">
+                {/* Single Milestone Progress Bar */}
                 {next && (
-                    <div className="grid sm:grid-cols-2 gap-4">
-                        {[
-                            { label: "New orders", have: newRev, need: Number(next.newOrdersThreshold || 0), pct: Number(tp.progress?.newOrdersPct ?? 0) },
-                            { label: "Renewals", have: renRev, need: Number(next.renewalThreshold || 0), pct: Number(tp.progress?.renewalsPct ?? 0) },
-                        ].map((b) => (
-                            <div key={b.label} className="rounded-lg border border-border bg-surface-2 p-3">
-                                <div className="flex justify-between text-xs mb-1.5">
-                                    <span className="text-muted-foreground">{b.label}</span>
-                                    <span className="font-semibold text-foreground">{inr(b.have)} / {inr(b.need)}</span>
-                                </div>
-                                <Progress value={b.pct} className="h-2" />
-                            </div>
-                        ))}
+                    <div className="p-4 rounded-xl bg-surface-2 border border-border/70 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                            <span className="text-muted-foreground flex items-center gap-1.5">
+                                <Award className="w-3.5 h-3.5 text-primary" />
+                                Annual Sales: <strong className="text-foreground">{inr(totalRev)}</strong>
+                            </span>
+                            <span className="text-primary font-bold">
+                                {overall}% of {inr(targetThreshold)} Goal
+                            </span>
+                        </div>
+                        <Progress value={overall} className="h-2.5 bg-surface-3 [&>div]:bg-gradient-to-r [&>div]:from-primary [&>div]:to-brand-magenta" />
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span>{inr(totalRev)} achieved</span>
+                            <span>{needed > 0 ? `${inr(needed)} remaining to reach ${next.name}` : `Target achieved!`}</span>
+                        </div>
                     </div>
                 )}
 
-                {tiers.length > 1 && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                        {tiers.map((t, i) => (
-                            <span
-                                key={t.name}
-                                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
-                                    i < currentIdx
-                                        ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
-                                        : i === currentIdx
-                                            ? "bg-primary text-primary-foreground border-primary"
-                                            : "bg-muted text-muted-foreground border-border"
-                                }`}
-                            >
-                                {i < currentIdx ? "✓ " : ""}{t.name} · {Number(t.ratePct)}%
-                            </span>
-                        ))}
+                {/* Clear Commission Tier Roadmap */}
+                {tiers.length > 0 && (
+                    <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5">
+                            Commission Tiers Configured by Superadmin
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            {tiers.map((t, i) => {
+                                const isCurrent = t.name === current.name;
+                                const isPassed = i < currentIdx;
+                                const tierThreshold = Number(t.threshold || t.newOrdersThreshold || 0);
+
+                                return (
+                                    <div
+                                        key={t.name}
+                                        className={`p-3 rounded-xl border transition-all ${
+                                            isCurrent
+                                                ? "bg-primary/10 border-primary ring-1 ring-primary/30"
+                                                : isPassed
+                                                    ? "bg-emerald-500/5 border-emerald-500/30"
+                                                    : "bg-surface-2 border-border"
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-1 mb-1">
+                                            <span className="text-xs font-bold text-foreground truncate">
+                                                {t.name}
+                                            </span>
+                                            {isPassed && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                                            {isCurrent && (
+                                                <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-primary text-primary-foreground">
+                                                    You
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-base font-extrabold text-primary">
+                                            {Number(isCurrent ? currentRate : (t.ratePct ?? (t.rate * 100)))}%
+                                        </p>
+                                        <p className="text-[10px] text-muted-foreground truncate mt-0.5">
+                                            {tierThreshold > 0 ? `${inr(tierThreshold)} sales/yr` : "Base level"}
+                                        </p>
+                                    </div>
+                                );
+                            })}
+                        </div>
                     </div>
                 )}
             </CardContent>

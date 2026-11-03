@@ -70,10 +70,20 @@ class DistributorService
         }
 
         $nextTier = $sorted[$currentIdx + 1] ?? null;
-        $rate = (float) ($currentTier['rate'] ?? 0);
+
+        // Honor Superadmin distributor-level commissionPct or tier rate, whichever is higher
+        $tierRatePct = round(((float) ($currentTier['rate'] ?? 0)) * 100, 2);
+        $distCommissionPct = (isset($dist['commissionPct']) && $dist['commissionPct'] !== null && (float)$dist['commissionPct'] > 0)
+            ? (float)$dist['commissionPct']
+            : null;
+        $effectiveRatePct = $distCommissionPct !== null
+            ? max($distCommissionPct, $tierRatePct)
+            : ($tierRatePct > 0 ? $tierRatePct : 10.0);
+        $rate = $effectiveRatePct / 100.0;
 
         $nextNewOrders = $nextTier ? (float) ($nextTier['newOrdersThreshold'] ?? 0) : 0;
         $nextRenewals  = $nextTier ? (float) ($nextTier['renewalThreshold'] ?? 0) : 0;
+        $nextThreshold = $nextTier ? max($nextNewOrders, (float)($nextTier['threshold'] ?? 0)) : 0;
 
         $newOrdersPct = $nextTier && $nextNewOrders > 0
             ? min(100, round(($newOrders / $nextNewOrders) * 100, 1))
@@ -81,16 +91,17 @@ class DistributorService
         $renewalsPct = $nextTier && $nextRenewals > 0
             ? min(100, round(($renewals / $nextRenewals) * 100, 1))
             : ($nextTier ? 100.0 : 100.0);
-        // Overall progress = average of both bars (both must hit 100% to upgrade)
-        $overallPct = $nextTier
-            ? round(($newOrdersPct + $renewalsPct) / 2, 1)
+
+        // Simple, motivating single milestone progress based on total annual revenue
+        $overallPct = $nextTier && $nextThreshold > 0
+            ? min(100.0, round(($totalRev / $nextThreshold) * 100, 1))
             : 100.0;
 
         return [
             'current' => [
                 'name' => $currentTier['name'] ?? $currentName,
                 'rate' => $rate,
-                'ratePct' => round($rate * 100, 2),
+                'ratePct' => $effectiveRatePct,
                 'newOrdersThreshold' => (float) ($currentTier['newOrdersThreshold'] ?? 0),
                 'renewalThreshold' => (float) ($currentTier['renewalThreshold'] ?? 0),
             ],
@@ -100,8 +111,7 @@ class DistributorService
                 'ratePct' => round(((float) ($nextTier['rate'] ?? 0)) * 100, 2),
                 'newOrdersThreshold' => $nextNewOrders,
                 'renewalThreshold' => $nextRenewals,
-                // Legacy single-field for older UI that expected `.threshold`
-                'threshold' => max($nextNewOrders, $nextRenewals),
+                'threshold' => $nextThreshold,
             ] : null,
             'revenue' => [
                 'newOrders' => $newOrders,
@@ -226,11 +236,10 @@ class DistributorService
             $currentTierConfig = $config['tiers'][0];
         }
 
-        if ($currentTierConfig !== null) {
-            $rate = (float) ($currentTierConfig['rate'] ?? 0);
-        } elseif (!empty($dist['commissionPct'])) {
-            $rate = (float) $dist['commissionPct'] / 100.0;
-        } else {
+        $tierRate = $currentTierConfig !== null ? (float) ($currentTierConfig['rate'] ?? 0) : 0;
+        $distRate = !empty($dist['commissionPct']) ? ((float) $dist['commissionPct'] / 100.0) : 0;
+        $rate = max($tierRate, $distRate);
+        if ($rate <= 0) {
             $rate = 0.10;
         }
 

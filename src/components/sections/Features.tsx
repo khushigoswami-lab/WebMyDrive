@@ -23,7 +23,7 @@ const bentoFeatures = [
     iconColor: "text-indigo-600 dark:text-indigo-400",
     iconBg: "bg-indigo-500/10",
     border: "border-indigo-200/60 dark:border-indigo-900/40",
-    stats: "ISO 27001 Certified"
+    stats: "256-Bit SSL Protection"
   },
   {
     colSpan: "lg:col-span-1",

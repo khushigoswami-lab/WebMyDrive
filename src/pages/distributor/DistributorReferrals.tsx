@@ -47,9 +47,13 @@ export default function DistributorReferrals() {
             .catch(console.error);
     }, []);
 
-    // Build the referral link from the live referral code
-    const refCode: string | null = dashData?.referralCode || (dashData?.distributor ? (dashData.distributor as any).referralCode : null);
-    const referralLink = refCode ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${refCode}` : "";
+    // Build the referral link from the live active code (promoCode if assigned, else referralCode)
+    const refCode: string | null =
+        dashData?.promoCode ||
+        (dashData?.distributor as any)?.promoCode ||
+        dashData?.referralCode ||
+        (dashData?.distributor ? (dashData.distributor as any).referralCode : null);
+    const referralLink = refCode ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/plans?ref=${refCode}` : "";
 
     const filtered = referrals.filter(r =>
         filter === "all" || r.status?.toLowerCase() === filter

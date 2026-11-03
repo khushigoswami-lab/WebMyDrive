@@ -156,7 +156,7 @@ export function FAQ() {
               Have a custom enterprise requirement?
             </h3>
             <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-              Our cloud architecture team is available Monday through Saturday to help with custom quotas, migration scripts, and distributor setups.
+              Our cloud architecture team is available Monday through Friday to help with custom quotas, migration scripts, and distributor setups.
             </p>
 
             <a

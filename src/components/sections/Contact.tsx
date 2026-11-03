@@ -74,7 +74,7 @@ export function Contact() {
                 Voice & WhatsApp
               </span>
               <h3 className="font-bold text-slate-900 text-xl mt-3 mb-2">Direct Phone Line</h3>
-              <p className="text-slate-500 text-xs mb-4">Monday through Saturday, 9:30 AM to 6:30 PM IST.</p>
+              <p className="text-slate-500 text-xs mb-4">Monday through Friday, 9:30 AM to 6:30 PM IST.</p>
               <a
                 href={`tel:${COMPANY_CONFIG.phoneRaw}`}
                 className="text-base font-semibold text-emerald-700 hover:text-emerald-900 transition-colors flex items-center gap-1.5"

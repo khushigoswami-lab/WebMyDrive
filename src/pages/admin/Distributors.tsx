@@ -6,7 +6,7 @@ import {
     ChevronRight, BarChart3, ArrowUpRight, ChevronLeft, Loader2, RefreshCw,
     Tag, Plus, X, Link, Eye, Lock, Unlock, ShieldAlert,
     DollarSign, Award, ChevronUp, ArrowDownLeft, CreditCard, Zap,
-    MessageSquare, Building, Download, LayoutDashboard
+    MessageSquare, Building, Download, LayoutDashboard, Edit3
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -52,6 +52,12 @@ interface Distributor {
     lastActiveAt: string;
     monthlyBreakdown: { month: string; earned: number }[];
     tierProgress?: any;
+    bankAccountHolder?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    bankIfscCode?: string;
+    bankAccountType?: "SAVINGS" | "CURRENT" | string;
+    upiId?: string;
 }
 
 
@@ -236,6 +242,168 @@ function PromoCodeDialog({ dist, open, onClose, onAssigned }: {
                         )}
                     </div>
                 )}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+// ── Bank Details Dialog ───────────────────────────────────────────────────────
+function BankDetailsDialog({
+    dist,
+    open,
+    onClose,
+    onUpdated,
+}: {
+    dist: Distributor;
+    open: boolean;
+    onClose: () => void;
+    onUpdated: (bankData: Partial<Distributor>) => void;
+}) {
+    const [bankAccountHolder, setBankAccountHolder] = useState(dist.bankAccountHolder || "");
+    const [bankName, setBankName] = useState(dist.bankName || "");
+    const [bankAccountNumber, setBankAccountNumber] = useState(dist.bankAccountNumber || "");
+    const [bankIfscCode, setBankIfscCode] = useState(dist.bankIfscCode || "");
+    const [bankAccountType, setBankAccountType] = useState<string>(dist.bankAccountType || "SAVINGS");
+    const [upiId, setUpiId] = useState(dist.upiId || "");
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (open) {
+            setBankAccountHolder(dist.bankAccountHolder || "");
+            setBankName(dist.bankName || "");
+            setBankAccountNumber(dist.bankAccountNumber || "");
+            setBankIfscCode(dist.bankIfscCode || "");
+            setBankAccountType(dist.bankAccountType || "SAVINGS");
+            setUpiId(dist.upiId || "");
+        }
+    }, [open, dist]);
+
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const holder = bankAccountHolder.trim();
+        const bank = bankName.trim();
+        const acc = bankAccountNumber.trim();
+        const ifsc = bankIfscCode.trim().toUpperCase();
+
+        if (!holder || !bank || !acc) {
+            toast.error("Account holder, bank name, and account number are required.");
+            return;
+        }
+
+        if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+            toast.error("Invalid IFSC code format (e.g. HDFC0001234)");
+            return;
+        }
+
+        setSaving(true);
+        try {
+            const payload = {
+                bankAccountHolder: holder,
+                bankName: bank,
+                bankAccountNumber: acc,
+                bankIfscCode: ifsc,
+                bankAccountType,
+                upiId: upiId.trim() || undefined,
+            };
+            await api.post(`/admin/distributors/${dist.id}/bank-details`, payload);
+            toast.success(`Bank details updated for ${dist.name}`);
+            onUpdated(payload);
+            onClose();
+        } catch (err: any) {
+            toast.error(err.message || "Failed to update bank details");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+            <DialogContent className="max-w-md">
+                <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2">
+                        <Building className="w-5 h-5 text-primary" /> Manage Bank Details
+                    </DialogTitle>
+                    <DialogDescription>
+                        View or update registered payout bank details for <strong>{dist.name}</strong>.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form onSubmit={handleSave} className="space-y-4 pt-1">
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Account Holder Name *</label>
+                        <Input
+                            placeholder="Full name as registered with bank"
+                            value={bankAccountHolder}
+                            onChange={(e) => setBankAccountHolder(e.target.value)}
+                            required
+                        />
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Bank Name *</label>
+                        <Input
+                            placeholder="e.g. HDFC Bank, ICICI Bank, SBI"
+                            value={bankName}
+                            onChange={(e) => setBankName(e.target.value)}
+                            required
+                        />
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Account Number *</label>
+                        <Input
+                            placeholder="Bank account number"
+                            value={bankAccountNumber}
+                            onChange={(e) => setBankAccountNumber(e.target.value)}
+                            required
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">IFSC Code *</label>
+                            <Input
+                                placeholder="e.g. HDFC0001234"
+                                value={bankIfscCode}
+                                onChange={(e) => setBankIfscCode(e.target.value.toUpperCase())}
+                                maxLength={11}
+                                className="font-mono uppercase"
+                                required
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Account Type</label>
+                            <select
+                                value={bankAccountType}
+                                onChange={(e) => setBankAccountType(e.target.value)}
+                                className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm font-medium focus:outline-none focus:ring-1 focus:ring-ring"
+                            >
+                                <option value="SAVINGS">Savings</option>
+                                <option value="CURRENT">Current</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">UPI ID (Optional)</label>
+                        <Input
+                            placeholder="e.g. partner@upi"
+                            value={upiId}
+                            onChange={(e) => setUpiId(e.target.value)}
+                        />
+                    </div>
+
+                    <div className="flex gap-3 pt-3">
+                        <Button type="button" variant="outline" className="flex-1" onClick={onClose} disabled={saving}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" className="flex-1" disabled={saving}>
+                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                            Save Bank Details
+                        </Button>
+                    </div>
+                </form>
             </DialogContent>
         </Dialog>
     );
@@ -1026,6 +1194,7 @@ function DistributorDrawer({ dist, onClose, onUpdate }: {
 }) {
     const sc = statusCfg[dist.status];
     const [showPromoDialog, setShowPromoDialog] = useState(false);
+    const [showBankDialog, setShowBankDialog] = useState(false);
     const [currentPromoCode, setCurrentPromoCode] = useState<string | undefined>(dist.promoCode);
     const [showPortal, setShowPortal] = useState(false);
 
@@ -1120,6 +1289,50 @@ function DistributorDrawer({ dist, onClose, onUpdate }: {
                                 setCurrentPromoCode(code);
                                 onUpdate(dist.id, { promoCode: code });
                             }}
+                        />
+                    )}
+                </div>
+
+                {/* Bank Account / Payout Details */}
+                <div className="p-6 border-b border-border">
+                    <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Payout Bank Account</p>
+                        <button onClick={() => setShowBankDialog(true)}
+                            className="text-xs text-primary hover:underline flex items-center gap-1 font-medium">
+                            <Building className="w-3.5 h-3.5" /> Manage Bank
+                        </button>
+                    </div>
+                    {dist.bankAccountNumber ? (
+                        <div className="bg-surface-2 rounded-lg p-3.5 border border-border/60 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                                <span className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                                    <Building className="w-4 h-4 text-primary" /> {dist.bankName || "Bank Account"}
+                                </span>
+                                <Badge variant="outline" className="text-[10px] font-mono uppercase bg-primary/5 text-primary border-primary/20">
+                                    {dist.bankAccountType || "SAVINGS"}
+                                </Badge>
+                            </div>
+                            <div className="text-xs text-muted-foreground space-y-0.5">
+                                <p><span className="text-muted-foreground/70">Holder:</span> {dist.bankAccountHolder || dist.name}</p>
+                                <p className="font-mono"><span className="text-muted-foreground/70">A/C:</span> •••• {dist.bankAccountNumber.slice(-4)} <span className="text-[11px] text-muted-foreground/60">({dist.bankAccountNumber})</span></p>
+                                <p className="font-mono"><span className="text-muted-foreground/70">IFSC:</span> {dist.bankIfscCode || "—"}</p>
+                                {dist.upiId && <p><span className="text-muted-foreground/70">UPI:</span> {dist.upiId}</p>}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="rounded-lg border border-dashed border-border p-3 text-center">
+                            <p className="text-xs text-muted-foreground mb-2">No bank account registered yet</p>
+                            <Button size="sm" variant="outline" onClick={() => setShowBankDialog(true)} className="h-7 text-xs gap-1.5">
+                                <Plus className="w-3 h-3" /> Add Bank Details
+                            </Button>
+                        </div>
+                    )}
+                    {showBankDialog && (
+                        <BankDetailsDialog
+                            dist={dist}
+                            open={showBankDialog}
+                            onClose={() => setShowBankDialog(false)}
+                            onUpdated={(bankData) => onUpdate(dist.id, bankData)}
                         />
                     )}
                 </div>
@@ -1250,6 +1463,12 @@ export default function DistributorsPage() {
                 lastActiveAt: d.updatedAt ?? new Date().toISOString(),
                 monthlyBreakdown: d.monthlyBreakdown ?? [],
                 tierProgress: d.tierProgress ?? null,
+                bankAccountHolder: d.bankAccountHolder ?? "",
+                bankName: d.bankName ?? "",
+                bankAccountNumber: d.bankAccountNumber ?? "",
+                bankIfscCode: d.bankIfscCode ?? "",
+                bankAccountType: d.bankAccountType ?? "SAVINGS",
+                upiId: d.upiId ?? "",
             }));
             setDistributors(mapped);
         } catch (e) {
@@ -1331,6 +1550,12 @@ export default function DistributorsPage() {
                 joinedAt: d.createdAt ?? new Date().toISOString(),
                 lastActiveAt: d.updatedAt ?? new Date().toISOString(),
                 monthlyBreakdown: [],
+                bankAccountHolder: "",
+                bankName: "",
+                bankAccountNumber: "",
+                bankIfscCode: "",
+                bankAccountType: "SAVINGS",
+                upiId: "",
             };
             setDistributors((prev) => [newDist, ...prev]);
             toast.success(res.message || `${newDist.name} added successfully`);

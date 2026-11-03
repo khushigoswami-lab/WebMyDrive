@@ -43,8 +43,8 @@ export default function PaymentSuccess() {
 
   const services = [
     { label: "Gmail",         href: "https://mail.google.com",    icon: Mail,      color: "text-red-500" },
-    { label: "Google Drive",  href: "https://drive.google.com",   icon: HardDrive, color: "text-blue-500" },
-    { label: "Google Photos", href: "https://photos.google.com",  icon: Image,     color: "text-green-500" },
+    { label: "Drive",         href: "https://drive.google.com",   icon: HardDrive, color: "text-blue-500" },
+    { label: "Photos",        href: "https://photos.google.com",  icon: Image,     color: "text-green-500" },
   ];
 
   if (!ref) return (

@@ -175,7 +175,7 @@ export default function ReactivateAccount() {
               </div>
 
               <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-amber-700 text-xs">
-                After payment, your portal and Google Workspace access will be restored immediately.
+                After payment, your portal and workspace access will be restored immediately.
               </div>
 
               <Button className="w-full" onClick={handlePay} disabled={paying}>

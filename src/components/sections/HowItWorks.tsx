@@ -1,24 +1,24 @@
 import React from "react";
-import { UserPlus, CreditCard, CloudUpload, Users, Sparkles, ArrowRight, CheckCircle2 } from "lucide-react";
+import { UserCheck, CreditCard, CloudUpload, Sparkles, ArrowRight, CheckCircle2, Globe } from "lucide-react";
 
 const steps = [
   {
     step: "01",
     time: "Instant",
     icon: <CreditCard className="h-6 w-6 text-blue-600" />,
-    title: "Select Storage Tier",
-    description: "Choose from 1 TB to 50 TB combined storage. Transparent INR billing with automated GST-compliant tax invoices.",
-    highlight: "Flexible upgrades",
+    title: "Choose Your Storage Plan",
+    description: "Select your ideal capacity from 500 GB up to 50 TB storage. Transparent INR billing with automated GST-compliant tax invoices.",
+    highlight: "500 GB to 50 TB Plans",
     gradient: "from-blue-500/10 via-indigo-500/5 to-transparent",
     badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
   },
   {
     step: "02",
     time: "30 seconds",
-    icon: <UserPlus className="h-6 w-6 text-indigo-600" />,
-    title: "Create Free Account",
-    description: "Sign up instantly with your business or personal email. No credit card required to begin exploring your portal.",
-    highlight: "Instant access",
+    icon: <UserCheck className="h-6 w-6 text-indigo-600" />,
+    title: "Set Up Your Account",
+    description: "Complete your quick subscription and claim your custom @webmydrive.com ID. Your workspace account is provisioned immediately.",
+    highlight: "Instant Activation",
     gradient: "from-indigo-500/10 via-purple-500/5 to-transparent",
     badgeColor: "bg-indigo-50 text-indigo-700 border-indigo-200",
   },
@@ -27,18 +27,18 @@ const steps = [
     time: "Zero config",
     icon: <CloudUpload className="h-6 w-6 text-cyan-600" />,
     title: "Upload & Sync Files",
-    description: "Seamlessly upload documents, videos, and raw assets. Sync directly through WebMyDrive Workspace native apps or web portal.",
-    highlight: "Blazing fast upload",
+    description: "Seamlessly back up your memories, 4K videos, and raw assets. Sync directly through Drive, Photos, or the web portal.",
+    highlight: "Original Resolution Sync",
     gradient: "from-cyan-500/10 via-blue-500/5 to-transparent",
     badgeColor: "bg-cyan-50 text-cyan-700 border-cyan-200",
   },
   {
     step: "04",
     time: "Real-time",
-    icon: <Users className="h-6 w-6 text-emerald-600" />,
-    title: "Share & Collaborate",
-    description: "Grant granular permissions, generate password-protected expiry links, and collaborate seamlessly across teams.",
-    highlight: "Enterprise security",
+    icon: <Globe className="h-6 w-6 text-emerald-600" />,
+    title: "Access & Share Anywhere",
+    description: "Access your files anytime across your smartphone, tablet, and PC. Share albums and collaborate effortlessly with zero storage limits.",
+    highlight: "Safe & Always Accessible",
     gradient: "from-emerald-500/10 via-teal-500/5 to-transparent",
     badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200",
   },
@@ -65,7 +65,7 @@ export function HowItWorks() {
             </span>
           </h2>
           <p className="text-lg text-slate-600 leading-relaxed">
-            Engineered for zero technical overhead. Transition your team's workflow to enterprise-grade WebMyDrive Workspace storage in minutes.
+            Engineered for zero technical overhead. Get your 500 GB to 50 TB Workspace cloud storage up and running in minutes.
           </p>
         </div>
 

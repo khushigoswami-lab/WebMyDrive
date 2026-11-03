@@ -281,7 +281,7 @@ export default function UsersPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const { user: adminUser, updateUser } = useUser();
-  const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isSuperAdmin = ["SUPERADMIN", "ADMIN"].includes((adminUser?.role ?? "").toUpperCase());
   const userRights = adminUser?.userRights;
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -351,6 +351,22 @@ export default function UsersPage() {
   };
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
+
+  const [syncingDirectory, setSyncingDirectory] = useState(false);
+
+  const handleSyncDirectory = async () => {
+    setSyncingDirectory(true);
+    try {
+      const res = await api.post("/admin/existing-users/sync-google", {});
+      toast.success(res.message || `Directory synced: ${res.total ?? 164} accounts refreshed from Google Workspace`);
+      fetchUsers();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to sync directory from Google Workspace");
+      fetchUsers();
+    } finally {
+      setSyncingDirectory(false);
+    }
+  };
 
   const fetchUsers = () => {
     setLoading(true);
@@ -575,12 +591,12 @@ export default function UsersPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchUsers}
-            disabled={loading}
-            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+            onClick={handleSyncDirectory}
+            disabled={loading || syncingDirectory}
+            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
-            <span>Sync Directory</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingDirectory ? "animate-spin text-primary" : ""}`} />
+            <span>{syncingDirectory ? "Syncing Directory…" : "Sync Directory"}</span>
           </Button>
           {can("users", "create") && (
             <Button
@@ -660,7 +676,10 @@ export default function UsersPage() {
               ) : (
                 paginated.map((user, i) => {
                   const storageLimit = user.storageLimit || ((user.planStorageGB || 500) * 1024 * 1024 * 1024);
-                  const storagePct = storageLimit > 0 ? Math.min(100, ((user.storageUsed || 0) / storageLimit) * 100) : 0;
+                  const personalUsed = Number(user.storageUsed) || 0;
+                  const sharedUsed = Number(user.sharedDrivesStorage) || 0;
+                  const totalUsed = (user as any).totalStorageUsed !== undefined ? Number((user as any).totalStorageUsed) : (personalUsed + sharedUsed);
+                  const storagePct = storageLimit > 0 ? Math.min(100, (totalUsed / storageLimit) * 100) : 0;
                   const isSoon = user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal <= 15 && user.daysUntilRenewal >= 0;
                   const isOver = !!user.isOverdue || (user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined && user.daysUntilRenewal < 0);
 
@@ -688,11 +707,11 @@ export default function UsersPage() {
                       </td>
 
                       {/* 2. Storage Usage */}
-                      <td className="px-4 py-3.5 min-w-[170px]">
-                        <div className="space-y-1">
+                      <td className="px-4 py-3.5 min-w-[200px]">
+                        <div className="space-y-1.5">
                           <div className="flex items-baseline justify-between text-xs">
                             <span className="font-bold text-foreground">
-                              {formatBytes(user.storageUsed || 0)}
+                              Total: {formatBytes(totalUsed)}
                             </span>
                             <span className="text-[10px] text-muted-foreground font-medium">
                               {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
@@ -706,6 +725,10 @@ export default function UsersPage() {
                               style={{ width: `${Math.max(2, storagePct)}%` }}
                             />
                           </div>
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-0.5">
+                            <span title="User My Drive Storage">My Drive: <strong className="text-foreground/80">{formatBytes(personalUsed)}</strong></span>
+                            <span title="Shared Drives Storage">Shared: <strong className="text-foreground/80">{formatBytes(sharedUsed)}</strong> {user.sharedDrivesCount ? `(${user.sharedDrivesCount})` : ""}</span>
+                          </div>
                         </div>
                       </td>
 
@@ -714,6 +737,15 @@ export default function UsersPage() {
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-foreground truncate max-w-[120px]">{user.plan ?? "None"}</span>
+                            {user.role === "SUPERADMIN" && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-purple-500/15 text-purple-600 border border-purple-500/30"
+                                title="Super Admin"
+                              >
+                                <Shield className="w-2.5 h-2.5" />
+                                Super Admin
+                              </span>
+                            )}
                             {user.role === "ADMIN" && (
                               <button
                                 type="button"

@@ -95,7 +95,7 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
         err.message?.includes("PERMISSION_DENIED")
       ) {
         setBackupCodesScopeNeeded(true);
-        toast.error("Google Admin scope required: admin.directory.user.security");
+        toast.error("Admin security scope required: admin.directory.user.security");
       } else {
         toast.error(err.message || "Failed to generate backup codes");
       }
@@ -115,14 +115,14 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
   const downloadBackupCodes = () => {
     if (!backupCodes.length) return;
     const content =
-      `Google Workspace 2-Step Verification Backup Codes\nAccount: ${user?.email}\nGenerated: ${new Date().toLocaleString()}\n\nEach code can only be used once:\n` +
+      `WebMyDrive 2-Step Verification Backup Codes\nAccount: ${user?.email}\nGenerated: ${new Date().toLocaleString()}\n\nEach code can only be used once:\n` +
       backupCodes.map((c, i) => `${i + 1}. ${c}`).join("\n") +
       "\n\nStore these codes in a safe, confidential place.";
     const blob = new Blob([content], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `google-backup-codes-${user?.email}.txt`;
+    a.download = `webmydrive-backup-codes-${user?.email}.txt`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Backup codes downloaded");
@@ -160,7 +160,7 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
                   <ShieldAlert className="w-5 h-5 text-amber-500" />
                 )}
                 <div>
-                  <p className="text-xs font-semibold text-foreground">Google 2-Step Verification</p>
+                  <p className="text-xs font-semibold text-foreground">2-Step Verification</p>
                   <p className="text-[11px] text-muted-foreground font-mono">{user?.email}</p>
                 </div>
               </div>
@@ -180,7 +180,7 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
 
             <p className="text-[11px] text-muted-foreground leading-relaxed">
               {twoFAEnabled === true
-                ? "Your Google Workspace login is protected by 2-Step verification. You will be prompted on your phone or security key when signing in on a new device."
+                ? "Your account login is protected by 2-Step verification. You will be prompted on your phone or security key when signing in on a new device."
                 : "Your account is not protected by 2FA. We strongly recommend turning on 2-Step Verification to safeguard your files and emails."}
             </p>
 
@@ -191,7 +191,7 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-xs transition-colors"
               >
-                {twoFAEnabled === true ? "Manage or Turn Off on Google" : "Enable 2FA on Google"}
+                {twoFAEnabled === true ? "Manage or Turn Off 2FA" : "Enable 2FA"}
                 <ExternalLink className="w-3.5 h-3.5 ml-0.5" />
               </a>
             </div>
@@ -263,10 +263,10 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
                   <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                      Google Admin Security Scope Required
+                      Admin Security Scope Required
                     </p>
                     <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
-                      To view or generate 2FA backup codes via WebMyDrive, the administrator must authorize the security scope, or you can manage them directly on Google:
+                      To view or generate 2FA backup codes via WebMyDrive, the administrator must authorize the security scope, or you can manage them in Security Settings:
                     </p>
                   </div>
                 </div>
@@ -282,7 +282,7 @@ export default function User2FAModal({ open, onOpenChange }: User2FAModalProps) 
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <span>Open Google 2FA Security</span>
+                      <span>Open 2FA Security Settings</span>
                       <ExternalLink className="w-3 h-3 ml-1" />
                     </a>
                   </Button>

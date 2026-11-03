@@ -252,7 +252,7 @@ class UserController
             [':uid' => $userId]
         );
         $userRow = Database::queryOne(
-            'SELECT storageUsed, storageLimit FROM `User` WHERE id = :id',
+            'SELECT storageUsed, storageLimit, sharedDrivesCount, sharedDrivesStorage FROM `User` WHERE id = :id',
             [':id' => $userId]
         );
 
@@ -260,6 +260,9 @@ class UserController
         $planLimitBytes = $planGb > 0
             ? ($planGb * 1024 * 1024 * 1024)
             : ((int)($userRow['storageLimit'] ?? (500 * 1024 * 1024 * 1024)));
+
+        $sharedDrivesBytes = (int)($userRow['sharedDrivesStorage'] ?? 0);
+        $sharedDrivesCount = (int)($userRow['sharedDrivesCount'] ?? 0);
 
         // Try Google Drive API for real user quota
         $wsEmail = $this->resolveWorkspaceEmailForUser((int)$userId);
@@ -271,32 +274,46 @@ class UserController
                     [':used' => $info['used'], ':id' => $userId]
                 );
 
+                    $myDriveBytes = (int)$info['used'];
+                    $totalUsedBytes = $myDriveBytes + $sharedDrivesBytes;
+
                     Response::json([
-                        'used'          => $info['used'],
-                        'limit'         => $planLimitBytes,
-                        'planLimit'     => $planLimitBytes,
-                        'planStorageGB' => $planGb ?: 500,
-                        'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
-                        'breakdown'     => [
+                        'used'                => $totalUsedBytes,
+                        'totalUsed'           => $totalUsedBytes,
+                        'myDriveUsed'         => $myDriveBytes,
+                        'sharedDrivesStorage' => $sharedDrivesBytes,
+                        'sharedDrivesCount'   => $sharedDrivesCount,
+                        'limit'               => $planLimitBytes,
+                        'planLimit'           => $planLimitBytes,
+                        'planStorageGB'       => $planGb ?: 500,
+                        'planName'            => $planRow['planName'] ?? '500GB Cloud Storage',
+                        'breakdown'           => [
                             'drive'      => $info['drive'],
                             'driveTrash' => $info['driveTrash'],
                             'mail'       => $info['mail'],
                         ],
-                        'source'        => 'google',
+                        'source'              => 'google',
                     ]);
                     return;
                 }
             }
 
+        $myDriveBytes = (int) ($userRow['storageUsed'] ?? 0);
+        $totalUsedBytes = $myDriveBytes + $sharedDrivesBytes;
+
         // Fallback: DB-stored values
         Response::json([
-            'used'          => (int) ($userRow['storageUsed'] ?? 0),
-            'limit'         => $planLimitBytes,
-            'planLimit'     => $planLimitBytes,
-            'planStorageGB' => $planGb ?: 500,
-            'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
-            'breakdown'     => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
-            'source'        => 'db',
+            'used'                => $totalUsedBytes,
+            'totalUsed'           => $totalUsedBytes,
+            'myDriveUsed'         => $myDriveBytes,
+            'sharedDrivesStorage' => $sharedDrivesBytes,
+            'sharedDrivesCount'   => $sharedDrivesCount,
+            'limit'               => $planLimitBytes,
+            'planLimit'           => $planLimitBytes,
+            'planStorageGB'       => $planGb ?: 500,
+            'planName'            => $planRow['planName'] ?? '500GB Cloud Storage',
+            'breakdown'           => ['drive' => 0, 'driveTrash' => 0, 'mail' => 0],
+            'source'              => 'db',
         ]);
     }
 

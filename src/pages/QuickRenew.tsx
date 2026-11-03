@@ -383,7 +383,7 @@ export default function QuickRenew() {
                   Renew {details.planName}
                 </h2>
                 <p className="text-xs sm:text-sm text-blue-100 mt-1">
-                  Keep your Google Workspace and {details.storageGB}GB cloud storage active without interruptions.
+                  Keep your workspace and {details.storageGB}GB cloud storage active without interruptions.
                 </p>
               </div>
 

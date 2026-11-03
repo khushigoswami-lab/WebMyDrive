@@ -139,7 +139,7 @@ export default function PortalUsers() {
     api.get("/admin/users?limit=500&skip=0")
       .then(data => {
         const all: PortalUser[] = data.users || [];
-        setUsers(all.filter(u => u.role === "ADMIN"));
+        setUsers(all.filter(u => u.role === "ADMIN" || u.role === "SUPERADMIN"));
       })
       .catch(() => {})
       .finally(() => setLoading(false));

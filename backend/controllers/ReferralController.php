@@ -86,7 +86,7 @@ class ReferralController
 
     public function validatePromoCode(Request $req): void
     {
-        $promoCode = trim((string) ($req->body['promoCode'] ?? ($req->query['code'] ?? ($req->query['promoCode'] ?? ''))));
+        $promoCode = trim((string) ($req->body['promoCode'] ?? ($req->body['code'] ?? ($req->query['code'] ?? ($req->query['promoCode'] ?? '')))));
         $planName  = trim((string) ($req->body['planName'] ?? ($req->query['planName'] ?? '')));
         if (!$planName && !empty($req->query['planId'])) {
             $p = Database::queryOne('SELECT name FROM "Plan" WHERE id = :id', [':id' => (int)$req->query['planId']]);

@@ -306,14 +306,13 @@ export default function ReferralEnginePage() {
                                     placeholder="Rate"
                                     className="h-9 text-sm pr-7"
                                     step={0.5}
-                                    disabled={idx === 0}
                                 />
                                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">%</span>
                             </div>
                         </div>
                     ))}
                     <p className="text-[11px] text-muted-foreground/60 mt-1">
-                        Starter tier always earns 0% commission. A distributor upgrades when BOTH new-orders AND renewal thresholds are met mid-year. At year-end, tier resets to the highest qualifying tier based on annual revenue.
+                        Distributors earn their configured commission rate or tier rate. As annual sales grow, distributors automatically upgrade to higher tiers with increased commission percentages.
                     </p>
                 </div>
 

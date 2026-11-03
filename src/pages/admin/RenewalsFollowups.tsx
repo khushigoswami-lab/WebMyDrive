@@ -143,7 +143,10 @@ export default function RenewalsFollowups() {
 
     const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
     const renewLink = (u as any).quickRenewUrl || `${origin}/renew?user=${u.id}&sig=${(u as any).renewalSig || ""}`;
-    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew your plan directly (no login required):\n${renewLink}\n\nLet us know if you have any questions!`;
+    const personalUsed = Number(u.storageUsed) || 0;
+    const sharedUsed = Number(u.sharedDrivesStorage) || 0;
+    const totalUsed = (u as any).totalStorageUsed !== undefined ? Number((u as any).totalStorageUsed) : (personalUsed + sharedUsed);
+    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Total Storage: ${formatBytes(totalUsed)} / ${formatBytes(u.storageLimit || 0)} (My Drive: ${formatBytes(personalUsed)}, Shared Drives: ${formatBytes(sharedUsed)})\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew your plan directly (no login required):\n${renewLink}\n\nLet us know if you have any questions!`;
 
     window.open(`https://wa.me/${rawNumber}?text=${encodeURIComponent(message)}`, "_blank");
   };
@@ -382,7 +385,11 @@ export default function RenewalsFollowups() {
                 </tr>
               ) : (
                 users.map((u, i) => {
-                  const storagePct = u.storageLimit ? Math.min(100, ((u.storageUsed || 0) / u.storageLimit) * 100) : 0;
+                  const personalUsed = Number(u.storageUsed) || 0;
+                  const sharedUsed = Number(u.sharedDrivesStorage) || 0;
+                  const totalUsed = (u as any).totalStorageUsed !== undefined ? Number((u as any).totalStorageUsed) : (personalUsed + sharedUsed);
+                  const storageLimit = u.storageLimit || 0;
+                  const storagePct = storageLimit ? Math.min(100, (totalUsed / storageLimit) * 100) : 0;
                   const isSoon = u.daysUntilRenewal !== null && u.daysUntilRenewal !== undefined && u.daysUntilRenewal <= 15 && u.daysUntilRenewal >= 0;
                   const isOver = !!u.isOverdue || (u.daysUntilRenewal !== null && u.daysUntilRenewal !== undefined && u.daysUntilRenewal < 0);
 
@@ -428,15 +435,15 @@ export default function RenewalsFollowups() {
                         </div>
                       </td>
 
-                      {/* 3. Personal Storage */}
+                      {/* 3. Total Storage */}
                       <td className="px-4 py-3.5">
                         <div className="space-y-1.5 max-w-[220px]">
                           <div className="flex items-baseline justify-between text-xs">
                             <span className="font-bold text-foreground">
-                              {formatBytes(u.storageUsed || 0)}
+                              Total: {formatBytes(totalUsed)}
                             </span>
                             <span className="text-[11px] text-muted-foreground">
-                              {storagePct.toFixed(1)}% of {formatBytes(u.storageLimit || 0)}
+                              {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
                             </span>
                           </div>
                           <div className="w-full bg-surface-3 rounded-full h-1.5 overflow-hidden">
@@ -446,6 +453,10 @@ export default function RenewalsFollowups() {
                               }`}
                               style={{ width: `${Math.max(3, storagePct)}%` }}
                             />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-0.5">
+                            <span>My Drive: <strong className="text-foreground/80">{formatBytes(personalUsed)}</strong></span>
+                            <span>Shared: <strong className="text-foreground/80">{formatBytes(sharedUsed)}</strong> {u.sharedDrivesCount ? `(${u.sharedDrivesCount})` : ""}</span>
                           </div>
                         </div>
                       </td>

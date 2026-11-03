@@ -110,7 +110,7 @@ export default function UserRenameIdModal({
               <DialogTitle className="text-base font-bold text-foreground">Rename Account ID</DialogTitle>
             </div>
             <DialogDescription className="text-xs text-muted-foreground">
-              Change your primary Google Workspace login email address under @{APP_DOMAIN}.
+              Change your primary Workspace login email address under @{APP_DOMAIN}.
             </DialogDescription>
           </DialogHeader>
 

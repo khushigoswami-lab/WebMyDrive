@@ -304,7 +304,9 @@ class AdminController
             $planGb = (int) ($u['planStorageGB'] ?? 0);
             $storageLimitBytes = (int) ($u['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
             $storageUsedBytes  = (int) ($u['storageUsed'] ?? 0);
-            $storagePct = $storageLimitBytes > 0 ? round(($storageUsedBytes / $storageLimitBytes) * 100, 2) : 0;
+            $sharedDrivesStorageBytes = (int) ($u['sharedDrivesStorage'] ?? 0);
+            $totalStorageUsedBytes = $storageUsedBytes + $sharedDrivesStorageBytes;
+            $storagePct = $storageLimitBytes > 0 ? round(($totalStorageUsedBytes / $storageLimitBytes) * 100, 2) : 0;
 
             $daysUntil = null;
             $isOverdue = false;
@@ -325,10 +327,11 @@ class AdminController
                 'plan'               => $u['planName'] ?? 'None',
                 'planStorageGB'      => $planGb ?: 500,
                 'storageUsed'        => $storageUsedBytes,
+                'totalStorageUsed'   => $totalStorageUsedBytes,
                 'storageLimit'       => $storageLimitBytes,
                 'storagePercent'     => $storagePct,
                 'sharedDrivesCount'  => (int) ($u['sharedDrivesCount'] ?? 0),
-                'sharedDrivesStorage'=> (int) ($u['sharedDrivesStorage'] ?? 0),
+                'sharedDrivesStorage'=> $sharedDrivesStorageBytes,
                 'renewalDate'        => $u['wsRenewalDate'] ?? null,
                 'daysUntilRenewal'   => $daysUntil,
                 'isOverdue'          => $isOverdue,
@@ -2077,7 +2080,8 @@ class AdminController
                     (SELECT COALESCE(SUM(ABS(amount)),0) FROM "DistributorWalletTx" WHERE distributorId = d.id AND status = \'PENDING\') AS pendingWithdrawal,
                     (SELECT pc.code FROM `DistributorPromoCode` dpc
                      JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
-                     WHERE dpc.distributorId = d.id AND dpc.isActive = 1 LIMIT 1) AS promoCode
+                     WHERE dpc.distributorId = d.id AND dpc.isActive = 1
+                     ORDER BY dpc.assignedAt DESC, dpc.id DESC LIMIT 1) AS promoCode
              FROM "Distributor" d
              ORDER BY d.createdAt DESC
              LIMIT :lim OFFSET :off',
@@ -2120,7 +2124,7 @@ class AdminController
                 'status' => strtolower($d['status'] ?? 'active'),
                 'tier' => $d['tier'] ?? null,
                 'commissionPct' => (float) ($d['commissionPct'] ?? 10),
-                'referralCode' => $d['referralCode'],
+                'referralCode' => $d['promoCode'] ?: $d['referralCode'],
                 'promoCode' => $d['promoCode'],
                 'totalCustomers' => (int) $d['totalCustomers'],
                 'activeCustomers' => (int) $d['totalCustomers'],
@@ -2131,6 +2135,12 @@ class AdminController
                 'pendingWithdrawalINR' => (float) $d['pendingWithdrawal'],
                 'joinedAt' => $d['joinDate'] ?? $d['createdAt'],
                 'lastActiveAt' => $d['updatedAt'],
+                'bankAccountHolder' => $d['bankAccountHolder'] ?? null,
+                'bankName'          => $d['bankName'] ?? null,
+                'bankAccountNumber' => $d['bankAccountNumber'] ?? null,
+                'bankIfscCode'      => $d['bankIfscCode'] ?? null,
+                'bankAccountType'   => $d['bankAccountType'] ?? 'SAVINGS',
+                'upiId'             => $d['upiId'] ?? null,
                 'monthlyBreakdown' => $monthly,
                 'tierProgress' => DistributorService::buildTierProgress($d, $distConfig),
                 'createdAt' => $d['createdAt'],
@@ -2726,6 +2736,10 @@ class AdminController
             $existing = Database::queryOne('SELECT id FROM `PromoCode` WHERE code = :c', [':c' => $codeStr]);
             if ($existing) {
                 $promoCodeId = (int) $existing['id'];
+                Database::execute(
+                    'UPDATE `PromoCode` SET status = \'active\', expiresAt = NULL, updatedAt = :now WHERE id = :id',
+                    [':now' => $now, ':id' => $promoCodeId]
+                );
             } else {
                 $promoCodeId = (int) Database::insert(
                     'INSERT INTO `PromoCode` (code, name, discountPercent, applicablePlans, status, usesLimit, usesCount, expiresAt, createdAt, updatedAt)
@@ -2779,6 +2793,40 @@ class AdminController
             'UPDATE `DistributorPromoCode` SET isActive = 0, revokedAt = :now WHERE id = :id',
             [':now' => date('Y-m-d H:i:s'), ':id' => $dpcId]
         );
+
+        Response::json(['success' => true]);
+    }
+
+    public function updateDistributorBankDetails(Request $req): void
+    {
+        $id = (int)($req->params['id'] ?? 0);
+        if (!$id) Response::error('Distributor ID required', 400);
+
+        $dist = Database::queryOne('SELECT id FROM "Distributor" WHERE id = :id', [':id' => $id]);
+        if (!$dist) Response::error('Distributor not found', 404);
+
+        $holder  = trim((string)($req->body['bankAccountHolder'] ?? ''));
+        $bank    = trim((string)($req->body['bankName'] ?? ''));
+        $account = trim((string)($req->body['bankAccountNumber'] ?? ''));
+        $ifsc    = strtoupper(trim((string)($req->body['bankIfscCode'] ?? '')));
+        $type    = in_array($req->body['bankAccountType'] ?? '', ['SAVINGS', 'CURRENT'], true)
+                   ? $req->body['bankAccountType'] : 'SAVINGS';
+        $upi     = trim((string)($req->body['upiId'] ?? '')) ?: null;
+
+        if (!$holder || !$bank || !$account) {
+            Response::error('Account holder, bank name, and account number are required.', 400);
+        }
+
+        Database::execute(
+            'UPDATE "Distributor" SET bankAccountHolder = :h, bankName = :b, bankAccountNumber = :a,
+             bankIfscCode = :i, bankAccountType = :t, upiId = :u, updatedAt = :now WHERE id = :id',
+            [
+                ':h' => $holder, ':b' => $bank, ':a' => $account, ':i' => $ifsc,
+                ':t' => $type, ':u' => $upi, ':now' => date('Y-m-d H:i:s'), ':id' => $id
+            ]
+        );
+
+        AuditService::log('ADMIN_DISTRIBUTOR_BANK_UPDATED', $req->user['userId'] ?? null, null, ['distributorId' => $id]);
 
         Response::json(['success' => true]);
     }
@@ -6408,7 +6456,9 @@ class AdminController
             $planGb = (int) ($r['planStorageGB'] ?? 0);
             $limitBytes = (int) ($r['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
             $usedBytes  = (int) ($r['storageUsed'] ?? 0);
-            $storagePct = $limitBytes > 0 ? round(($usedBytes / $limitBytes) * 100, 2) : 0;
+            $sharedBytes = (int) ($r['sharedDrivesStorage'] ?? 0);
+            $totalUsedBytes = $usedBytes + $sharedBytes;
+            $storagePct = $limitBytes > 0 ? round(($totalUsedBytes / $limitBytes) * 100, 2) : 0;
 
             $daysUntil = null;
             $isOverdue = false;
@@ -6432,10 +6482,11 @@ class AdminController
                 'plan'                => $r['planName'] ?? '500GB Cloud Storage',
                 'planStorageGB'       => $planGb ?: 500,
                 'storageUsed'         => $usedBytes,
+                'totalStorageUsed'    => $totalUsedBytes,
                 'storageLimit'        => $limitBytes,
                 'storagePercent'      => $storagePct,
                 'sharedDrivesCount'   => (int) ($r['sharedDrivesCount'] ?? 0),
-                'sharedDrivesStorage' => (int) ($r['sharedDrivesStorage'] ?? 0),
+                'sharedDrivesStorage' => $sharedBytes,
                 'renewalDate'         => $r['renewalDate'],
                 'daysUntilRenewal'    => $daysUntil,
                 'isOverdue'           => $isOverdue,

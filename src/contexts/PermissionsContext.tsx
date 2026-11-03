@@ -36,7 +36,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   const [permissions, setPermissions] = useState<RolePerms | null>(null);
   const [tick, setTick] = useState(0);
 
-  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isSuperAdmin = ["SUPERADMIN", "ADMIN"].includes((user?.role ?? "").toUpperCase());
 
   useEffect(() => {
     if (!user?.role || isSuperAdmin) return; // SUPERADMIN needs no config

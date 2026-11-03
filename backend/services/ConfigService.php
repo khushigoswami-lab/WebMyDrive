@@ -218,7 +218,7 @@ class ConfigService
 
     public static function getEffectiveUserRights(?int $userId = null, string $role = 'USER'): array
     {
-        if (strtoupper($role) === 'SUPERADMIN') {
+        if (in_array(strtoupper($role), ['SUPERADMIN', 'ADMIN'], true)) {
             $all = self::defaultUserRightsConfig();
             foreach ($all as $k => $v) {
                 $all[$k] = true;
@@ -243,7 +243,7 @@ class ConfigService
 
     public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array
     {
-        if (strtoupper($role) === 'SUPERADMIN') {
+        if (in_array(strtoupper($role), ['SUPERADMIN', 'ADMIN'], true)) {
             $allModules = [
                 'dashboard', 'users', 'googleUsers', 'plans', 'orders',
                 'referralEngine', 'vouchers', 'distributors', 'distributorApplications',

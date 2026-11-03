@@ -69,7 +69,8 @@ class DistributorController
         $promoRow = Database::queryOne(
             'SELECT pc.code FROM `DistributorPromoCode` dpc
              JOIN `PromoCode` pc ON pc.id = dpc.promoCodeId
-             WHERE dpc.distributorId = :id AND dpc.isActive = 1 LIMIT 1',
+             WHERE dpc.distributorId = :id AND dpc.isActive = 1
+             ORDER BY dpc.assignedAt DESC, dpc.id DESC LIMIT 1',
             [':id' => $distributorId]
         );
 
@@ -80,6 +81,7 @@ class DistributorController
         }
 
         $tierProgress = DistributorService::buildTierProgress($dist, $config);
+        $resolvedPromoCode = $promoRow['code'] ?? $activeLink['code'] ?? null;
 
         Response::json([
             'distributor' => [
@@ -92,12 +94,15 @@ class DistributorController
                 'revenueThisYear' => (float) ($dist['revenueThisYear'] ?? 0),
                 'newOrdersRevenueThisYear' => (float) ($dist['newOrdersRevenueThisYear'] ?? 0),
                 'renewalRevenueThisYear' => (float) ($dist['renewalRevenueThisYear'] ?? 0),
-                'commissionRate' => $tierProgress['current']['rate'] ?? 0,
-                'commissionRatePct' => $tierProgress['current']['ratePct'] ?? 0,
+                'commissionRate' => $tierProgress['current']['rate'] ?? 0.10,
+                'commissionRatePct' => $tierProgress['current']['ratePct'] ?? 10,
+                'commissionPct' => $tierProgress['current']['ratePct'] ?? 10,
                 'totalCustomers' => $custCount,
                 'totalSales' => $salesCount,
                 'totalCommission' => $commission,
-                'referralCode' => $activeLink['code'],
+                'referralCode' => $resolvedPromoCode ?: $activeLink['code'],
+                'originalReferralCode' => $activeLink['code'],
+                'promoCode' => $resolvedPromoCode,
                 'entityType'        => $dist['entityType']        ?? null,
                 'panNumber'         => $dist['panNumber']         ?? null,
                 'gstin'             => $dist['gstin']             ?? null,
@@ -110,7 +115,7 @@ class DistributorController
             ],
             'tierProgress' => $tierProgress,
             'nextTier' => $tierProgress['nextTier'],
-            'promoCode' => $promoRow['code'] ?? null,
+            'promoCode' => $resolvedPromoCode,
             'promoDiscounts' => $config['promoDiscounts'] ?? [],
             'payoutConfig' => $config['payoutConfig'] ?? ['tdsEnabled' => false, 'tdsRate' => 10, 'minPayoutAmount' => 5000],
             'userToken' => $userToken,

@@ -104,7 +104,7 @@ $adminOnly = [
 ];
 $superAdminOnly = [
     [AuthMiddleware::class, 'authenticate'],
-    AuthMiddleware::authorize(['SUPERADMIN']),
+    AuthMiddleware::authorize(['SUPERADMIN', 'ADMIN']),
 ];
 $managementAccess = AuthMiddleware::managementOnly();
 
@@ -187,6 +187,8 @@ $router->get('/api/admin/user-codes', [AdminController::class, 'getUserCodesAll'
 $router->get('/api/admin/distributors/:id/promo-codes', [AdminController::class, 'getDistributorPromoCodes'], $adminOnly);
 $router->post('/api/admin/distributors/:id/promo-code', [AdminController::class, 'assignDistributorPromoCode'], $adminOnly);
 $router->delete('/api/admin/distributors/:id/promo-code/:dpcId', [AdminController::class, 'revokeDistributorPromoCode'], $adminOnly);
+$router->post('/api/admin/distributors/:id/bank-details', [AdminController::class, 'updateDistributorBankDetails'], $adminOnly);
+$router->put('/api/admin/distributors/:id/bank-details', [AdminController::class, 'updateDistributorBankDetails'], $adminOnly);
 $router->get('/api/admin/validate-ou-path', [AdminController::class, 'validateOuPath'], $adminOnly);
 $router->post('/api/admin/users/:id/assign-distributor', [AdminController::class, 'assignUserToDistributor'], $adminOnly);
 $router->post('/api/admin/users/:id/assign-referrer', [AdminController::class, 'assignReferrer'], $adminOnly);
@@ -237,7 +239,7 @@ $router->post('/api/admin/google-connection/test',          [AdminController::cl
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [
     [AuthMiddleware::class, 'authenticate'],
-    AuthMiddleware::authorize(['SUPERADMIN']),
+    AuthMiddleware::authorize(['SUPERADMIN', 'ADMIN']),
 ];
 $router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $superAdminOnly);
 $router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $superAdminOnly);
@@ -344,6 +346,10 @@ $router->get('/api/distributor/earnings', [DistributorController::class, 'getEar
 $router->get('/api/distributor/promo-codes', [DistributorController::class, 'getPromoCodeHistory'], $auth);
 $router->get('/api/distributor/settings', [DistributorController::class, 'getSettings'], $auth);
 $router->patch('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
+$router->post('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
+$router->put('/api/distributor/settings', [DistributorController::class, 'updateSettings'], $auth);
+$router->post('/api/distributor/bank-details', [DistributorController::class, 'updateSettings'], $auth);
+$router->put('/api/distributor/bank-details', [DistributorController::class, 'updateSettings'], $auth);
 
 // ── Payout email actions (signed links — no login) ──────────────────────────
 $router->get('/api/payout/email-action/:action/:id', [DistributorController::class, 'emailPayoutAction']);

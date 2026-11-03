@@ -93,13 +93,13 @@ export default function DistributorDashboard() {
 
     const dist = data.distributor;
     const tierProgress = data.tierProgress ?? null;
-    const currentTier = tierProgress?.current ?? { name: dist.tier || "Starter", ratePct: 0 };
-    const promoCode: string | null = data.promoCode ?? null;
+    const currentTier = tierProgress?.current ?? { name: dist.tier || "Starter", ratePct: dist.commissionPct || 10 };
+    const refCode: string = data.referralCode || (dist as any).referralCode || `DIST${dist.id}`;
+    const promoCode: string | null = data.promoCode || dist.promoCode || refCode;
     const promoDiscounts: Record<string, number> = data.promoDiscounts ?? {};
     const walletBal = Number(dist?.walletBalance) || 0;
     const availablePayout = Math.max(0, walletBal - 2000);
-    const refCode: string = data.referralCode || (dist as any).referralCode || `DIST${dist.id}`;
-    const refLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/ref/${refCode}`;
+    const refLink = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/plans?ref=${promoCode || refCode}`;
     const recentActivity = history.slice(0, 5);
     const tierBadgeClass = (name: string) => {
         const n = (name || "").toLowerCase();
@@ -131,7 +131,7 @@ export default function DistributorDashboard() {
                                     {currentTier.name || dist.tier || "Starter"} Tier
                                 </span>
                                 <span className="text-white/85 text-sm">
-                                    Commission: <strong>{Number(currentTier.ratePct ?? dist.commissionRatePct ?? 0)}%</strong>
+                                    Commission: <strong>{Number(currentTier.ratePct || dist.commissionPct || dist.commissionRatePct || 10)}%</strong>
                                 </span>
                             </div>
                         </div>
@@ -244,21 +244,6 @@ export default function DistributorDashboard() {
                     </Card>
                 </div>
 
-                {/* Ongoing Inquiries Placeholder */}
-                <Card className="border-dashed border-border">
-                    <CardHeader>
-                        <div className="flex items-center gap-2">
-                            <MessageSquare className="w-5 h-5 text-muted-foreground" />
-                            <CardTitle className="text-base text-muted-foreground">Ongoing Inquiries</CardTitle>
-                        </div>
-                        <CardDescription>Track customer inquiries and follow-ups here.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="py-8 text-center text-sm text-muted-foreground">
-                            Inquiry tracking is coming soon. This section will show open tickets from your customers.
-                        </div>
-                    </CardContent>
-                </Card>
 
                 {/* Monthly Commission Trend */}
                 <Card className="border-border">

@@ -200,7 +200,7 @@ export default function AccountActivatePage() {
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-sm mx-auto leading-relaxed">
               {step === "find" && "Enter the billing email address you used during payment to retrieve your subscription."}
-              {step === "setup" && "Choose your Google Workspace username and set a secure login password."}
+              {step === "setup" && "Choose your workspace username and set a secure login password."}
               {step === "done" && "Your enterprise cloud storage account is active and provisioned!"}
             </p>
           </div>
@@ -408,14 +408,14 @@ export default function AccountActivatePage() {
                       Account Activated Successfully!
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                      Save your credentials below to access Google Drive and your portal.
+                      Save your credentials below to access Drive and your portal.
                     </p>
                   </div>
 
                   <div className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left space-y-3">
                     <div>
                       <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                        Google Workspace Login
+                        Workspace Login
                       </p>
                       <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm">
                         <span className="text-sm font-mono font-bold text-slate-900 break-all">
@@ -455,7 +455,7 @@ export default function AccountActivatePage() {
                   </div>
 
                   <p className="text-xs text-slate-400">
-                    💡 You can use these credentials to log in natively to Google Drive, Photos, and Gmail.
+                    💡 You can use these credentials to log in directly to Drive, Photos, and Mail.
                   </p>
 
                   <Button
