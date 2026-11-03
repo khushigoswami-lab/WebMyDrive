@@ -32,7 +32,6 @@ export function Navbar() {
   const scrollToPricing = () => scrollToSection("pricing");
 
   const navLinks = [
-    { name: "Features", onClick: () => scrollToSection("features") },
     { name: "How It Works", onClick: () => scrollToSection("how-it-works") },
     { name: "Pricing", onClick: scrollToPricing },
     { name: "FAQ", onClick: () => scrollToSection("faq") },
@@ -40,20 +39,26 @@ export function Navbar() {
   ];
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 transition-all duration-300 px-3 sm:px-6 lg:px-8 pt-3">
+    <header className="fixed top-0 left-0 right-0 z-40 transition-all duration-300 px-3 sm:px-6 lg:px-8 pt-4 sm:pt-5 overflow-visible">
       <nav
-        className={`max-w-7xl mx-auto transition-all duration-300 rounded-2xl ${
+        className={`max-w-7xl mx-auto transition-all duration-300 rounded-2xl overflow-visible relative ${
           scrolled
             ? "bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800/90 shadow-[0_8px_32px_rgba(0,0,0,0.08)] px-5 py-2.5"
             : "bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl border border-slate-200/70 dark:border-slate-800/70 shadow-sm px-5 py-3.5"
         }`}
       >
-        <div className="flex justify-between items-center">
+        <div className="flex justify-between items-center overflow-visible">
           <div
-            className="flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02]"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.03] overflow-visible relative z-20 py-0"
+            onClick={() => {
+              if (location.pathname === "/") {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              } else {
+                navigate("/");
+              }
+            }}
           >
-            <WmdLogo size="sm" />
+            <WmdLogo size="header" headerOverflow />
           </div>
 
           {/* Desktop Nav Links */}

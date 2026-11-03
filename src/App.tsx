@@ -91,6 +91,24 @@ function RefCapture() {
   return null;
 }
 
+function ScrollToTop() {
+  const { pathname, state } = useLocation();
+
+  useEffect(() => {
+    // If navigation passed a specific scrollTo target, don't override it
+    if ((state as { scrollTo?: string } | null)?.scrollTo) {
+      return;
+    }
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: "instant",
+    });
+  }, [pathname, state]);
+
+  return null;
+}
+
 function ComingSoon({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full min-h-[60vh] text-center gap-3 p-8">
@@ -109,6 +127,7 @@ const App = () => (
       <Sonner richColors position="top-right" />
       <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || "337424619711-d1c8p7gkvn2d61h72o91l24t12j6v2n7.apps.googleusercontent.com"}>
         <BrowserRouter basename="/">
+          <ScrollToTop />
           <RefCapture />
           <ThemeProvider>
             <UserProvider>

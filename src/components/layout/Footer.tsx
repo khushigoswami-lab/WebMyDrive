@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Facebook, Twitter, Linkedin, Instagram, ShieldCheck, CheckCircle2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { WmdLogo } from "@/components/WmdLogo";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { COMPANY_CONFIG } from "@/lib/api-config";
@@ -37,14 +37,25 @@ const LEGAL_CONTENT: Record<LegalKey, { title: string; body: string[] }> = {
 
 export function Footer() {
   const [legal, setLegal] = useState<LegalKey | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (location.pathname === "/") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      navigate("/");
+    }
   };
 
   const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+    if (location.pathname === "/") {
+      const el = document.getElementById(id);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth" });
+      }
+    } else {
+      navigate("/", { state: { scrollTo: id } });
     }
   };
 
@@ -73,7 +84,7 @@ export function Footer() {
             <div className="flex flex-wrap items-center gap-3 mb-8 text-xs font-semibold text-slate-400">
               <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
                 <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                ISO 27001 Certified
+                Enterprise Cloud Powered
               </span>
               <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -129,17 +140,13 @@ export function Footer() {
             </h4>
             <ul className="space-y-3 text-sm text-slate-400">
               <li>
-                <Link to="/resell" className="text-emerald-400 hover:text-emerald-300 transition-colors font-medium">
+                <Link
+                  to="/resell"
+                  onClick={() => window.scrollTo({ top: 0, left: 0, behavior: "instant" })}
+                  className="text-emerald-400 hover:text-emerald-300 transition-colors font-medium"
+                >
                   Become a Distributor
                 </Link>
-              </li>
-              <li>
-                <button
-                  onClick={() => scrollToSection("features")}
-                  className="hover:text-blue-400 transition-colors text-left"
-                >
-                  WebMyDrive Workspace Synergy
-                </button>
               </li>
               <li>
                 <button
@@ -150,7 +157,11 @@ export function Footer() {
                 </button>
               </li>
               <li>
-                <Link to="/login" className="hover:text-blue-400 transition-colors">
+                <Link
+                  to="/login"
+                  onClick={() => window.scrollTo({ top: 0, left: 0, behavior: "instant" })}
+                  className="hover:text-blue-400 transition-colors"
+                >
                   Distributor & User Portal
                 </Link>
               </li>
