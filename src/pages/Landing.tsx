@@ -3,9 +3,7 @@ import { useLocation } from "react-router-dom";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { Hero } from "@/components/sections/Hero";
-import { TrustedBy } from "@/components/sections/TrustedBy";
 import { Stats } from "@/components/sections/Stats";
-import { Features } from "@/components/sections/Features";
 import { HowItWorks } from "@/components/sections/HowItWorks";
 import { Pricing } from "@/components/sections/Pricing";
 import { FAQ } from "@/components/sections/FAQ";
@@ -33,9 +31,7 @@ export default function Landing() {
       <Navbar />
       <main className="flex-1">
         <Hero />
-        <TrustedBy />
         <Stats />
-        <Features />
         <HowItWorks />
         <Pricing />
         <FAQ />
