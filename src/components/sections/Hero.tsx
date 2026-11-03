@@ -197,7 +197,7 @@ export function Hero() {
   const slide = HERO_SLIDES[currentSlide];
 
   return (
-    <section className="relative pt-20 pb-10 md:pt-24 md:pb-12 overflow-hidden bg-gradient-to-b from-slate-50 via-white to-rose-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <section className="relative pt-32 pb-10 sm:pt-36 md:pt-40 md:pb-12 lg:pt-44 overflow-hidden bg-gradient-to-b from-slate-50 via-white to-rose-50/20 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       {/* Background Lighting Meshes with Warm Sunset & Sky Aura */}
       <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-rose-500/10 via-amber-400/15 to-blue-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
       <div className="absolute top-1/4 -left-48 w-96 h-96 bg-rose-400/15 rounded-full blur-3xl pointer-events-none -z-10" />
