@@ -9,8 +9,8 @@ export function TrustedBy() {
     },
     {
       icon: <ShieldCheck className="w-5 h-5 text-indigo-500" />,
-      label: "ISO/IEC 27001",
-      sub: "Certified Security",
+      label: "Enterprise Cloud Infrastructure",
+      sub: "Enterprise Scalability",
     },
     {
       icon: <FileCheck className="w-5 h-5 text-emerald-500" />,
@@ -39,7 +39,7 @@ export function TrustedBy() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-            Trusted by 10,000+ Founders, Creative Studios & Enterprises Across India
+            Trusted by 100+ Founders, Creative Studios & Enterprises Across India
           </p>
         </div>
 

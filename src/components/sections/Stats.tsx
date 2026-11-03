@@ -1,9 +1,9 @@
-import { Users2, HardDrive, Award } from "lucide-react";
+import { Users2, HardDrive, ShieldCheck } from "lucide-react";
 
 const stats = [
   {
     icon: Users2,
-    value: "10,000+",
+    value: "100+",
     label: "Active Team Seats",
     detail: "Businesses & Professionals across India",
     color: "from-blue-500 to-sky-400",
@@ -11,17 +11,17 @@ const stats = [
   },
   {
     icon: HardDrive,
-    value: "2.4 PB+",
+    value: "1 PB+",
     label: "Cloud Storage Managed",
     detail: "High-speed NVMe edge acceleration",
     color: "from-sky-400 to-teal-400",
     glow: "rgba(14,165,233,0.25)"
   },
   {
-    icon: Award,
-    value: "ISO 27001",
-    label: "Security Standard",
-    detail: "AES-256 at rest & TLS 1.3 in transit",
+    icon: ShieldCheck,
+    value: "99.9%",
+    label: "Uptime Reliability",
+    detail: "Enterprise high-availability cloud infrastructure",
     color: "from-indigo-400 to-purple-400",
     glow: "rgba(99,102,241,0.25)"
   },
