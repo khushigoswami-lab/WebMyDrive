@@ -7,16 +7,11 @@ import {
   Upload,
   Loader2,
   Check,
-  TrendingUp,
-  Receipt,
-  LayoutDashboard,
   Wallet,
-  ShieldCheck,
   Building2,
   FileText,
   UserCheck,
   ArrowRight,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -160,108 +155,11 @@ export default function ResellPage() {
     }
   }
 
-  const partnerPerks = [
-    {
-      icon: TrendingUp,
-      title: "Up to 35% Recurring Margins",
-      desc: "Earn generous margins on every client subscription and recurring renewal across tiered commission brackets.",
-      color: "text-blue-600 bg-blue-50 border-blue-100",
-    },
-    {
-      icon: Receipt,
-      title: "18% GST Invoicing Included",
-      desc: "Provide your business clients with transparent GST-compliant invoices with Input Tax Credit (ITC) eligibility.",
-      color: "text-emerald-600 bg-emerald-50 border-emerald-100",
-    },
-    {
-      icon: LayoutDashboard,
-      title: "Dedicated Partner Portal",
-      desc: "Manage customer seats, track activations, generate custom promo codes, and inspect payouts in real time.",
-      color: "text-indigo-600 bg-indigo-50 border-indigo-100",
-    },
-    {
-      icon: Wallet,
-      title: "Direct Weekly Payouts",
-      desc: "Seamless, hassle-free automated commission settlements directly to your registered bank account or UPI ID.",
-      color: "text-sky-600 bg-sky-50 border-sky-100",
-    },
-  ];
-
-  const tiers = [
-    { name: "Starter", margin: "20%", requirement: "1 – 10 Seats", badge: "Entry Level" },
-    { name: "Silver", margin: "25%", requirement: "11 – 25 Seats", badge: "Growing" },
-    { name: "Gold", margin: "30%", requirement: "26 – 50 Seats", badge: "High Volume" },
-    { name: "Platinum", margin: "35%", requirement: "50+ Seats", badge: "Enterprise" },
-  ];
-
   return (
     <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-[#f8fbff]">
       <Navbar />
 
       <main className="flex-1 pt-28 sm:pt-32 pb-24">
-        {/* Hero Section */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center mb-14">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs sm:text-sm font-semibold mb-6 shadow-sm">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            <span>Official WebMyDrive Partner & Distributor Program</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight mb-5">
-            Become a WebMyDrive <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Distributor</span>
-          </h1>
-
-          <p className="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed mb-10">
-            Resell high-capacity cloud storage to your business clients, IT customers, creative studios, and enterprises.
-            Unlock predictable recurring revenue with full tax compliance.
-          </p>
-
-          {/* Perks Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-left mb-12">
-            {partnerPerks.map((p, idx) => (
-              <div
-                key={idx}
-                className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm hover:shadow-md transition-all duration-200"
-              >
-                <div className={cn("w-11 h-11 rounded-xl flex items-center justify-center border mb-4", p.color)}>
-                  <p.icon className="w-5 h-5" />
-                </div>
-                <h3 className="font-bold text-slate-900 text-base mb-2">{p.title}</h3>
-                <p className="text-slate-500 text-xs sm:text-sm leading-relaxed">{p.desc}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Tier Overview Bar */}
-          <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-blue-950 text-white rounded-2xl p-6 sm:p-8 border border-slate-800 shadow-md text-left">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-              <div>
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" /> Commission Tier Structure
-                </h3>
-                <p className="text-slate-400 text-xs sm:text-sm">
-                  Your commission percentage automatically scales as your client base expands.
-                </p>
-              </div>
-              <span className="text-xs px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 font-semibold self-start md:self-auto">
-                Automatic Level-Ups
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-              {tiers.map((t, i) => (
-                <div key={i} className="bg-white/5 border border-white/10 rounded-xl p-4">
-                  <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>{t.name}</span>
-                    <span className="text-[10px] uppercase font-bold text-blue-300">{t.badge}</span>
-                  </div>
-                  <div className="text-2xl font-black text-white mb-1">{t.margin}</div>
-                  <div className="text-[11px] text-slate-400">{t.requirement}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
         {/* Form Container or Success View */}
         <section className="max-w-3xl mx-auto px-4 sm:px-6">
           {submitted ? (
@@ -296,10 +194,12 @@ export default function ResellPage() {
             </motion.div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-8">
-              <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-slate-900">Distributor Onboarding Application</h2>
-                <p className="text-slate-500 text-sm mt-1">
-                  Complete the verification and KYC steps below to apply.
+              <div className="text-center mb-10">
+                <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-2">
+                  Become a WebMyDrive Distributor
+                </h1>
+                <p className="text-slate-500 text-sm max-w-md mx-auto">
+                  Complete the verification and onboarding application below.
                 </p>
               </div>
 
