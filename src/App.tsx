@@ -37,6 +37,7 @@ import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
 import QuickRenew from "./pages/QuickRenew";
+import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
@@ -142,6 +143,11 @@ const App = () => (
                 <Route path="/subscribe/:planSlug/username" element={<SubscribeUsername />} />
                 <Route path="/payment/success" element={<PaymentSuccess />} />
                 <Route path="/resell" element={<Resell />} />
+                <Route path="/privacy" element={<LegalPage initialDoc="privacy" />} />
+                <Route path="/terms" element={<LegalPage initialDoc="terms" />} />
+                <Route path="/security" element={<LegalPage initialDoc="security" />} />
+                <Route path="/refund-policy" element={<LegalPage initialDoc="terms" />} />
+                <Route path="/legal" element={<LegalPage initialDoc="privacy" />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
                 <Route path="/renew" element={<QuickRenew />} />
