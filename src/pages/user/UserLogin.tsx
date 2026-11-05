@@ -269,13 +269,12 @@ export default function Login() {
 
     // ── Render ─────────────────────────────────────────────────────────────────
     return (
-        <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
-            {/* Tech grid pattern & subtle ambient glow */}
-            <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
-            <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#0b8fb8]/10 dark:bg-[#0b8fb8]/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-[#c0246a]/10 dark:bg-[#c0246a]/15 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="absolute top-1/3 left-1/2 w-72 h-72 bg-[#fda02f]/10 dark:bg-[#fda02f]/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-gradient-to-br from-[#F0F9FF] via-[#FFF5F9] to-[#FFF8F0] dark:from-slate-950 dark:via-slate-950 dark:to-slate-900 font-sans">
+            {/* Brand ambient wash — cyan / magenta / orange (matches logo strip) */}
+            <div className="absolute inset-0 bg-[linear-gradient(to_right,#1eb2e308_1px,transparent_1px),linear-gradient(to_bottom,#c0246a08_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
+            <div className="absolute -top-24 right-0 w-[28rem] h-[28rem] bg-[#1eb2e3]/20 dark:bg-[#1eb2e3]/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-28 left-0 w-[26rem] h-[26rem] bg-[#c0246a]/18 dark:bg-[#c0246a]/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#fda02f]/16 dark:bg-[#fda02f]/12 rounded-full blur-3xl pointer-events-none" />
 
             {/* Top theme switch */}
             <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
@@ -325,7 +324,7 @@ export default function Login() {
                                     <WmdLogo size="md" />
                                 </div>
                             ) : (
-                                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#0b8fb8] to-[#c0246a] text-white shadow-lg shadow-[#0b8fb8]/25 flex items-center justify-center">
+                                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1eb2e3] via-[#c0246a] to-[#fda02f] text-white shadow-lg shadow-[#c0246a]/25 flex items-center justify-center">
                                     <KeyRound className="w-7 h-7" />
                                 </div>
                             )}
@@ -423,7 +422,7 @@ export default function Login() {
 
                             <Button
                                 type="submit"
-                                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-extrabold text-base shadow-lg shadow-[#0b8fb8]/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
+                                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f] hover:brightness-110 text-white font-extrabold text-base shadow-lg shadow-[#c0246a]/30 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50 disabled:scale-100 flex items-center justify-center gap-2 cursor-pointer mt-2"
                                 disabled={loading}
                             >
                                 {loading ? (
@@ -486,7 +485,7 @@ export default function Login() {
                             <div className="pt-1 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f] hover:brightness-110 text-white font-bold text-base shadow-lg shadow-[#c0246a]/30 transition-all cursor-pointer"
                                     disabled={loading || !username.trim()}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send OTP"}
@@ -571,7 +570,7 @@ export default function Login() {
                             <div className="pt-1 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f] hover:brightness-110 text-white font-bold text-base shadow-lg shadow-[#c0246a]/30 transition-all cursor-pointer"
                                     disabled={loading}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Reset Password"}
@@ -644,7 +643,7 @@ export default function Login() {
                             <div className="pt-2 flex flex-col gap-2.5">
                                 <Button
                                     type="submit"
-                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#0b8fb8] via-[#8a3a8e] to-[#c0246a] hover:from-[#1eb2e3] hover:to-[#e0488a] text-white font-bold text-base shadow-lg shadow-[#0b8fb8]/25 transition-all cursor-pointer"
+                                    className="w-full h-12 rounded-xl bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f] hover:brightness-110 text-white font-bold text-base shadow-lg shadow-[#c0246a]/30 transition-all cursor-pointer"
                                     disabled={loading}
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save & Continue"}

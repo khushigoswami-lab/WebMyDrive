@@ -123,7 +123,7 @@ export function Navbar() {
     },
     {
       title: "Flexible Storage Capacity",
-      desc: "Scalable cloud pools from 500GB up to 50TB",
+      desc: "Scalable cloud pools from 500GB up to 100TB",
       icon: HardDrive,
       color: "text-[#FFB323]",
       bg: "bg-amber-50",

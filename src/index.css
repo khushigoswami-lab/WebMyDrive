@@ -474,12 +474,38 @@ html.panel-theme main h1 { font-weight: 800; letter-spacing: -0.03em; }
 html.panel-theme :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 html.panel-theme table { font-variant-numeric: tabular-nums; }
 
-/* Tinted canvas so white cards float above it */
-.app-canvas {
-  background:
-    radial-gradient(900px 420px at 0% 0%, hsl(var(--primary) / 0.10), transparent 60%),
-    radial-gradient(700px 380px at 100% 0%, hsl(var(--brand-magenta) / 0.07), transparent 60%),
-    hsl(var(--surface-2));
+/* Brand portal canvas — same hero background + logo colours across admin / user / distributor */
+.app-canvas,
+.portal-shell {
+  background-color: #f7f8fc;
+  background-image: url("/hero_background.png");
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  background-attachment: scroll; /* fixed breaks iOS / mobile scroll */
+}
+@media (min-width: 768px) {
+  .app-canvas,
+  .portal-shell {
+    background-attachment: fixed;
+  }
+}
+html.panel-theme.dark .app-canvas,
+html.panel-theme.dark .portal-shell {
+  background-color: hsl(var(--surface-2));
+  background-image:
+    linear-gradient(rgba(11, 15, 20, 0.88), rgba(11, 15, 20, 0.92)),
+    url("/hero_background.png");
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  background-attachment: scroll;
+}
+@media (min-width: 768px) {
+  html.panel-theme.dark .app-canvas,
+  html.panel-theme.dark .portal-shell {
+    background-attachment: fixed;
+  }
 }
 
 /* Cards (shared <Card> + ad-hoc cards) */

@@ -157,7 +157,7 @@ export default function ResellPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-[#f8fbff]">
+    <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 portal-shell">
       <Navbar />
 
       <main className="flex-1 pt-28 sm:pt-32 pb-24">

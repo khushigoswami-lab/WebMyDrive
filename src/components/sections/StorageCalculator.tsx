@@ -16,62 +16,43 @@ interface Tier {
 
 const tiers: Tier[] = [
   {
-    storageTB: 1,
-    label: "1 TB",
-    wmdMonthly: 499,
-    competitorMonthly: 1100,
-    photosK: 350,
-    videoHrs: 250,
-    docsK: 500,
-  },
-  {
-    storageTB: 2,
-    label: "2 TB",
-    wmdMonthly: 799,
-    competitorMonthly: 1950,
-    photosK: 700,
-    videoHrs: 500,
-    docsK: 1000,
-    badge: "Popular for Freelancers",
+    storageTB: 0.5,
+    label: "500GB",
+    wmdMonthly: 330,
+    competitorMonthly: 550,
+    photosK: 175,
+    videoHrs: 125,
+    docsK: 250,
   },
   {
     storageTB: 5,
-    label: "5 TB",
-    wmdMonthly: 1499,
+    label: "5TB",
+    wmdMonthly: 550,
     competitorMonthly: 4200,
     photosK: 1800,
     videoHrs: 1250,
     docsK: 2500,
-    badge: "Most Popular for Studios",
-  },
-  {
-    storageTB: 10,
-    label: "10 TB",
-    wmdMonthly: 2699,
-    competitorMonthly: 7800,
-    photosK: 3600,
-    videoHrs: 2500,
-    docsK: 5000,
-    badge: "Enterprise Recommended",
-  },
-  {
-    storageTB: 20,
-    label: "20 TB",
-    wmdMonthly: 4999,
-    competitorMonthly: 14500,
-    photosK: 7200,
-    videoHrs: 5000,
-    docsK: 10000,
+    badge: "Most Popular",
   },
   {
     storageTB: 50,
-    label: "50 TB",
-    wmdMonthly: 11999,
-    competitorMonthly: 34000,
+    label: "50TB",
+    wmdMonthly: 1000,
+    competitorMonthly: 14500,
     photosK: 18000,
     videoHrs: 12500,
     docsK: 25000,
-    badge: "Custom Agency Capacity",
+    badge: "Studios & Teams",
+  },
+  {
+    storageTB: 100,
+    label: "100TB",
+    wmdMonthly: 1650,
+    competitorMonthly: 34000,
+    photosK: 36000,
+    videoHrs: 25000,
+    docsK: 50000,
+    badge: "Enterprise Capacity",
   },
 ];
 
@@ -84,7 +65,7 @@ function formatInr(val: number): string {
 }
 
 export function StorageCalculator() {
-  const [selectedIndex, setSelectedIndex] = useState(2); // 5 TB default
+  const [selectedIndex, setSelectedIndex] = useState(1); // 5TB default
   const active = tiers[selectedIndex];
 
   // Annual calculation
@@ -157,10 +138,10 @@ export function StorageCalculator() {
               </div>
 
               {/* Storage Tier Selectors */}
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                 {tiers.map((t, idx) => (
                   <button
-                    key={t.storageTB}
+                    key={t.label}
                     type="button"
                     onClick={() => setSelectedIndex(idx)}
                     className={`py-3 px-2 rounded-2xl text-center font-bold text-sm transition-all duration-200 ${selectedIndex === idx
@@ -185,8 +166,8 @@ export function StorageCalculator() {
                   className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
                 />
                 <div className="flex justify-between text-[11px] font-semibold text-slate-400 mt-2">
-                  <span>1 TB</span>
-                  <span>50 TB+</span>
+                  <span>500GB</span>
+                  <span>100TB</span>
                 </div>
               </div>
             </div>

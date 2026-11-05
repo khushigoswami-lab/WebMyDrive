@@ -486,7 +486,7 @@ export function RenewalFollowupModal({
           <div className="space-y-1">
             <Label className="text-xs font-semibold text-muted-foreground">Add Interaction / Call Note</Label>
             <Textarea
-              placeholder="e.g. Spoke to client on call. They requested an invoice for 2TB yearly plan. Scheduled follow-up on Friday..."
+              placeholder="e.g. Spoke to client on call. They requested an invoice for 5TB yearly plan. Scheduled follow-up on Friday..."
               value={note}
               onChange={e => setNote(e.target.value)}
               className="bg-surface-2 border-border text-xs min-h-[70px] resize-y"

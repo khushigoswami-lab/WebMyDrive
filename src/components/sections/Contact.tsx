@@ -197,14 +197,6 @@ export function Contact() {
               </div>
             </div>
 
-            <div className="shrink-0 flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
-              <Button
-                className="w-full sm:w-auto h-12 px-8 rounded-full bg-gradient-to-r from-[#F20B78] via-[#9B2DEF] to-[#0EA5E9] text-white font-bold text-sm shadow-[0_10px_26px_-4px_rgba(242,11,120,0.45)] hover:shadow-[0_14px_32px_-4px_rgba(242,11,120,0.58)] hover:scale-[1.02] transition-all border-0 cursor-pointer"
-                onClick={() => (window.location.href = `mailto:${COMPANY_CONFIG.supportEmail}?subject=Enterprise%20Storage%20Inquiry`)}
-              >
-                Inquire for Enterprise Plan
-              </Button>
-            </div>
           </div>
         </ScaleReveal>
       </div>

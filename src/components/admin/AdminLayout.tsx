@@ -323,10 +323,10 @@ export default function AdminLayout() {
 
 
   // ── Sidebar shell (desktop) ──────────────────────────────────────────────
-  const sidebarBg = "brand-accent-top bg-gradient-to-b from-card to-surface-2 border-r border-border";
+  const sidebarBg = "brand-accent-top bg-card/85 backdrop-blur-md border-r border-border";
 
   return (
-    <div className="flex h-screen bg-surface-2 overflow-hidden">
+    <div className="flex h-screen portal-shell overflow-hidden">
 
       {/* ══ Desktop Sidebar ══════════════════════════════════════════════════ */}
       <motion.aside
@@ -445,7 +445,7 @@ export default function AdminLayout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
 
         {/* ── Top bar ──────────────────────────────────────────────────────── */}
-        <header className="h-14 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 flex items-center justify-between px-4 md:px-6 shrink-0 gap-4">
+        <header className="h-14 border-b border-border bg-card/75 backdrop-blur-md supports-[backdrop-filter]:bg-card/65 flex items-center justify-between px-4 md:px-6 shrink-0 gap-4">
 
           {/* LEFT: Mobile Toggle & Title */}
           <div className="flex items-center gap-3 min-w-0">

@@ -23,8 +23,8 @@ const steps = [
     icon: CreditCard,
     title: "Choose Your Storage Plan",
     description:
-      "Select your ideal capacity from 500 GB up to 50 TB storage. Transparent INR billing with automated GST-compliant tax invoices.",
-    highlight: "500 GB to 50 TB Plans",
+      "Select your ideal capacity from 500 GB up to 100 TB storage. Transparent INR billing with automated GST-compliant tax invoices.",
+    highlight: "500 GB to 100 TB Plans",
     accentHex: "#F20B78",
     topBar: "from-[#F20B78] to-[#FF6B9D]",
     iconBox:
@@ -36,7 +36,7 @@ const steps = [
     previewBg: "bg-[#FFF5F9]/80 border-[#F20B78]/15",
     previewContent: (
       <div className="flex items-center justify-between gap-1.5">
-        {["500GB", "2TB", "10TB", "50TB"].map((tier, idx) => (
+        {["500GB", "5TB", "50TB", "100TB"].map((tier, idx) => (
           <span
             key={tier}
             className={`px-2 py-1 rounded-lg text-[11px] font-extrabold tracking-tight ${idx === 1
@@ -219,7 +219,7 @@ export function HowItWorks() {
             </span>
           </h2>
           <p className="text-[15px] sm:text-[17px] font-medium text-[#334155] leading-relaxed max-w-2xl mx-auto">
-            Engineered for zero technical overhead. Get your 500 GB to 50 TB
+            Engineered for zero technical overhead. Get your 500 GB to 100 TB
             Workspace cloud storage up and running in minutes.
           </p>
         </motion.div>
@@ -334,7 +334,7 @@ export function HowItWorks() {
               <span className="w-7 h-7 rounded-full bg-[#FFFBEB] text-[#D97706] flex items-center justify-center">
                 <HardDrive className="w-4 h-4" />
               </span>
-              <span>Up to 50 TB Instant Pool</span>
+              <span>Up to 100 TB Instant Pool</span>
             </span>
           </div>
 
@@ -343,7 +343,7 @@ export function HowItWorks() {
             onClick={scrollToPricing}
             className="group px-6 py-2.5 rounded-full bg-gradient-to-r from-[#F20B78] via-[#9B2DEF] to-[#159DEB] text-white text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 shadow-[0_6px_20px_rgba(242,11,120,0.3)] hover:shadow-[0_8px_24px_rgba(242,11,120,0.42)] hover:scale-[1.02] transition-all flex items-center gap-2 cursor-pointer border-0"
           >
-            <span>Start Step 01 Now</span>
+            <span>Let's Begin</span>
             <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
           </button>
         </motion.div>

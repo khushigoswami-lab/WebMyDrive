@@ -1296,7 +1296,7 @@ export function Hero() {
                     viewBox="0 0 1536 1024"
                     preserveAspectRatio="xMaxYMid meet"
                     role="img"
-                    aria-label="WebMyDrive Cloud Storage Almost Full - Couple checking smartphone storage full alert with 500 GB to 50 TB cloud backup"
+                    aria-label="WebMyDrive Cloud Storage Almost Full - Couple checking smartphone storage full alert with 500 GB to 100 TB cloud backup"
                     className="w-full h-auto max-h-[540px] lg:max-h-[calc(100vh-115px)] xl:max-h-[calc(100vh-108px)] select-none pointer-events-none overflow-visible"
                   >
                     <defs>

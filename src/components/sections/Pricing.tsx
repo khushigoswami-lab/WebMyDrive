@@ -103,7 +103,7 @@ export function Pricing() {
     if (!plans || plans.length === 0) return null;
     const bestSeller = plans.find((p) => p.isBestSeller);
     if (bestSeller) return bestSeller.id;
-    // Default to the 5 TB Professional plan (index 1) if available
+    // Default to the 5TB Professional plan (index 1) if available
     return plans.length > 1 ? plans[1].id : plans[0].id;
   }, [plans]);
 

@@ -194,13 +194,13 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
 
 
     return (
-        <div className="flex bg-surface-2 min-h-screen font-sans text-foreground">
+        <div className="flex portal-shell min-h-screen font-sans text-foreground">
 
             {/* Desktop Sidebar */}
             <motion.aside
                 animate={{ width: collapsed ? 64 : 240 }}
                 transition={{ type: "spring", bounce: 0, duration: 0.3 }}
-                className="hidden lg:flex flex-col brand-accent-top bg-gradient-to-b from-card to-surface-2 border-r border-border h-screen sticky top-0 z-30 shrink-0 overflow-hidden"
+                className="hidden lg:flex flex-col brand-accent-top bg-card/85 backdrop-blur-md border-r border-border h-screen sticky top-0 z-30 shrink-0 overflow-hidden"
             >
                 {renderSidebarContent()}
             </motion.aside>
@@ -209,7 +209,7 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
             <main className="flex-1 flex flex-col min-h-screen min-w-0">
 
                 {/* Desktop Top Bar */}
-                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 sticky top-0 z-20 gap-3">
+                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card/75 backdrop-blur-md supports-[backdrop-filter]:bg-card/65 sticky top-0 z-20 gap-3">
 
 
 
