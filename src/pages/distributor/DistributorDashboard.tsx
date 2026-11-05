@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { copyToClipboard } from "@/lib/utils";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 export default function DistributorDashboard() {
     const [data, setData] = useState<any>(null);
@@ -145,6 +146,7 @@ export default function DistributorDashboard() {
                 <LevelProgressCard tp={tierProgress} loading={false} />
 
                 {/* Promo Code Card */}
+                <FadeUp>
                 <Card className="border-border shadow-sm">
                     <CardHeader className="pb-3">
                         <div className="flex items-center gap-2">
@@ -189,8 +191,10 @@ export default function DistributorDashboard() {
                         )}
                     </CardContent>
                 </Card>
+                </FadeUp>
 
                 {/* Quick Actions */}
+                <FadeUp delay={0.05}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <Button variant="outline" className="h-12 gap-2 justify-start"
                         disabled={!promoCode}
@@ -211,16 +215,20 @@ export default function DistributorDashboard() {
                         </Link>
                     </Button>
                 </div>
+                </FadeUp>
 
                 {/* KPI Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <Card className="border-border shadow-sm">
+                <StaggerContainer staggerDelay={0.08} className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <StaggerItem>
+                    <Card className="border-border shadow-sm h-full">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Wallet Balance</p>
                             <p className="text-2xl font-bold text-foreground mt-2">Rs {walletBal.toLocaleString("en-IN")}</p>
                         </CardContent>
                     </Card>
-                    <Card className="border-border shadow-sm">
+                    </StaggerItem>
+                    <StaggerItem>
+                    <Card className="border-border shadow-sm h-full">
                         <CardContent className="p-5 relative">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Available Payout</p>
                             <p className="text-2xl font-bold text-green-600 mt-2">Rs {availablePayout.toLocaleString("en-IN")}</p>
@@ -230,22 +238,28 @@ export default function DistributorDashboard() {
                             )}
                         </CardContent>
                     </Card>
-                    <Card className="border-border shadow-sm">
+                    </StaggerItem>
+                    <StaggerItem>
+                    <Card className="border-border shadow-sm h-full">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Customers</p>
                             <p className="text-2xl font-bold text-foreground mt-2">{dist?.totalCustomers ?? 0}</p>
                         </CardContent>
                     </Card>
-                    <Card className="border-border shadow-sm">
+                    </StaggerItem>
+                    <StaggerItem>
+                    <Card className="border-border shadow-sm h-full">
                         <CardContent className="p-5">
                             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Commission</p>
                             <p className="text-2xl font-bold text-foreground mt-2">Rs {(Number(dist?.totalCommission) || 0).toLocaleString("en-IN")}</p>
                         </CardContent>
                     </Card>
-                </div>
+                    </StaggerItem>
+                </StaggerContainer>
 
 
                 {/* Monthly Commission Trend */}
+                <FadeUp>
                 <Card className="border-border">
                     <CardHeader>
                         <div className="flex items-center gap-2">
@@ -273,6 +287,7 @@ export default function DistributorDashboard() {
                         </ResponsiveContainer>
                     </CardContent>
                 </Card>
+                </FadeUp>
 
                 {/* Recent Customer Activity */}
                 {recentActivity.length > 0 && (
@@ -314,6 +329,7 @@ export default function DistributorDashboard() {
                 )}
 
                 {/* Full Sales History */}
+                <FadeUp>
                 <Card className="border-border">
                     <CardHeader>
                         <CardTitle>Sales History</CardTitle>
@@ -353,6 +369,7 @@ export default function DistributorDashboard() {
                         )}
                     </CardContent>
                 </Card>
+                </FadeUp>
             </div>
         </DistributorLayout>
     );

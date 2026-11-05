@@ -21,6 +21,7 @@ import { getApiUrl } from "@/lib/api";
 import { APP_DOMAIN } from "@/lib/api-config";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { FadeUp } from "@/components/animations";
 
 type Eligibility =
   | { status: "idle" }
@@ -194,14 +195,16 @@ export default function ResellPage() {
             </motion.div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-8">
-              <div className="text-center mb-10">
-                <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-2">
-                  Become a WebMyDrive Distributor
-                </h1>
-                <p className="text-slate-500 text-sm max-w-md mx-auto">
-                  Complete the verification and onboarding application below.
-                </p>
-              </div>
+              <FadeUp>
+                <div className="text-center mb-10">
+                  <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-2">
+                    Become a WebMyDrive Distributor
+                  </h1>
+                  <p className="text-slate-500 text-sm max-w-md mx-auto">
+                    Complete the verification and onboarding application below.
+                  </p>
+                </div>
+              </FadeUp>
 
               {/* Step 1: Account Gate */}
               <Card
@@ -546,20 +549,22 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-6 sm:p-8">
-      <div className="flex items-start gap-4 mb-6">
-        <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 font-bold shrink-0">
-          <Icon className="w-5 h-5" />
+    <FadeUp>
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-6 sm:p-8">
+        <div className="flex items-start gap-4 mb-6">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 font-bold shrink-0">
+            <Icon className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 leading-snug">
+              {number}. {title}
+            </h2>
+            {subtitle && <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-relaxed">{subtitle}</p>}
+          </div>
         </div>
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 leading-snug">
-            {number}. {title}
-          </h2>
-          {subtitle && <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-relaxed">{subtitle}</p>}
-        </div>
+        {children}
       </div>
-      {children}
-    </div>
+    </FadeUp>
   );
 }
 

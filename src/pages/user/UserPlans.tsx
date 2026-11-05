@@ -19,6 +19,7 @@ import { MONTHLY_BASE_PRICES, roundDiscountedPrice, getShortPlanName } from "@/l
 import "./plans-light.css";
 import { APP_DOMAIN } from "@/lib/api-config";
 import { cn } from "@/lib/utils";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 
 interface Plan {
@@ -846,9 +847,12 @@ export default function UserPlans() {
     // ── Purchase flow content (new users / no active plan) ────────────────────
     const plansContent = (
         <div className="w-full space-y-6 pb-24">
+            <FadeUp>
             {billingToggle}
+            </FadeUp>
 
             {/* Referral input */}
+            <FadeUp delay={0.05}>
             <div className="flex flex-col items-center justify-center py-2">
                 <div className="flex items-center justify-center min-h-[40px]">
                     {discount?.isBannerOnly ? (
@@ -877,6 +881,7 @@ export default function UserPlans() {
                     )}
                 </div>
             </div>
+            </FadeUp>
 
             {/* Plans grid */}
             <div className="plan-grid-wrapper pt-2">
@@ -885,14 +890,15 @@ export default function UserPlans() {
                 ) : error ? (
                     <div className="text-center py-24" style={{ color: "#ef4444" }}>{error}</div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                    <StaggerContainer staggerDelay={0.08} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                         {plans.map((plan) => {
                             const features = parseFeatures(plan.features);
                             const originalPrice = originalPriceFor(plan);
                             const finalPrice = discountedPrice(plan);
 
                             return (
-                                <div key={plan.id} className="plan-card rounded-xl flex flex-col overflow-hidden transition-all duration-200" style={{ background: "var(--plan-card-bg, white)", border: "1px solid var(--plan-card-border, #e2e8f0)" }}>
+                                <StaggerItem key={plan.id}>
+                                <div className="plan-card rounded-xl flex flex-col overflow-hidden transition-all duration-200 h-full" style={{ background: "var(--plan-card-bg, white)", border: "1px solid var(--plan-card-border, #e2e8f0)" }}>
                                     <div className="plan-card-header text-center p-5 pb-4" style={{ background: "var(--plan-card-header-bg, #f8fafc)", borderBottom: "1px solid var(--plan-card-border, #e2e8f0)" }}>
                                         <h3 className="font-bold text-lg uppercase tracking-wider" style={{ color: "var(--plan-card-title, #1e293b)" }}>{plan.name}</h3>
                                     </div>
@@ -934,12 +940,14 @@ export default function UserPlans() {
                                         </ul>
                                     </div>
                                 </div>
+                                </StaggerItem>
                             );
                         })}
-                    </div>
+                    </StaggerContainer>
                 )}
             </div>
 
+            <FadeUp>
             <div className="mt-16 mb-8 text-center py-10">
                 <p className="text-2xl font-normal text-slate-700 dark:text-slate-200">Ready to get started with Google Workspace?</p>
                 <p className="text-lg mt-4 text-slate-600 dark:text-slate-400">Choose a plan above to subscribe and activate your account</p>
@@ -947,6 +955,7 @@ export default function UserPlans() {
                     Already purchased, click here to Activate the account
                 </a>
             </div>
+            </FadeUp>
         </div>
     );
 

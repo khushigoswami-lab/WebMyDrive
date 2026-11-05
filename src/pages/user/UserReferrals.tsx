@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 const MAX_CHANGES = 2;
 
@@ -146,28 +147,30 @@ export default function UserReferrals() {
                 </div>
 
                 {/* Stats */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <StaggerContainer stagger={0.08} threshold="top 90%" className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {[
                         { label: "Total Wallet Credits", value: `₹${walletBalance.toFixed(2)}`, icon: Wallet, color: "text-green-600", bg: "bg-green-100 dark:bg-green-900/30" },
                         { label: "Successful Referrals", value: `${totalReferrals}`, icon: Users, color: "text-primary", bg: "bg-primary/10" },
                         { label: "Credit Rate", value: "5%", icon: TrendingUp, color: "text-brand-magenta", bg: "bg-brand-magenta/10 dark:bg-brand-magenta/30" }
                     ].map((stat, i) => (
-                        <Card key={i} className="border-border shadow-sm">
-                            <CardContent className="p-6 flex items-center gap-4">
-                                <div className={`w-12 h-12 rounded-full flex items-center justify-center ${stat.bg}`}>
-                                    <stat.icon className={`w-6 h-6 ${stat.color}`} />
-                                </div>
-                                <div>
-                                    <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
-                                    <p className="text-2xl font-bold text-foreground">{stat.value}</p>
-                                </div>
-                            </CardContent>
-                        </Card>
+                        <StaggerItem key={i}>
+                            <Card className="border-border shadow-sm h-full">
+                                <CardContent className="p-6 flex items-center gap-4">
+                                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${stat.bg}`}>
+                                        <stat.icon className={`w-6 h-6 ${stat.color}`} />
+                                    </div>
+                                    <div>
+                                        <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
+                                        <p className="text-2xl font-bold text-foreground">{stat.value}</p>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        </StaggerItem>
                     ))}
-                </div>
+                </StaggerContainer>
 
                 {/* Referral Code + Customize */}
-                <div className="grid gap-6 md:grid-cols-2">
+                <FadeUp threshold="top 85%" className="grid gap-6 md:grid-cols-2">
                     {/* My Referral Code */}
                     <Card className="border-border shadow-sm relative overflow-hidden h-full">
                         <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
@@ -417,10 +420,11 @@ export default function UserReferrals() {
                             )}
                         </CardContent>
                     </Card>
-                </div>
+                </FadeUp>
 
                 {/* Referral History */}
-                <Card className="border-border shadow-sm">
+                <FadeUp threshold="top 85%">
+                    <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle>Referral History</CardTitle>
                         <CardDescription>Direct (L1) and upline (L2) commissions from your referral network.</CardDescription>
@@ -488,6 +492,7 @@ export default function UserReferrals() {
                         )}
                     </CardContent>
                 </Card>
+                </FadeUp>
 
             </div>
         </UserLayout>

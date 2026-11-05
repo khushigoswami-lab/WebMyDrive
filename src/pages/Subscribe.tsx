@@ -9,6 +9,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { FadeUp } from "@/components/animations";
 
 const SESSION_KEY = "wmd_subscribe_form";
 
@@ -225,6 +226,7 @@ export default function SubscribePage() {
       <div className="max-w-3xl mx-auto pt-12 px-4">
 
         {/* Order Summary */}
+        <FadeUp>
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden mb-8">
           <div className="bg-[#4a90e2] text-white px-6 py-3 flex items-center justify-between">
             <span className="font-semibold text-lg">Order Summary</span>
@@ -327,11 +329,13 @@ export default function SubscribePage() {
             </tfoot>
           </table>
         </div>
+        </FadeUp>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-8">
 
           {/* Account Information */}
+          <FadeUp>
           <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
             <h2 className="text-lg font-bold text-slate-800 mb-6">Account Information</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -453,8 +457,10 @@ export default function SubscribePage() {
               </div>
             </div>
           </div>
+          </FadeUp>
 
           {/* Billing Address */}
+          <FadeUp>
           <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-slate-800">Billing Address</h2>
@@ -577,8 +583,10 @@ export default function SubscribePage() {
               </div>
             </div>
           </div>
+          </FadeUp>
 
           {/* Submit */}
+          <FadeUp>
           <div className="flex flex-col items-center gap-6">
             <Button
               type="submit"
@@ -594,6 +602,7 @@ export default function SubscribePage() {
               <p className="text-[10px] italic">Powered by WebMyDrive Platform</p>
             </div>
           </div>
+          </FadeUp>
         </form>
       </div>
     </div>

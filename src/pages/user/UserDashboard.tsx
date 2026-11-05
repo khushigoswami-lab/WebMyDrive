@@ -57,6 +57,7 @@ import { cn } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserReferralShareModal from "@/components/user/UserReferralShareModal";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -78,10 +79,10 @@ function refLink(code: string): string {
 // ── Google Drive shortcut rows ────────────────────────────────────────────────
 
 const DRIVE_SHORTCUTS = [
-    { label: "Recent Files",    icon: Clock,    href: "https://drive.google.com/drive/recent" },
-    { label: "Shared with Me",  icon: Users2,   href: "https://drive.google.com/drive/shared-with-me" },
-    { label: "Starred",         icon: Star,     href: "https://drive.google.com/drive/starred" },
-    { label: "Trash",           icon: Trash2,   href: "https://drive.google.com/drive/trash" },
+    { label: "Recent Files", icon: Clock, href: "https://drive.google.com/drive/recent" },
+    { label: "Shared with Me", icon: Users2, href: "https://drive.google.com/drive/shared-with-me" },
+    { label: "Starred", icon: Star, href: "https://drive.google.com/drive/starred" },
+    { label: "Trash", icon: Trash2, href: "https://drive.google.com/drive/trash" },
 ];
 
 const APP_SHORTCUTS = [
@@ -280,7 +281,7 @@ export default function UserDashboard() {
         try {
             const cached = sessionStorage.getItem("wmd_cached_2fa");
             if (cached !== null) return JSON.parse(cached);
-        } catch {}
+        } catch { }
         return null;
     });
     const [twoFAProvisioned, setTwoFAProvisioned] = useState(true);
@@ -298,7 +299,7 @@ export default function UserDashboard() {
                 setStorageData(storage);
                 try {
                     sessionStorage.setItem("wmd_cached_storage", JSON.stringify(storage));
-                } catch {}
+                } catch { }
             })
             .catch(() => {
                 setStorageData((prev) => prev ?? { used: 0, limit: 0 });
@@ -315,7 +316,7 @@ export default function UserDashboard() {
                 setTwoFAEnabled(enabled);
                 try {
                     sessionStorage.setItem("wmd_cached_2fa", JSON.stringify(enabled));
-                } catch {}
+                } catch { }
             })
             .catch(() => {
                 setTwoFAProvisioned(true);
@@ -366,7 +367,7 @@ export default function UserDashboard() {
     }, []);
 
     // Storage display
-    const usedBytes  = storageData?.used  ?? 0;
+    const usedBytes = storageData?.used ?? 0;
     const limitBytes = storageData?.limit ?? 0;
     const pct = limitBytes > 0 ? Math.min((usedBytes / limitBytes) * 100, 100) : 0;
 
@@ -376,7 +377,7 @@ export default function UserDashboard() {
                 <div className="space-y-6 max-w-7xl mx-auto">
 
                     {/* Welcome Banner */}
-                    <div className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-sm bg-gradient-to-br from-primary via-primary to-brand-magenta">
+                    <FadeUp threshold="top 95%" className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-sm bg-gradient-to-br from-primary via-primary to-brand-magenta">
                         <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
                         <div className="flex items-start justify-between gap-4">
                             <div>
@@ -386,9 +387,9 @@ export default function UserDashboard() {
                                 </p>
                                 <div className="flex gap-3 flex-wrap">
                                     {!isHighestPlan && (
-                                    <Link to="/user/plans" className="bg-white text-[#0b8fb8] px-4 py-2 rounded-lg text-sm font-semibold hover:bg-white/90 transition-colors shadow-xs">
-                                        Upgrade Plan
-                                    </Link>
+                                        <Link to="/user/plans" className="bg-white text-[#0b8fb8] px-4 py-2 rounded-lg text-sm font-semibold hover:bg-white/90 transition-colors shadow-xs">
+                                            Upgrade Plan
+                                        </Link>
                                     )}
                                     <a
                                         href="https://drive.google.com/drive/home"
@@ -432,7 +433,7 @@ export default function UserDashboard() {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </FadeUp>
 
                     {/* Storage limit alert banner if >= 85% or >= 100% */}
                     {!storageLoading && limitBytes > 0 && pct >= 85 && (
@@ -474,104 +475,110 @@ export default function UserDashboard() {
                         </div>
                     )}
 
-                    {/* Quick Stats */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {/* Quick Stats with Staggered Entrance */}
+                    <StaggerContainer stagger={0.08} threshold="top 90%" className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Storage Used — real data */}
-                        <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow h-full">
-                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground">Total Storage Used</CardTitle>
-                                <HardDrive className="h-4 w-4 text-brand-magenta" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-foreground flex items-center gap-2">
-                                    {storageLoading && !storageData ? (
-                                        <span className="text-muted-foreground text-base font-medium flex items-center gap-2">
-                                            <Loader2 className="w-4 h-4 animate-spin" /> Loading...
-                                        </span>
-                                    ) : (
-                                        formatBytes(usedBytes)
-                                    )}
-                                </div>
-                                <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
-                                <div className="flex items-center justify-between mt-2">
-                                    <p className="text-xs text-muted-foreground">Total: {formatBytes(usedBytes)} of {limitBytes > 0 ? formatBytes(limitBytes) : "500.00 GB"}</p>
-                                    <a
-                                        href="https://drive.google.com/drive/quota"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-xs text-primary flex items-center gap-0.5 hover:underline"
-                                    >
-                                        View in Drive <ExternalLink className="w-3 h-3" />
-                                    </a>
-                                </div>
-                                {((storageData?.sharedDrivesStorage ?? 0) > 0 || (storageData?.myDriveUsed ?? 0) > 0) && (
-                                    <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between text-[11px] text-muted-foreground">
-                                        <span>My Drive: <strong className="text-foreground">{formatBytes(storageData?.myDriveUsed ?? usedBytes)}</strong></span>
-                                        <span>Shared: <strong className="text-foreground">{formatBytes(storageData?.sharedDrivesStorage ?? 0)}</strong> {storageData?.sharedDrivesCount ? `(${storageData.sharedDrivesCount} drives)` : ""}</span>
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* 2FA Security card — always rendered so the 3-card grid never shifts or flickers */}
-                        <div onClick={() => twoFAProvisioned && setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
-                            <Card className={cn(
-                                "rounded-2xl shadow-sm hover:shadow-md transition-all h-full",
-                                twoFAEnabled === false
-                                    ? "border-brand-orange/40 dark:border-brand-orange/40 bg-brand-orange/10 dark:bg-brand-orange/10"
-                                    : twoFAEnabled === true
-                                        ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
-                                        : "border-border/70"
-                            )}>
+                        <StaggerItem className="h-full">
+                            <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-shadow h-full">
                                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
-                                    {twoFAEnabled === true ? (
-                                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                    ) : (
-                                        <ShieldAlert className="h-4 w-4 text-brand-orange" />
-                                    )}
+                                    <CardTitle className="text-sm font-medium text-muted-foreground">Total Storage Used</CardTitle>
+                                    <HardDrive className="h-4 w-4 text-brand-magenta" />
                                 </CardHeader>
                                 <CardContent>
-                                    <p className="text-sm font-bold flex items-center gap-1">
-                                        {twoFAEnabled === true ? (
-                                            <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
-                                        ) : twoFAEnabled === false ? (
-                                            <span className="text-brand-orange dark:text-brand-orange">Not Enabled</span>
+                                    <div className="text-2xl font-bold text-foreground flex items-center gap-2">
+                                        {storageLoading && !storageData ? (
+                                            <span className="text-muted-foreground text-base font-medium flex items-center gap-2">
+                                                <Loader2 className="w-4 h-4 animate-spin" /> Loading...
+                                            </span>
                                         ) : (
-                                            <span className="text-muted-foreground">Checking...</span>
+                                            formatBytes(usedBytes)
                                         )}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground mt-1">
-                                        {twoFAEnabled === true
-                                            ? "2-Step Verification is active. Tap to view backup codes or manage →"
-                                            : "Account at risk. Tap to configure 2FA safeguards →"}
-                                    </p>
+                                    </div>
+                                    <Progress value={pct} className="h-2 mt-3 bg-surface-3 [&>div]:bg-brand-magenta" />
+                                    <div className="flex items-center justify-between mt-2">
+                                        <p className="text-xs text-muted-foreground">Total: {formatBytes(usedBytes)} of {limitBytes > 0 ? formatBytes(limitBytes) : "500.00 GB"}</p>
+                                        <a
+                                            href="https://drive.google.com/drive/quota"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-xs text-primary flex items-center gap-0.5 hover:underline"
+                                        >
+                                            View in Drive <ExternalLink className="w-3 h-3" />
+                                        </a>
+                                    </div>
+                                    {((storageData?.sharedDrivesStorage ?? 0) > 0 || (storageData?.myDriveUsed ?? 0) > 0) && (
+                                        <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between text-[11px] text-muted-foreground">
+                                            <span>My Drive: <strong className="text-foreground">{formatBytes(storageData?.myDriveUsed ?? usedBytes)}</strong></span>
+                                            <span>Shared: <strong className="text-foreground">{formatBytes(storageData?.sharedDrivesStorage ?? 0)}</strong> {storageData?.sharedDrivesCount ? `(${storageData.sharedDrivesCount} drives)` : ""}</span>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
-                        </div>
+                        </StaggerItem>
+
+                        {/* 2FA Security card */}
+                        <StaggerItem className="h-full">
+                            <div onClick={() => twoFAProvisioned && setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
+                                <Card className={cn(
+                                    "rounded-2xl shadow-sm hover:shadow-md transition-all h-full",
+                                    twoFAEnabled === false
+                                        ? "border-brand-orange/40 dark:border-brand-orange/40 bg-brand-orange/10 dark:bg-brand-orange/10"
+                                        : twoFAEnabled === true
+                                            ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
+                                            : "border-border/70"
+                                )}>
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                        <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
+                                        {twoFAEnabled === true ? (
+                                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                        ) : (
+                                            <ShieldAlert className="h-4 w-4 text-brand-orange" />
+                                        )}
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm font-bold flex items-center gap-1">
+                                            {twoFAEnabled === true ? (
+                                                <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
+                                            ) : twoFAEnabled === false ? (
+                                                <span className="text-brand-orange dark:text-brand-orange">Not Enabled</span>
+                                            ) : (
+                                                <span className="text-muted-foreground">Checking...</span>
+                                            )}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            {twoFAEnabled === true
+                                                ? "2-Step Verification is active. Tap to view backup codes or manage →"
+                                                : "Account at risk. Tap to configure 2FA safeguards →"}
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        </StaggerItem>
 
                         {/* 3rd card: Link Your Account */}
-                        <div onClick={() => setShowSupportModal(true)} className="block group h-full">
-                            <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">Link Your Account</CardTitle>
-                                    <ArrowRightLeft className="h-4 w-4 text-primary" />
-                                </CardHeader>
-                                <CardContent>
-                                    <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
-                                        Do you need to link or migrate your account?
-                                    </p>
-                                    <p className="text-xs text-primary font-semibold mt-1.5 flex items-center gap-1 group-hover:underline">
-                                        Contact Support <ArrowRight className="w-3 h-3" />
-                                    </p>
-                                </CardContent>
-                            </Card>
-                        </div>
-                    </div>
+                        <StaggerItem className="h-full">
+                            <div onClick={() => setShowSupportModal(true)} className="block group h-full">
+                                <Card className="border-border/70 rounded-2xl shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                        <CardTitle className="text-sm font-medium text-muted-foreground">Link Your Account</CardTitle>
+                                        <ArrowRightLeft className="h-4 w-4 text-primary" />
+                                    </CardHeader>
+                                    <CardContent>
+                                        <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
+                                            Do you need to link or migrate your account?
+                                        </p>
+                                        <p className="text-xs text-primary font-semibold mt-1.5 flex items-center gap-1 group-hover:underline">
+                                            Contact Support <ArrowRight className="w-3 h-3" />
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        </StaggerItem>
+                    </StaggerContainer>
 
                     {/* Drive Quick Access + Google Apps */}
                     {((user.userRights?.canAccessDriveShortcuts !== false) || (user.userRights?.canAccessWorkspaceApps !== false)) && (
-                        <div className={`grid grid-cols-1 ${(user.userRights?.canAccessDriveShortcuts !== false) && (user.userRights?.canAccessWorkspaceApps !== false) ? 'lg:grid-cols-2' : ''} gap-6`}>
+                        <FadeUp threshold="top 90%" className={`grid grid-cols-1 ${(user.userRights?.canAccessDriveShortcuts !== false) && (user.userRights?.canAccessWorkspaceApps !== false) ? 'lg:grid-cols-2' : ''} gap-6`}>
                             {/* Drive shortcuts */}
                             {(user.userRights?.canAccessDriveShortcuts !== false) && (
                                 <Card className="border-border/70 rounded-2xl shadow-sm">
@@ -656,89 +663,89 @@ export default function UserDashboard() {
                                     </div>
                                 </Card>
                             )}
-                        </div>
+                        </FadeUp>
                     )}
 
                     {/* Referral Section */}
                     {(user.userRights?.canAccessReferrals !== false) && (
                         <Card className="border-border/70 rounded-2xl shadow-sm mt-2">
-                        <CardHeader>
-                            <CardTitle className="text-xl text-foreground flex items-center gap-2">
-                                <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
-                                My Referrals
-                            </CardTitle>
-                            <CardDescription>Earn credits towards your renewal for every friend you refer</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="mb-4">
-                                <p className="text-sm font-medium text-foreground mb-2">Your Referral Link:</p>
-                                <div className="flex items-center gap-2 bg-surface-2 border border-border rounded-md py-2 px-3">
-                                    <span className="text-sm font-mono text-muted-foreground flex-1 truncate">
-                                        {user?.referralCode ? refLink(user.referralCode) : "—"}
-                                    </span>
+                            <CardHeader>
+                                <CardTitle className="text-xl text-foreground flex items-center gap-2">
+                                    <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
+                                    My Referrals
+                                </CardTitle>
+                                <CardDescription>Earn credits towards your renewal for every friend you refer</CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="mb-4">
+                                    <p className="text-sm font-medium text-foreground mb-2">Your Referral Link:</p>
+                                    <div className="flex items-center gap-2 bg-surface-2 border border-border rounded-md py-2 px-3">
+                                        <span className="text-sm font-mono text-muted-foreground flex-1 truncate">
+                                            {user?.referralCode ? refLink(user.referralCode) : "—"}
+                                        </span>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-8 py-0 px-2 text-muted-foreground hover:text-foreground hover:bg-surface-3"
+                                            onClick={() => {
+                                                if (!user?.referralCode) return;
+                                                navigator.clipboard.writeText(refLink(user.referralCode!));
+                                                toast.success("Referral link copied to clipboard!");
+                                            }}
+                                        >
+                                            <Copy className="w-4 h-4" />
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {referralData && referralData.totalReferrals > 0 ? (
+                                    <div className="py-4 flex gap-6 text-foreground border-t border-border">
+                                        <div>
+                                            <div className="text-xl font-bold">{referralData.totalReferrals}</div>
+                                            <div className="text-xs text-muted-foreground">Total Referrals</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-xl font-bold text-green-600">₹{referralData.creditBalance?.toLocaleString() || 0}</div>
+                                            <div className="text-xs text-muted-foreground">Wallet Balance</div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="text-sm text-muted-foreground py-4 border-t border-border">
+                                        No referrals yet. Share your code with friends to start earning!
+                                    </div>
+                                )}
+
+                                <div className="flex justify-end gap-3 mt-2 border-t border-border pt-4">
+                                    <Link to="/user/referrals">
+                                        <Button variant="outline" className="border-border text-foreground hover:bg-surface-2">
+                                            View Referral History
+                                        </Button>
+                                    </Link>
                                     <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-8 py-0 px-2 text-muted-foreground hover:text-foreground hover:bg-surface-3"
+                                        variant="outline"
+                                        className="gap-2 border-border"
                                         onClick={() => {
                                             if (!user?.referralCode) return;
                                             navigator.clipboard.writeText(refLink(user.referralCode!));
-                                            toast.success("Referral link copied to clipboard!");
+                                            toast.success("Referral link copied! Share it with a friend.");
                                         }}
                                     >
-                                        <Copy className="w-4 h-4" />
+                                        <Copy className="w-4 h-4" /> Copy Link
+                                    </Button>
+                                    <Button
+                                        className="bg-primary hover:bg-primary-dim gap-2"
+                                        onClick={() => setShowReferralModal(true)}
+                                    >
+                                        <Share2 className="w-4 h-4" /> Share &amp; Earn
                                     </Button>
                                 </div>
-                            </div>
-
-                            {referralData && referralData.totalReferrals > 0 ? (
-                                <div className="py-4 flex gap-6 text-foreground border-t border-border">
-                                    <div>
-                                        <div className="text-xl font-bold">{referralData.totalReferrals}</div>
-                                        <div className="text-xs text-muted-foreground">Total Referrals</div>
-                                    </div>
-                                    <div>
-                                        <div className="text-xl font-bold text-green-600">₹{referralData.creditBalance?.toLocaleString() || 0}</div>
-                                        <div className="text-xs text-muted-foreground">Wallet Balance</div>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="text-sm text-muted-foreground py-4 border-t border-border">
-                                    No referrals yet. Share your code with friends to start earning!
-                                </div>
-                            )}
-
-                            <div className="flex justify-end gap-3 mt-2 border-t border-border pt-4">
-                                <Link to="/user/referrals">
-                                    <Button variant="outline" className="border-border text-foreground hover:bg-surface-2">
-                                        View Referral History
-                                    </Button>
-                                </Link>
-                                <Button
-                                    variant="outline"
-                                    className="gap-2 border-border"
-                                    onClick={() => {
-                                        if (!user?.referralCode) return;
-                                        navigator.clipboard.writeText(refLink(user.referralCode!));
-                                        toast.success("Referral link copied! Share it with a friend.");
-                                    }}
-                                >
-                                    <Copy className="w-4 h-4" /> Copy Link
-                                </Button>
-                                <Button
-                                    className="bg-primary hover:bg-primary-dim gap-2"
-                                    onClick={() => setShowReferralModal(true)}
-                                >
-                                    <Share2 className="w-4 h-4" /> Share &amp; Earn
-                                </Button>
-                            </div>
-                        </CardContent>
-                    </Card>
+                            </CardContent>
+                        </Card>
                     )}
                 </div>
 
                 {/* WMD ID setup dialog */}
-                <Dialog open={!!needsWmdId} onOpenChange={() => {}}>
+                <Dialog open={!!needsWmdId} onOpenChange={() => { }}>
                     <DialogContent className="sm:max-w-sm bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100 border-gray-200 dark:border-slate-800 shadow-xl [&>button]:hidden">
                         <DialogHeader>
                             <div className="w-12 h-12 rounded-2xl bg-[#1fb6ff] flex items-center justify-center mb-2 mx-auto">
@@ -769,9 +776,9 @@ export default function UserDashboard() {
                                     @{APP_DOMAIN}
                                 </div>
                                 <div className="flex items-center pr-3 bg-gray-50 dark:bg-slate-800">
-                                    {idCheckStatus === "checking"  && <Loader2      className="w-4 h-4 animate-spin text-gray-400" />}
+                                    {idCheckStatus === "checking" && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
                                     {idCheckStatus === "available" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                                    {idCheckStatus === "taken"     && <XCircle      className="w-4 h-4 text-red-500" />}
+                                    {idCheckStatus === "taken" && <XCircle className="w-4 h-4 text-red-500" />}
                                 </div>
                             </div>
 

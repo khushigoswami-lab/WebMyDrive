@@ -1,5 +1,5 @@
 /**
- * WmdLogo — Accurate SVG replica of the WebMyDrive logo
+ * WmdLogo — Accurate WebMyDrive logo component using the official asset
  */
 interface WmdLogoProps {
     size?: "sm" | "md" | "lg" | "xl" | "header" | "footer";
@@ -10,11 +10,11 @@ interface WmdLogoProps {
 export function WmdLogo({ size = "md", className = "", headerOverflow = false }: WmdLogoProps) {
     if (size === "header" || headerOverflow) {
         return (
-            <div className={`flex items-center select-none shrink-0 overflow-visible relative ${className}`}>
+            <div className={`flex items-center justify-center select-none shrink-0 relative ${className}`}>
                 <img
                     src={`${import.meta.env.BASE_URL}Logo-2.png`}
                     alt="WebMyDrive"
-                    className="h-[58px] sm:h-[72px] md:h-[78px] w-auto object-contain shrink-0 -mt-5 sm:-mt-6 md:-mt-7 -mb-2 relative -top-1.5 sm:-top-2 select-none filter drop-shadow-[0_2px_8px_rgba(0,0,0,0.06)]"
+                    className="h-[44px] sm:h-[48px] lg:h-[52px] xl:h-[56px] w-auto object-contain shrink-0 select-none"
                 />
             </div>
         );

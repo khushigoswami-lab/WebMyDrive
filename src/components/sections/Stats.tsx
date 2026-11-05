@@ -1,72 +1,75 @@
 import { Users2, HardDrive, ShieldCheck } from "lucide-react";
+import { StaggerContainer, StaggerItem, ParallaxElement } from "@/components/animations";
 
 const stats = [
   {
     icon: Users2,
     value: "100+",
-    label: "Active Team Seats",
-    detail: "Businesses & Professionals across India",
-    color: "from-blue-500 to-sky-400",
-    glow: "rgba(59,130,246,0.25)"
+    label: "Active Users",
+    detail: "Businesses & Families across India",
+    iconBg: "bg-[#FFF0F6] border-[#F20B78]/20 text-[#F20B78]",
+    badgeBg: "bg-[#FFF0F6] text-[#C80D62] border-[#F20B78]/20",
   },
   {
     icon: HardDrive,
     value: "1 PB+",
     label: "Cloud Storage Managed",
     detail: "High-speed NVMe edge acceleration",
-    color: "from-sky-400 to-teal-400",
-    glow: "rgba(14,165,233,0.25)"
+    iconBg: "bg-[#F0F9FF] border-[#159DEB]/25 text-[#159DEB]",
+    badgeBg: "bg-[#F0F9FF] text-[#0284C7] border-[#159DEB]/25",
   },
   {
     icon: ShieldCheck,
     value: "99.9%",
     label: "Uptime Reliability",
     detail: "Enterprise high-availability cloud infrastructure",
-    color: "from-indigo-400 to-purple-400",
-    glow: "rgba(99,102,241,0.25)"
+    iconBg: "bg-[#F5F3FF] border-[#8B32F5]/25 text-[#8B32F5]",
+    badgeBg: "bg-[#F5F3FF] text-[#8B32F5] border-[#8B32F5]/25",
   },
 ];
 
 export function Stats() {
   return (
-    <section className="py-20 bg-slate-900 relative overflow-hidden text-white border-y border-slate-800">
-      {/* Dynamic Background Mesh Orbs */}
-      <div className="absolute -top-32 left-1/4 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 right-1/4 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+    <section className="py-16 bg-gradient-to-b from-white via-[#FFF5F9]/35 to-white relative overflow-hidden border-y border-slate-100">
+      {/* Subtle Parallax Background Glows */}
+      <ParallaxElement speed={0.2} className="absolute -top-12 -left-12 w-96 h-96 bg-pink-100/30 rounded-full blur-3xl pointer-events-none" />
+      <ParallaxElement speed={-0.2} className="absolute -bottom-12 -right-12 w-96 h-96 bg-sky-100/30 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <StaggerContainer
+          stagger={0.12}
+          threshold="top 88%"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+        >
           {stats.map((s, i) => (
-            <div
+            <StaggerItem
               key={i}
-              className="relative p-6 sm:p-7 rounded-3xl bg-slate-800/60 hover:bg-slate-800/90 border border-slate-700/60 hover:border-slate-600 backdrop-blur-xl transition-all duration-300 group hover:-translate-y-1 shadow-lg hover:shadow-2xl overflow-hidden"
+              className="relative p-6 sm:p-7 rounded-3xl bg-white/95 border border-slate-200/80 hover:border-[#F20B78]/35 backdrop-blur-xl transition-all duration-300 group hover:-translate-y-1 shadow-[0_8px_30px_rgba(16,27,73,0.06)] hover:shadow-[0_14px_36px_rgba(242,11,120,0.1)] overflow-hidden"
             >
-              {/* Subtle card glow on hover */}
-              <div
-                className="absolute -top-16 -right-16 w-32 h-32 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-                style={{ background: s.glow }}
-              />
-
               <div className="flex items-center justify-between mb-5">
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${s.color} p-0.5 shadow-md group-hover:scale-105 transition-transform`}>
-                  <div className="w-full h-full bg-slate-900/80 rounded-[14px] flex items-center justify-center text-white">
-                    <s.icon className="w-6 h-6" />
-                  </div>
+                <div className={`w-12 h-12 rounded-2xl border ${s.iconBg} flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform`}>
+                  <s.icon className="w-6 h-6" strokeWidth={2.2} />
                 </div>
 
-                <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-700/60">
+                <span className={`text-xs font-bold uppercase tracking-wider px-3.5 py-1 rounded-full border ${s.badgeBg}`}>
                   Verified
                 </span>
               </div>
 
-              <h3 className="text-3xl sm:text-4xl font-extrabold text-white mb-1.5 tracking-tight font-display">
+              <h3
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg, #F20B78 0%, #F20B78 28%, #FF7A18 46%, #FFB323 57%, #229ED9 74%, #0284C7 100%)",
+                }}
+                className="text-4xl sm:text-5xl font-extrabold bg-clip-text text-transparent inline-block mb-2 tracking-[-0.025em]"
+              >
                 {s.value}
               </h3>
-              <p className="text-sm font-bold text-slate-200 mb-1">{s.label}</p>
-              <p className="text-xs text-slate-400 leading-relaxed">{s.detail}</p>
-            </div>
+              <p className="text-xl sm:text-2xl font-extrabold text-[#101B49] tracking-tight mb-1.5">{s.label}</p>
+              <p className="text-[15.5px] sm:text-base text-[#334155] leading-relaxed">{s.detail}</p>
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerContainer>
       </div>
     </section>
   );

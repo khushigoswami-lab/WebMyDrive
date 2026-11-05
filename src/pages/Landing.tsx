@@ -8,6 +8,7 @@ import { HowItWorks } from "@/components/sections/HowItWorks";
 import { Pricing } from "@/components/sections/Pricing";
 import { FAQ } from "@/components/sections/FAQ";
 import { Contact } from "@/components/sections/Contact";
+import { smoothScrollTo } from "@/lib/animations/lenis";
 
 export default function Landing() {
   const location = useLocation();
@@ -21,13 +22,16 @@ export default function Landing() {
     }
     if (!targetId) return;
     const t = window.setTimeout(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" });
-    }, 80);
+      const el = document.getElementById(targetId);
+      if (el) {
+        smoothScrollTo(el, { offset: -72, duration: 1.1 });
+      }
+    }, 100);
     return () => window.clearTimeout(t);
   }, [location]);
 
   return (
-    <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-white">
+    <div className="min-h-screen flex flex-col font-sans text-[#101B49] selection:bg-[#F20B78]/20 selection:text-[#F20B78] bg-white">
       <Navbar />
       <main className="flex-1">
         <Hero />

@@ -4,6 +4,7 @@ import UserLayout from "@/components/user/UserLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/contexts/UserContext";
+import { FadeUp } from "@/components/animations";
 
 export default function UserFiles() {
     const [view, setView] = useState<"list" | "grid">("list");
@@ -31,6 +32,7 @@ export default function UserFiles() {
     return (
         <UserLayout>
             <div className="space-y-6">
+                <FadeUp>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <h1 className="text-2xl font-bold text-foreground">My Files</h1>
                     <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -57,8 +59,10 @@ export default function UserFiles() {
                         </Button>
                     </div>
                 </div>
+                </FadeUp>
 
                 {/* Content */}
+                <FadeUp delay={0.1}>
                 <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
                     {view === "list" ? (
                         <div className="divide-y divide-border">
@@ -114,6 +118,7 @@ export default function UserFiles() {
                         </div>
                     )}
                 </div>
+                </FadeUp>
             </div>
         </UserLayout>
     );

@@ -82,10 +82,10 @@ foreach ($configs as [$k, $v]) {
 
 // ── 5. Seed Plans ───────────────────────────────────────────────────────────
 $plans = [
-    ['Cloud Storage - Basic',        3000, 3000, 36000,  500,   1,  'basic_500gb',       '["500 GB Combined Storage","1 User","Standard Support"]'],
-    ['Cloud Storage - Professional',  5000, 5000, 60000,  5000,  5,  'professional_5tb',  '["5 TB Combined Storage","Up to 5 Users","Priority Support"]'],
-    ['Cloud Storage - Premium',       9000, 9000, 108000, 50000, 20, 'premium_50tb',      '["50 TB Combined Storage","Up to 20 Users","24/7 Premium Support","Advanced Admin Controls"]'],
-    ['Cloud Storage - Enterprise',   15000,15000, 180000,100000,100, 'enterprise_100tb',  '["100 TB Combined Storage","Unlimited Users","Dedicated Account Manager","Custom SLA","White-label Options"]'],
+    ['Cloud Storage - Basic',        3000,  330,  3000,    500,   1,  'basic_500gb',       '["500 GB Combined Storage","1 User","Standard Support"]'],
+    ['Cloud Storage - Professional', 5000,  550,  5000,   5120,   5,  'professional_5tb',  '["5 TB Combined Storage","Up to 5 Users","Priority Support"]'],
+    ['Cloud Storage - Premium',      9000, 1000,  9000,  51200,  20,  'premium_50tb',      '["50 TB Combined Storage","Up to 20 Users","24/7 Premium Support","Advanced Admin Controls"]'],
+    ['Cloud Storage - Enterprise',  15000, 1650, 15000, 102400, 100,  'enterprise_100tb',  '["100 TB Combined Storage","Unlimited Users","Dedicated Account Manager","Custom SLA","White-label Options"]'],
 ];
 foreach ($plans as [$name, $price, $monthly, $yearly, $storage, $maxUsers, $sku, $features]) {
     $exists = Database::queryOne('SELECT id FROM "Plan" WHERE name = :n', [':n' => $name]);

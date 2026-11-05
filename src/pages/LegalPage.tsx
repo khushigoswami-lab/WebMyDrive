@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { FadeUp } from "@/components/animations";
 
 interface LegalPageProps {
   initialDoc?: "privacy" | "terms" | "security";
@@ -57,7 +58,7 @@ export default function LegalPage({ initialDoc = "privacy" }: LegalPageProps) {
 
       <main className="flex-1 pt-28 sm:pt-32 pb-24">
         {/* Document Header */}
-        <section className="bg-white border-b border-slate-200/80 pt-8 pb-10 px-4 sm:px-6 lg:px-8 shadow-sm">
+        <FadeUp threshold="top 95%" className="bg-white border-b border-slate-200/80 pt-8 pb-10 px-4 sm:px-6 lg:px-8 shadow-sm">
           <div className="max-w-5xl mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
               <button
@@ -140,10 +141,10 @@ export default function LegalPage({ initialDoc = "privacy" }: LegalPageProps) {
               </button>
             </div>
           </div>
-        </section>
+        </FadeUp>
 
         {/* Content Section with Table of Contents Sidebar */}
-        <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 mt-10">
+        <FadeUp threshold="top 90%" className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 mt-10">
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
             {/* Quick Navigation Sidebar (Desktop) */}
             <aside className="hidden lg:block lg:col-span-1">
@@ -222,7 +223,7 @@ export default function LegalPage({ initialDoc = "privacy" }: LegalPageProps) {
               </div>
             </div>
           </div>
-        </section>
+        </FadeUp>
       </main>
 
       <Footer />

@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import UserLayout from "@/components/user/UserLayout";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 function safeFormatDate(dt?: string, fallback = "—"): string {
   if (!dt) return fallback;
@@ -214,294 +215,304 @@ export default function UserAuditLogs() {
     <UserLayout>
       <div className="space-y-6 max-w-7xl mx-auto pb-10">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">Activity & Audit Logs</h1>
-              <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20">
-                Live Trail
-              </Badge>
-            </div>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Chronological security trail and activity log of all actions taken on your account.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchLogs}
-            disabled={loading}
-            className="gap-1.5 text-xs h-9"
-          >
-            <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
-            Refresh
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCSV}
-            disabled={loading || logs.length === 0}
-            className="gap-1.5 text-xs h-9"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </Button>
-        </div>
-      </div>
-
-      {/* Top Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs">
-          <CardContent className="p-4 flex items-center justify-between">
+        <FadeUp>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">Total Activity Events</p>
-              <h3 className="text-2xl font-bold text-foreground mt-0.5">{totalCount}</h3>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-              <History className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Sign-ins & Auth Events</p>
-              <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                {authEventsCount}
-              </h3>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
-              <KeyRound className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Last Account Activity</p>
-              <h3 className="text-sm font-semibold text-foreground mt-1 truncate max-w-[180px]">
-                {lastActiveTimestamp ? safeFormatDate(lastActiveTimestamp) : "No activity"}
-              </h3>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-              <Clock className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Card with Filters & Log Stream */}
-      <Card className="border-border shadow-sm">
-        <CardHeader className="pb-3 border-b border-border/50">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-              {[
-                { key: "all", label: "All Activities" },
-                { key: "auth", label: "🔑 Sign-in & Security" },
-                { key: "billing", label: "💳 Plans & Billing" },
-                { key: "workspace", label: "📁 Workspace & Email" },
-              ].map(tab => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => {
-                    setCategory(tab.key);
-                    setPage(1);
-                  }}
-                  className={cn(
-                    "px-3 py-1.5 text-xs rounded-lg font-medium transition-colors shrink-0",
-                    category === tab.key
-                      ? "bg-primary text-primary-foreground shadow-xs"
-                      : "bg-surface-2 text-muted-foreground hover:text-foreground hover:bg-surface-3"
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Search Bar */}
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 max-w-sm w-full">
-              <div className="relative flex-1">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                <Input
-                  type="text"
-                  placeholder="Search actions, details, IP..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="pl-8 text-xs h-8"
-                />
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">Activity & Audit Logs</h1>
+                <Badge variant="outline" className="text-xs bg-primary/5 text-primary border-primary/20">
+                  Live Trail
+                </Badge>
               </div>
-              <Button type="submit" size="sm" variant="secondary" className="text-xs h-8 px-3">
-                Search
-              </Button>
-            </form>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-2">
-              <Loader2 className="w-7 h-7 animate-spin text-primary" />
-              <p className="text-xs text-muted-foreground">Loading your activity logs...</p>
-            </div>
-          ) : logs.length === 0 ? (
-            <div className="text-center py-16 px-4">
-              <div className="w-12 h-12 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-3 text-muted-foreground">
-                <History className="w-6 h-6 opacity-40" />
-              </div>
-              <h4 className="text-sm font-semibold text-foreground">No audit events found</h4>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                {search
-                  ? `No logs match "${search}". Try clearing your search query.`
-                  : "No activity logs recorded for this category yet."}
+              <p className="text-sm text-muted-foreground mt-0.5">
+                Chronological security trail and activity log of all actions taken on your account.
               </p>
-              {search && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearch("");
-                    setPage(1);
-                  }}
-                  className="mt-3 text-xs h-7"
-                >
-                  Clear Search
-                </Button>
-              )}
             </div>
-          ) : (
-            <div className="divide-y divide-border/50">
-              {logs.map(log => {
-                const isExpanded = expandedId === log.id;
-                let parsedDetails: Record<string, any> | null = null;
-                if (log.details) {
-                  try {
-                    parsedDetails = JSON.parse(log.details);
-                  } catch {
-                    parsedDetails = null;
-                  }
-                }
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={fetchLogs}
+                disabled={loading}
+                className="gap-1.5 text-xs h-9"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+                Refresh
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCSV}
+                disabled={loading || logs.length === 0}
+                className="gap-1.5 text-xs h-9"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </Button>
+            </div>
+          </div>
+        </FadeUp>
 
-                return (
-                  <div
-                    key={log.id}
-                    className="p-4 hover:bg-surface-1/50 transition-colors"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0 mt-0.5 border border-border/60">
-                          {getEventIcon(log.action)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-semibold text-foreground">
-                              {EVENT_MAP[log.action] || log.action}
-                            </span>
-                            <span
-                              className={cn(
-                                "text-[10px] font-mono px-2 py-0.5 rounded-full border font-medium",
-                                getEventBadgeClass(log.action)
-                              )}
-                            >
-                              {log.action}
-                            </span>
-                          </div>
+        {/* Top Stat Cards */}
+        <StaggerContainer staggerDelay={0.08} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <StaggerItem>
+            <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs h-full">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Total Activity Events</p>
+                  <h3 className="text-2xl font-bold text-foreground mt-0.5">{totalCount}</h3>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
+                  <History className="w-5 h-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </StaggerItem>
 
-                          <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1">
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {safeFormatDate(log.createdAt)}
-                            </span>
-                            {(log.ip || log.ipAddress) && (
-                              <span className="font-mono bg-surface-2 px-1.5 py-0.2 rounded border border-border/60 text-[10px]">
-                                IP: {log.ip || log.ipAddress}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+          <StaggerItem>
+            <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs h-full">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Sign-ins & Auth Events</p>
+                  <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {authEventsCount}
+                  </h3>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </StaggerItem>
 
-                      {/* Expand / Details button */}
-                      {log.details && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                          className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground self-start sm:self-center gap-1 shrink-0"
-                        >
-                          <span>{isExpanded ? "Hide Details" : "View Details"}</span>
-                          {isExpanded ? (
-                            <ChevronUp className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                        </Button>
+          <StaggerItem>
+            <Card className="border-border shadow-xs bg-card/60 backdrop-blur-xs h-full">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Last Account Activity</p>
+                  <h3 className="text-sm font-semibold text-foreground mt-1 truncate max-w-[180px]">
+                    {lastActiveTimestamp ? safeFormatDate(lastActiveTimestamp) : "No activity"}
+                  </h3>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
+                  <Clock className="w-5 h-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </StaggerItem>
+        </StaggerContainer>
+
+        {/* Main Card with Filters & Log Stream */}
+        <FadeUp delay={0.1}>
+          <Card className="border-border shadow-sm">
+            <CardHeader className="pb-3 border-b border-border/50">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                {/* Category Filter Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
+                  {[
+                    { key: "all", label: "All Activities" },
+                    { key: "auth", label: "🔑 Sign-in & Security" },
+                    { key: "billing", label: "💳 Plans & Billing" },
+                    { key: "workspace", label: "📁 Workspace & Email" },
+                  ].map(tab => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setCategory(tab.key);
+                        setPage(1);
+                      }}
+                      className={cn(
+                        "px-3 py-1.5 text-xs rounded-lg font-medium transition-colors shrink-0",
+                        category === tab.key
+                          ? "bg-primary text-primary-foreground shadow-xs"
+                          : "bg-surface-2 text-muted-foreground hover:text-foreground hover:bg-surface-3"
                       )}
-                    </div>
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
 
-                    {/* Expandable JSON details box */}
-                    {isExpanded && log.details && (
-                      <div className="mt-3 pt-3 border-t border-border/40 pl-11">
-                        <div className="p-3 rounded-lg bg-surface-2 border border-border/70 font-mono text-[11px] overflow-x-auto text-foreground">
-                          {parsedDetails ? (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {Object.entries(parsedDetails).map(([key, val]) => (
-                                <div key={key} className="flex items-center justify-between gap-2 border-b border-border/30 pb-1">
-                                  <span className="text-muted-foreground font-semibold">{key}:</span>
-                                  <span className="text-foreground truncate max-w-[200px]">
-                                    {typeof val === "object" ? JSON.stringify(val) : String(val)}
-                                  </span>
-                                </div>
-                              ))}
+                {/* Search Bar */}
+                <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 max-w-sm w-full">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                    <Input
+                      type="text"
+                      placeholder="Search actions, details, IP..."
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      className="pl-8 text-xs h-8"
+                    />
+                  </div>
+                  <Button type="submit" size="sm" variant="secondary" className="text-xs h-8 px-3">
+                    Search
+                  </Button>
+                </form>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {loading ? (
+                <div className="flex flex-col items-center justify-center py-20 gap-2">
+                  <Loader2 className="w-7 h-7 animate-spin text-primary" />
+                  <p className="text-xs text-muted-foreground">Loading your activity logs...</p>
+                </div>
+              ) : logs.length === 0 ? (
+                <div className="text-center py-16 px-4">
+                  <div className="w-12 h-12 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-3 text-muted-foreground">
+                    <History className="w-6 h-6 opacity-40" />
+                  </div>
+                  <h4 className="text-sm font-semibold text-foreground">No audit events found</h4>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                    {search
+                      ? `No logs match "${search}". Try clearing your search query.`
+                      : "No activity logs recorded for this category yet."}
+                  </p>
+                  {search && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSearch("");
+                        setPage(1);
+                      }}
+                      className="mt-3 text-xs h-7"
+                    >
+                      Clear Search
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="divide-y divide-border/50">
+                  {logs.map(log => {
+                    const isExpanded = expandedId === log.id;
+                    let parsedDetails: Record<string, any> | null = null;
+                    if (log.details) {
+                      try {
+                        parsedDetails = JSON.parse(log.details);
+                      } catch {
+                        parsedDetails = null;
+                      }
+                    }
+
+                    return (
+                      <div
+                        key={log.id}
+                        className="p-4 hover:bg-surface-1/50 transition-colors"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0 mt-0.5 border border-border/60">
+                              {getEventIcon(log.action)}
                             </div>
-                          ) : (
-                            <pre className="whitespace-pre-wrap">{log.details}</pre>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-foreground">
+                                  {EVENT_MAP[log.action] || log.action}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "text-[10px] font-mono px-2 py-0.5 rounded-full border font-medium",
+                                    getEventBadgeClass(log.action)
+                                  )}
+                                >
+                                  {log.action}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1">
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  {safeFormatDate(log.createdAt)}
+                                </span>
+                                {(log.ip || log.ipAddress) && (
+                                  <span className="font-mono bg-surface-2 px-1.5 py-0.2 rounded border border-border/60 text-[10px]">
+                                    IP: {log.ip || log.ipAddress}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Expand / Details button */}
+                          {log.details && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setExpandedId(isExpanded ? null : log.id)}
+                              className="text-[11px] h-7 px-2 text-muted-foreground hover:text-foreground self-start sm:self-center gap-1 shrink-0"
+                            >
+                              <span>{isExpanded ? "Hide Details" : "View Details"}</span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3 h-3" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3" />
+                              )}
+                            </Button>
                           )}
                         </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
 
-          {/* Pagination Controls */}
-          {totalCount > 50 && (
-            <div className="p-3 px-4 border-t border-border/50 flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                Page {page} of {Math.ceil(totalCount / 50)} ({totalCount} total entries)
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage(p => Math.max(1, p - 1))}
-                  disabled={page <= 1 || loading}
-                  className="text-xs h-7 px-2.5"
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage(p => p + 1)}
-                  disabled={page >= Math.ceil(totalCount / 50) || loading}
-                  className="text-xs h-7 px-2.5"
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+                        {/* Expandable JSON details box */}
+                        {isExpanded && log.details && (
+                          <div className="mt-3 pt-3 border-t border-border/40 pl-11">
+                            <div className="p-3 rounded-lg bg-surface-2 border border-border/70 font-mono text-[11px] overflow-x-auto text-foreground">
+                              {parsedDetails ? (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {Object.entries(parsedDetails).map(([key, val]) => (
+                                    <div key={key} className="flex items-center justify-between gap-2 border-b border-border/30 pb-1">
+                                      <span className="text-muted-foreground font-semibold">{key}:</span>
+                                      <span className="text-foreground truncate max-w-[200px]">
+                                        {typeof val === "object" ? JSON.stringify(val) : String(val)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <pre className="whitespace-pre-wrap">{log.details}</pre>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Pagination Controls */}
+              {totalCount > 50 && (
+                <div className="p-3 px-4 border-t border-border/50 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    Page {page} of {Math.ceil(totalCount / 50)} ({totalCount} total entries)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPage(p => Math.max(1, p - 1))}
+                      disabled={page <= 1 || loading}
+                      className="text-xs h-7 px-2.5"
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPage(p => p + 1)}
+                      disabled={page >= Math.ceil(totalCount / 50) || loading}
+                      className="text-xs h-7 px-2.5"
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </FadeUp>
+      </div>
     </UserLayout>
   );
 }

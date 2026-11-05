@@ -23,6 +23,7 @@ import {
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { useUser } from "@/contexts/UserContext";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 import RenameIdModal from "@/components/admin/RenameIdModal";
 import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
 import UserAliasesModal from "@/components/admin/UserAliasesModal";
@@ -158,8 +159,9 @@ export default function UserManagement() {
         </motion.div>
 
         {/* Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+        <StaggerContainer staggerDelay={0.08} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <StaggerItem>
+          <Card className="glass border-border/50 shadow-sm relative overflow-hidden h-full">
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Managed Accounts</p>
@@ -170,8 +172,10 @@ export default function UserManagement() {
               </div>
             </CardContent>
           </Card>
+          </StaggerItem>
 
-          <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+          <StaggerItem>
+          <Card className="glass border-border/50 shadow-sm relative overflow-hidden h-full">
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Active Users</p>
@@ -182,8 +186,10 @@ export default function UserManagement() {
               </div>
             </CardContent>
           </Card>
+          </StaggerItem>
 
-          <Card className="glass border-border/50 shadow-sm relative overflow-hidden">
+          <StaggerItem>
+          <Card className="glass border-border/50 shadow-sm relative overflow-hidden h-full">
             <CardContent className="p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Suspended Accounts</p>
@@ -194,9 +200,11 @@ export default function UserManagement() {
               </div>
             </CardContent>
           </Card>
-        </div>
+          </StaggerItem>
+        </StaggerContainer>
 
         {/* Filters and Search Bar */}
+        <FadeUp delay={0.08}>
         <Card className="glass border-border/50 shadow-sm">
           <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="relative w-full md:w-96">
@@ -421,6 +429,7 @@ export default function UserManagement() {
             </table>
           </div>
         </Card>
+        </FadeUp>
       </div>
 
       {/* ── Modals ──────────────────────────────────────────────────────────── */}

@@ -31,6 +31,7 @@ import User2FAModal from "@/components/user/User2FAModal";
 import UserAliasesModal from "@/components/user/UserAliasesModal";
 import { MIGRATION_TOOL_URL } from "@/lib/migration";
 import LinkOtherGmail from "@/components/user/LinkOtherGmail";
+import { FadeUp } from "@/components/animations";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -1597,11 +1598,14 @@ export default function UserSettings() {
     return (
         <UserLayout>
             <div className="space-y-6 w-full relative">
+                <FadeUp>
                 <div>
                     <h1 className="text-2xl font-bold text-foreground">Account Settings</h1>
                     <p className="text-xs text-muted-foreground mt-0.5">Manage your profile, security, and account preferences.</p>
                 </div>
+                </FadeUp>
                 <Tabs defaultValue="profile" className="w-full">
+                    <FadeUp delay={0.05}>
                     <TabsList className="mb-4 bg-surface-3 p-1 rounded-lg flex-wrap h-auto gap-1">
                         <TabsTrigger value="profile"       className="gap-1.5 px-4 py-2"><User      className="w-4 h-4" /> Profile</TabsTrigger>
                         <TabsTrigger value="security"      className="gap-1.5 px-4 py-2"><Lock      className="w-4 h-4" /> Security</TabsTrigger>
@@ -1611,6 +1615,7 @@ export default function UserSettings() {
                         <TabsTrigger value="notifications" className="gap-1.5 px-4 py-2"><Bell      className="w-4 h-4" /> Notifications</TabsTrigger>
                         <TabsTrigger value="link-account"  className="gap-1.5 px-4 py-2"><ArrowRightLeft className="w-4 h-4" /> Link your other account</TabsTrigger>
                     </TabsList>
+                    </FadeUp>
 
                     {/* ── Profile ─────────────────────────────────────────── */}
                     <TabsContent value="profile" className="space-y-5">

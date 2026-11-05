@@ -1,6 +1,7 @@
 import React from "react";
 import { Check, X, Sparkles, CheckCircle2, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FadeUp, ScaleReveal, ParallaxElement } from "@/components/animations";
 
 interface ComparisonRow {
   feature: string;
@@ -107,7 +108,7 @@ export function ComparisonTable() {
     <section className="py-24 bg-white relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <FadeUp threshold="top 85%" className="text-center max-w-3xl mx-auto mb-16">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
             <Sparkles className="w-3.5 h-3.5 text-blue-600" />
             <span>Honest Evaluation</span>
@@ -122,10 +123,10 @@ export function ComparisonTable() {
           <p className="text-lg text-slate-600 leading-relaxed">
             Built specifically for Indian creators, media businesses, and agile engineering teams.
           </p>
-        </div>
+        </FadeUp>
 
         {/* Matrix Container */}
-        <div className="overflow-x-auto">
+        <ScaleReveal threshold="top 85%" className="overflow-x-auto">
           <div className="min-w-[760px] rounded-3xl border border-slate-200/90 bg-white shadow-xl overflow-hidden">
             {/* Table Header */}
             <div className="grid grid-cols-12 bg-slate-50/80 border-b border-slate-200 text-sm font-bold text-slate-700 items-center">
@@ -193,7 +194,7 @@ export function ComparisonTable() {
               </div>
             </div>
           </div>
-        </div>
+        </ScaleReveal>
       </div>
     </section>
   );

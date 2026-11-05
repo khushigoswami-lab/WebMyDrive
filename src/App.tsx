@@ -66,6 +66,7 @@ import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GoogleOAuthProvider } from "@react-oauth/google";
+import { SmoothScrollProvider } from "@/components/animations";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -128,11 +129,12 @@ const App = () => (
       <Sonner richColors position="top-right" />
       <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || "337424619711-d1c8p7gkvn2d61h72o91l24t12j6v2n7.apps.googleusercontent.com"}>
         <BrowserRouter basename="/">
-          <ScrollToTop />
-          <RefCapture />
-          <ThemeProvider>
-            <UserProvider>
-              <Routes>
+          <SmoothScrollProvider>
+            <ScrollToTop />
+            <RefCapture />
+            <ThemeProvider>
+              <UserProvider>
+                <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/pricing" element={<Navigate to="/" state={{ scrollTo: "pricing" }} replace />} />
                 <Route path="/features" element={<Navigate to="/" state={{ scrollTo: "features" }} replace />} />
@@ -298,7 +300,8 @@ const App = () => (
               </Routes>
             </UserProvider>
           </ThemeProvider>
-        </BrowserRouter>
+        </SmoothScrollProvider>
+      </BrowserRouter>
       </GoogleOAuthProvider>
     </TooltipProvider>
   </QueryClientProvider>

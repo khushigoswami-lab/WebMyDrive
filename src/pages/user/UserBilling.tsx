@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { safeFormatDate, safeDistanceToNow } from "@/lib/utils";
+import { FadeUp, StaggerContainer, StaggerItem } from "@/components/animations";
 
 function parseFeatures(f: string | null): string[] {
     if (!f) return [];
@@ -280,11 +281,14 @@ export default function UserBilling() {
     return (
         <UserLayout>
             <div className="space-y-6">
-                <h1 className="text-2xl font-bold text-foreground">Plan & Billing</h1>
+                <FadeUp threshold="top 95%">
+                    <h1 className="text-2xl font-bold text-foreground">Plan & Billing</h1>
+                </FadeUp>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <StaggerContainer stagger={0.1} threshold="top 90%" className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {/* Current Plan */}
-                    <Card className="border-border shadow-sm relative overflow-hidden group">
+                    <StaggerItem className="h-full">
+                        <Card className="border-border shadow-sm relative overflow-hidden group h-full">
                         <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
                             <Zap className="w-24 h-24 text-primary" />
                         </div>
@@ -327,9 +331,11 @@ export default function UserBilling() {
                             )}
                         </CardContent>
                     </Card>
+                    </StaggerItem>
 
                     {/* Auto-Renewal / Payment Info */}
-                    <Card className="border-border shadow-sm">
+                    <StaggerItem className="h-full">
+                    <Card className="border-border shadow-sm h-full">
                         <CardHeader>
                             <CardTitle className="flex items-center gap-2 text-muted-foreground">
                                 <CalendarClock className="w-5 h-5" />
@@ -397,9 +403,11 @@ export default function UserBilling() {
                             )}
                         </CardContent>
                     </Card>
-                </div>
+                    </StaggerItem>
+                </StaggerContainer>
 
                 {/* Wallet Credits */}
+                <FadeUp threshold="top 90%">
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -658,8 +666,10 @@ export default function UserBilling() {
                         </div>
                     </CardContent>
                 </Card>
+                </FadeUp>
 
                 {/* Invoices (Merged Unified Card) */}
+                <FadeUp threshold="top 90%">
                 <Card className="border-border shadow-sm">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2">
@@ -754,6 +764,7 @@ export default function UserBilling() {
                         )}
                     </CardContent>
                 </Card>
+                </FadeUp>
             </div>
         </UserLayout>
     );
