@@ -133,37 +133,26 @@ export function Contact() {
           </div>
         </div>
 
-        {/* Enterprise Operations & SLA Panel */}
-        <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-8 sm:p-10 border border-slate-800 shadow-2xl relative overflow-hidden">
-          <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-            <div className="max-w-xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Support Desk Live & Operational
-                </span>
-              </div>
-              <h3 className="text-2xl font-bold tracking-tight text-white mb-2">
-                Business & High-Capacity Workflows
-              </h3>
-              <p className="text-slate-300 text-sm leading-relaxed mb-4">
-                Need customized multi-terabyte plans, automated WebMyDrive Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-cyan-400" />
-                  Mon–Fri: 9:30 AM – 6:30 PM IST
-                </span>
-              </div>
+        {/* Business support hours */}
+        <div className="rounded-3xl bg-gradient-to-r from-[#FFF0F6]/90 via-[#F5F3FF]/80 to-[#F0F9FF]/90 text-[#101B49] p-8 sm:p-10 border border-[#F20B78]/20 shadow-[0_12px_40px_rgba(16,27,73,0.06)] relative overflow-hidden">
+          <div className="relative z-10 max-w-3xl">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#F20B78] animate-ping" />
+              <span className="text-xs font-bold uppercase tracking-wider text-[#C80D62]">
+                Support Desk Live & Operational
+              </span>
             </div>
-
-            <div className="shrink-0 flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
-              <Button
-                className="w-full sm:w-auto h-12 px-8 rounded-2xl bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 hover:shadow-xl transition-all"
-                onClick={() => (window.location.href = `mailto:${COMPANY_CONFIG.supportEmail}?subject=Enterprise%20Storage%20Inquiry`)}
-              >
-                Inquire for Enterprise Plan
-              </Button>
+            <h3 className="text-2xl font-extrabold tracking-tight text-[#101B49] mb-2">
+              Business & High-Capacity Workflows
+            </h3>
+            <p className="text-[#334155] text-sm leading-relaxed mb-4">
+              Need customized multi-terabyte plans, automated WebMyDrive Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-[#101B49]">
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#F20B78]" />
+                Mon–Fri: 9:30 AM – 6:30 PM IST
+              </span>
             </div>
           </div>
         </div>

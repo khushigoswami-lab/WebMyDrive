@@ -215,21 +215,22 @@ export function CheckoutSheet({
       <SheetContent
         side="right"
         hideCloseButton
-        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden"
+        overlayClassName="!bg-[#f7f8fc]/85 portal-shell"
+        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 !bg-transparent portal-shell border-l border-white/40 shadow-2xl flex flex-col font-sans overflow-hidden"
       >
-        {/* Modern Top Header (Fixed at top with generous safe-area padding) */}
-        <SheetHeader className="bg-slate-950 text-white px-6 sm:px-8 pt-6 pb-5 shrink-0 border-b border-slate-800 shadow-md">
+        {/* Brand header — matches portal / login theme accents */}
+        <SheetHeader className="bg-white/85 backdrop-blur-md text-slate-900 px-6 sm:px-8 pt-6 pb-5 shrink-0 border-b border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center text-cyan-300 shadow-inner shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#1eb2e3]/15 via-[#c0246a]/15 to-[#fda02f]/15 border border-[#1eb2e3]/30 flex items-center justify-center text-[#0b8fb8] shadow-inner shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <SheetTitle className="text-white text-xl font-bold font-display tracking-tight leading-snug">
+                  <SheetTitle className="text-slate-900 text-xl font-bold font-display tracking-tight leading-snug">
                     Order Summary
                   </SheetTitle>
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 whitespace-nowrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#1eb2e3]/15 to-[#c0246a]/15 text-[#0b8fb8] border border-[#1eb2e3]/25 whitespace-nowrap">
                     {cleanPlanName}
                   </span>
                 </div>
@@ -239,7 +240,7 @@ export function CheckoutSheet({
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 hover:border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-xs active:scale-95"
+              className="w-10 h-10 rounded-xl bg-white/90 border border-slate-200 hover:bg-white hover:border-slate-300 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-xs active:scale-95"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
@@ -785,7 +786,7 @@ export function CheckoutSheet({
           </div>
 
           {/* DOCKED BOTTOM ACTION BAR (Never overlaps or covers form fields!) */}
-          <div className="shrink-0 bg-white border-t border-slate-200/90 p-4 sm:p-5 px-4 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
+          <div className="shrink-0 bg-white/90 backdrop-blur-md border-t border-slate-200/90 p-4 sm:p-5 px-4 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
             <div>
               <p className="text-xs font-semibold text-slate-400">Total payable today</p>
               <p className="text-2xl font-black text-slate-900 font-display">
@@ -802,7 +803,7 @@ export function CheckoutSheet({
 
             <Button
               type="submit"
-              className="w-full sm:w-auto h-12.5 px-8 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 hover:shadow-xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2"
+              className="w-full sm:w-auto h-12.5 px-8 rounded-xl bg-gradient-to-r from-[#1eb2e3] via-[#c0246a] to-[#fda02f] hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-[#c0246a]/25 hover:shadow-xl hover:scale-[1.02] transition-all flex items-center justify-center gap-2"
             >
               <Lock className="w-4 h-4" />
               <span>Continue to Choose Username</span>
