@@ -1068,6 +1068,70 @@ class AdminController
         ]);
     }
 
+    /** Update only Workspace.renewalDate (Renewals Due column inline edit). */
+    public function updateUserRenewalDate(Request $req): void
+    {
+        $id = (int) ($req->params['id'] ?? 0);
+        if (!$id) Response::error('User ID required', 400);
+
+        $caller = $req->user;
+        $callerRole = strtoupper($caller['role'] ?? '');
+        if ($callerRole !== 'SUPERADMIN') {
+            $callerPerms = ConfigService::getEffectiveRolePermissions((int)$caller['userId'], $callerRole);
+            $canRenewals = isset($callerPerms['renewals']) && in_array($callerPerms['renewals'], ['edit', 'full'], true);
+            $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
+            if (!$canRenewals && empty($callerRights['canEditProfile'])) {
+                Response::error('Forbidden: You do not have permission to edit renewal dates', 403);
+            }
+        }
+
+        $user = Database::queryOne('SELECT id, email, name FROM `User` WHERE id = :id', [':id' => $id]);
+        if (!$user) Response::error('User not found', 404);
+
+        $raw = trim((string) ($req->body['renewalDate'] ?? ''));
+        if ($raw === '') {
+            Response::error('Renewal date is required', 400);
+        }
+        $ts = strtotime($raw);
+        if ($ts === false) {
+            Response::error('Invalid renewal date', 400);
+        }
+        $renewalDate = date('Y-m-d H:i:s', $ts);
+        $now = date('Y-m-d H:i:s');
+
+        $ws = Database::queryOne(
+            'SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $id]
+        );
+        if ($ws) {
+            Database::execute(
+                'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now WHERE id = :wid',
+                [':rd' => $renewalDate, ':now' => $now, ':wid' => $ws['id']]
+            );
+        } else {
+            Database::insert(
+                'INSERT INTO `Workspace` (userId, status, renewalDate, createdAt, updatedAt)
+                 VALUES (:uid, \'ACTIVE\', :rd, :now1, :now2)',
+                [':uid' => $id, ':rd' => $renewalDate, ':now1' => $now, ':now2' => $now]
+            );
+        }
+
+        AuditService::log('ADMIN_RENEWAL_DATE_UPDATED', $req->user['userId'] ?? null, $req->ip, [
+            'targetUserId' => $id,
+            'email'        => $user['email'],
+            'renewalDate'  => $renewalDate,
+        ]);
+
+        $daysUntil = (int) round(($ts - time()) / 86400);
+        Response::json([
+            'success'          => true,
+            'renewalDate'      => $renewalDate,
+            'daysUntilRenewal' => $daysUntil,
+            'isOverdue'        => $daysUntil < 0,
+            'message'          => 'Renewal Due updated',
+        ]);
+    }
+
     public function toggleManagementAccess(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
@@ -3018,6 +3082,170 @@ class AdminController
         }
     }
 
+    /**
+     * Renewal date from Import Users billing boxes only:
+     * explicit Renewal Date → else Last Payment Date + 1 year.
+     * Never invent from Google account create date.
+     */
+    private function resolveImportRenewalDate(?string $explicit, ?string $lastPaymentDate = null): ?string
+    {
+        if ($explicit !== null && trim($explicit) !== '') {
+            $ts = strtotime(trim($explicit));
+            if ($ts !== false) {
+                return date('Y-m-d', $ts);
+            }
+        }
+        if ($lastPaymentDate !== null && trim($lastPaymentDate) !== '') {
+            $ts = strtotime(trim($lastPaymentDate));
+            if ($ts !== false) {
+                return date('Y-m-d', strtotime('+1 year', $ts));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Ensure a Workspace row has renewalDate set (create row if missing).
+     * When $onlyIfMissing is true, existing non-null renewalDate values are left alone.
+     */
+    private function ensureWorkspaceRenewalDate(
+        int $userId,
+        string $renewalDateYmd,
+        ?int $planId = null,
+        string $status = 'ACTIVE',
+        bool $onlyIfMissing = false
+    ): void {
+        $now = date('Y-m-d H:i:s');
+        $renewal = date('Y-m-d H:i:s', strtotime($renewalDateYmd));
+        $ws = Database::queryOne(
+            'SELECT id, renewalDate FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+
+        if ($ws) {
+            if ($onlyIfMissing && !empty($ws['renewalDate'])) {
+                return;
+            }
+            $sql = 'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now';
+            $params = [':rd' => $renewal, ':now' => $now, ':wid' => $ws['id']];
+            if ($planId) {
+                $sql .= ', planId = :pid';
+                $params[':pid'] = $planId;
+            }
+            $sql .= ' WHERE id = :wid';
+            Database::execute($sql, $params);
+            return;
+        }
+
+        Database::insert(
+            'INSERT INTO `Workspace` (userId, planId, status, renewalDate, createdAt, updatedAt)
+             VALUES (:uid, :pid, :status, :renewal, :now1, :now2)',
+            [
+                ':uid'     => $userId,
+                ':pid'     => $planId,
+                ':status'  => $status,
+                ':renewal' => $renewal,
+                ':now1'    => $now,
+                ':now2'    => $now,
+            ]
+        );
+    }
+
+    /**
+     * Restore / sync Renewal Due:
+     * 1) Fill blanks from Google create / user createdAt + 1 year (prior Import default)
+     * 2) Overlay last PAID/COMPLETED portal order + 1 year when a real payment exists
+     * Does not wipe existing dates.
+     */
+    private function syncRealRenewalDates(): array
+    {
+        $restoredPrior = 0;
+        $fromPayments = 0;
+
+        $blank = Database::query(
+            "SELECT w.id AS wsId,
+                    COALESCE(eu.googleCreatedAt, eu2.googleCreatedAt, u.createdAt) AS baseDate
+             FROM `Workspace` w
+             INNER JOIN `User` u ON u.id = w.userId
+             LEFT JOIN `ExistingUser` eu ON eu.linkedUserId = u.id
+             LEFT JOIN `ExistingUser` eu2 ON eu2.username = u.email
+             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN')
+               AND (u.deletedAt IS NULL)
+               AND (w.renewalDate IS NULL OR w.renewalDate = '' OR w.renewalDate = '0000-00-00 00:00:00')
+               AND COALESCE(eu.googleCreatedAt, eu2.googleCreatedAt, u.createdAt) IS NOT NULL"
+        );
+
+        foreach ($blank as $r) {
+            $ts = strtotime((string) $r['baseDate']);
+            if ($ts === false) {
+                continue;
+            }
+            Database::execute(
+                'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now WHERE id = :id',
+                [
+                    ':rd'  => date('Y-m-d H:i:s', strtotime('+1 year', $ts)),
+                    ':now' => date('Y-m-d H:i:s'),
+                    ':id'  => $r['wsId'],
+                ]
+            );
+            $restoredPrior++;
+        }
+
+        $paid = Database::query(
+            "SELECT w.id AS wsId, MAX(o.createdAt) AS lastPaidAt
+             FROM `User` u
+             INNER JOIN `Workspace` w ON w.id = (
+                 SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1
+             )
+             INNER JOIN `Order` o ON o.userId = u.id
+               AND (
+                 o.status IN ('PAID', 'paid', 'COMPLETED', 'completed', 'SUCCESS', 'success')
+                 OR (o.gatewayTxId IS NOT NULL AND o.gatewayTxId <> '')
+               )
+             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN')
+               AND (u.deletedAt IS NULL)
+             GROUP BY w.id"
+        );
+
+        foreach ($paid as $r) {
+            $renewalTs = strtotime('+1 year', strtotime((string) $r['lastPaidAt']));
+            if ($renewalTs === false) {
+                continue;
+            }
+            Database::execute(
+                'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now WHERE id = :id',
+                [
+                    ':rd'  => date('Y-m-d H:i:s', $renewalTs),
+                    ':now' => date('Y-m-d H:i:s'),
+                    ':id'  => $r['wsId'],
+                ]
+            );
+            $fromPayments++;
+        }
+
+        return [
+            'restoredPrior' => $restoredPrior,
+            'fromPayments'  => $fromPayments,
+        ];
+    }
+
+    public function backfillImportRenewalDates(Request $req): void
+    {
+        $result = $this->syncRealRenewalDates();
+        AuditService::log('SYNC_REAL_RENEWAL_DATES', $req->user['userId'] ?? null, $req->ip, [
+            'detail' => "Restored {$result['restoredPrior']} prior renewal dates; applied {$result['fromPayments']} from payments",
+        ]);
+        Response::json([
+            'success'       => true,
+            'restoredPrior' => $result['restoredPrior'],
+            'fromPayments'  => $result['fromPayments'],
+            'updated'       => $result['restoredPrior'] + $result['fromPayments'],
+            'created'       => 0,
+            'message'       => "Restored {$result['restoredPrior']} prior Renewal Due dates; "
+                . "updated {$result['fromPayments']} from paid orders.",
+        ]);
+    }
+
     // ── Sync ExistingUser from Google Admin ───────────────────────────────────
 
     public function syncFromGoogle(Request $req): void
@@ -3167,8 +3395,14 @@ class AdminController
                 );
                 $item['linkedUserEmail'] = $linkedUser['email'] ?? null;
                 $item['importedAt']      = $linkedUser['createdAt'] ?? null;
+                $ws = Database::queryOne(
+                    'SELECT renewalDate FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1',
+                    [':uid' => $r['linkedUserId']]
+                );
+                $item['renewalDate'] = $ws['renewalDate'] ?? null;
                 $imported[] = $item;
             } else {
+                $item['renewalDate'] = null;
                 $pending[] = $item;
             }
         }
@@ -3196,16 +3430,33 @@ class AdminController
         $email = strtolower(trim($eu['username']));
         $alreadyUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
         if ($alreadyUser) {
-            // Link and return — user already exists
+            // Link and apply Import Users billing dates onto Workspace
+            $linkedId = (int) $alreadyUser['id'];
             Database::execute(
                 'UPDATE `ExistingUser` SET linkedUserId = :uid, updatedAt = :now WHERE id = :id',
-                [':uid' => $alreadyUser['id'], ':now' => date('Y-m-d H:i:s'), ':id' => $existingId]
+                [':uid' => $linkedId, ':now' => date('Y-m-d H:i:s'), ':id' => $existingId]
             );
+
+            $planId = $req->body['planId'] ?? $eu['activePlanId'] ?? null;
+            $planId = $planId ? (int) $planId : null;
+            $lastPaymentDate = (string) ($req->body['lastPaymentDate'] ?? '');
+            $renewalDate = $this->resolveImportRenewalDate(
+                (string) ($req->body['renewalDate'] ?? ''),
+                $lastPaymentDate
+            );
+            $wsStatus = (strtoupper($eu['status'] ?? 'ACTIVE') === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+            if ($renewalDate) {
+                $this->ensureWorkspaceRenewalDate($linkedId, $renewalDate, $planId, $wsStatus, false);
+            }
+
             Response::json([
                 'success'       => true,
-                'userId'        => (int) $alreadyUser['id'],
+                'userId'        => $linkedId,
                 'alreadyExists' => true,
-                'message'       => 'User already existed in portal — records linked.',
+                'renewalDate'   => $renewalDate,
+                'message'       => $renewalDate
+                    ? 'User already existed in portal — records linked and Renewal Due updated from Import boxes.'
+                    : 'User already existed in portal — records linked.',
             ]);
         }
 
@@ -3345,10 +3596,12 @@ class AdminController
                 $email = strtolower(trim($eu['username']));
                 $alreadyUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
                 if ($alreadyUser) {
+                    $linkedId = (int) $alreadyUser['id'];
                     Database::execute(
                         'UPDATE `ExistingUser` SET linkedUserId = :uid, updatedAt = :now WHERE id = :id',
-                        [':uid' => $alreadyUser['id'], ':now' => date('Y-m-d H:i:s'), ':id' => $id]
+                        [':uid' => $linkedId, ':now' => date('Y-m-d H:i:s'), ':id' => $id]
                     );
+                    // Do not invent Renewal Due — set it only via Import form Last Payment / Renewal boxes
                     $results[] = ['id' => $id, 'success' => true, 'email' => $email, 'alreadyExists' => true];
                     continue;
                 }
@@ -3383,10 +3636,17 @@ class AdminController
                 );
 
                 $wsStatus = (strtoupper($eu['status'] ?? 'ACTIVE') === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+                // Bulk import leaves Renewal Due blank — set via Import form Last Payment / Renewal boxes
                 Database::insert(
                     'INSERT INTO `Workspace` (userId, planId, status, createdAt, updatedAt)
                      VALUES (:uid, :pid, :status, :now1, :now2)',
-                    [':uid' => $userId, ':pid' => $eu['activePlanId'] ?: null, ':status' => $wsStatus, ':now1' => $now, ':now2' => $now]
+                    [
+                        ':uid'    => $userId,
+                        ':pid'    => $eu['activePlanId'] ?: null,
+                        ':status' => $wsStatus,
+                        ':now1'   => $now,
+                        ':now2'   => $now,
+                    ]
                 );
 
                 Database::execute(
@@ -3421,6 +3681,7 @@ class AdminController
         $ids = array_map(fn($row) => (int) $row['id'], $pending);
         $fakeReq = clone $req;
         $fakeReq->body['ids'] = $ids;
+        // bulkImportExistingUsers ends the request via Response::json — backfill runs inside that path too
         $this->bulkImportExistingUsers($fakeReq);
     }
 
@@ -3697,7 +3958,7 @@ class AdminController
             $userUpdateSql .= ' WHERE id = :uid';
             Database::execute($userUpdateSql, $userParams);
 
-            // Update Workspace
+            // Update Workspace (create if missing so Renewal Due can be set from Import Users edit)
             $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1', [':uid' => $linkedId]);
             if ($ws) {
                 $wsSql = 'UPDATE `Workspace` SET status = :st, orgUnitPath = :ou, updatedAt = :now';
@@ -3717,6 +3978,20 @@ class AdminController
                 }
                 $wsSql .= ' WHERE id = :wid';
                 Database::execute($wsSql, $wsParams);
+            } elseif ($renewalDate || $planId) {
+                Database::insert(
+                    'INSERT INTO `Workspace` (userId, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
+                     VALUES (:uid, :pid, :status, :ou, :renewal, :now1, :now2)',
+                    [
+                        ':uid'     => $linkedId,
+                        ':pid'     => $planId,
+                        ':status'  => $status,
+                        ':ou'      => $ou,
+                        ':renewal' => $renewalDate,
+                        ':now1'    => $now,
+                        ':now2'    => $now,
+                    ]
+                );
             }
         }
 
@@ -6011,7 +6286,11 @@ class AdminController
         }
 
         $limit  = min(500, max(1, (int) ($req->query['limit'] ?? 50)));
-        $skip   = max(0, (int) ($req->query['skip'] ?? 0));
+        // Frontend sends `page` (1-based); also accept legacy `skip`
+        $pageQ  = max(1, (int) ($req->query['page'] ?? 1));
+        $skip   = isset($req->query['skip'])
+            ? max(0, (int) $req->query['skip'])
+            : ($pageQ - 1) * $limit;
         $search = trim((string) ($req->query['search'] ?? ''));
         $filter = trim((string) ($req->query['filter'] ?? 'all'));
         $status = trim((string) ($req->query['status'] ?? ''));

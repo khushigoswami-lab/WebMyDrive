@@ -4,7 +4,7 @@ import {
   CalendarClock, Search, RefreshCw, HardDrive, AlertTriangle, Clock,
   CheckCircle2, FolderOpen, MessageSquare, Mail, Phone, Filter,
   ChevronLeft, ChevronRight, UserCheck, ArrowUpRight, Sparkles, Send,
-  FileSpreadsheet, ChevronDown, Check, Loader2
+  FileSpreadsheet, ChevronDown, Check, Loader2, Pencil, X
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -92,6 +92,45 @@ export default function RenewalsFollowups() {
   }, [search, filter, statusFilter, page]);
 
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+  const [editingRenewalId, setEditingRenewalId] = useState<number | null>(null);
+  const [editingRenewalValue, setEditingRenewalValue] = useState("");
+  const [savingRenewalId, setSavingRenewalId] = useState<number | null>(null);
+
+  const startEditRenewal = (u: RenewalFollowupUser) => {
+    setEditingRenewalId(u.id);
+    setEditingRenewalValue(u.renewalDate ? u.renewalDate.slice(0, 10) : "");
+  };
+
+  const cancelEditRenewal = () => {
+    setEditingRenewalId(null);
+    setEditingRenewalValue("");
+  };
+
+  const saveRenewalDate = async (u: RenewalFollowupUser) => {
+    if (!editingRenewalValue) {
+      toast.error("Pick a renewal date");
+      return;
+    }
+    setSavingRenewalId(u.id);
+    try {
+      const res: any = await api.put(`/admin/users/${u.id}/renewal-date`, {
+        renewalDate: editingRenewalValue,
+      });
+      setUsers(prev => prev.map(row => row.id === u.id ? {
+        ...row,
+        renewalDate: res.renewalDate || (editingRenewalValue + " 00:00:00"),
+        daysUntilRenewal: res.daysUntilRenewal ?? row.daysUntilRenewal,
+        isOverdue: !!res.isOverdue,
+      } : row));
+      toast.success(res.message || "Renewal Due updated");
+      cancelEditRenewal();
+      fetchRenewals();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update Renewal Due");
+    } finally {
+      setSavingRenewalId(null);
+    }
+  };
 
   const handleUpdateStatus = async (u: RenewalFollowupUser, newStatus: string) => {
     if (newStatus === "RENEWED") {
@@ -464,29 +503,78 @@ export default function RenewalsFollowups() {
                         </button>
                       </td>
 
-                      {/* 5. Renewal Due Date */}
+                      {/* 5. Renewal Due Date — inline edit only */}
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
-                        {u.renewalDate ? (
-                          <div className="space-y-1">
-                            <p className="font-semibold text-foreground">
-                              {new Date(u.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-                            </p>
-                            {isOver ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
-                                <AlertTriangle className="w-3 h-3" /> Overdue ({Math.abs(u.daysUntilRenewal ?? 0)}d)
-                              </span>
-                            ) : isSoon ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
-                                <Clock className="w-3 h-3" /> Due in {u.daysUntilRenewal}d
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
-                                <CheckCircle2 className="w-3 h-3" /> {u.daysUntilRenewal}d left
-                              </span>
-                            )}
+                        {editingRenewalId === u.id ? (
+                          <div className="flex flex-col gap-1.5 min-w-[160px]">
+                            <Input
+                              type="date"
+                              value={editingRenewalValue}
+                              onChange={(e) => setEditingRenewalValue(e.target.value)}
+                              className="h-8 text-xs bg-background"
+                              autoFocus
+                              disabled={savingRenewalId === u.id}
+                            />
+                            <div className="flex items-center gap-1">
+                              <Button
+                                size="sm"
+                                className="h-7 px-2 text-[11px] gap-1"
+                                onClick={() => saveRenewalDate(u)}
+                                disabled={savingRenewalId === u.id}
+                              >
+                                {savingRenewalId === u.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Check className="w-3 h-3" />
+                                )}
+                                Save
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-[11px]"
+                                onClick={cancelEditRenewal}
+                                disabled={savingRenewalId === u.id}
+                              >
+                                <X className="w-3 h-3" />
+                              </Button>
+                            </div>
                           </div>
                         ) : (
-                          <span className="text-muted-foreground/60 italic">—</span>
+                          <div className="group/renewal flex items-start gap-1.5">
+                            <div className="space-y-1 min-w-0">
+                              {u.renewalDate ? (
+                                <>
+                                  <p className="font-semibold text-foreground">
+                                    {new Date(u.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                                  </p>
+                                  {isOver ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/15 text-red-600 border border-red-500/30">
+                                      <AlertTriangle className="w-3 h-3" /> Overdue ({Math.abs(u.daysUntilRenewal ?? 0)}d)
+                                    </span>
+                                  ) : isSoon ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
+                                      <Clock className="w-3 h-3" /> Due in {u.daysUntilRenewal}d
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                                      <CheckCircle2 className="w-3 h-3" /> {u.daysUntilRenewal}d left
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-muted-foreground/60 italic">—</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => startEditRenewal(u)}
+                              className="mt-0.5 p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors opacity-70 group-hover:opacity-100 group-hover/renewal:opacity-100"
+                              title="Edit Renewal Due date"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
                       </td>
 

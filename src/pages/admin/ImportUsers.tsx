@@ -36,6 +36,7 @@ interface ExistingUser {
   linkedUserId: number | null;
   linkedUserEmail?: string | null;
   importedAt?: string | null;
+  renewalDate?: string | null;
   notes: string | null;
 }
 
@@ -671,7 +672,13 @@ function EditExistingUserModal({
       setRecoveryPhone(user.recoveryPhone ?? "");
       setPassword("");
       setShowPassword(false);
-      setRenewalDate(user.googleCreatedAt ? addOneYear(user.googleCreatedAt.slice(0, 10)) : today());
+      setRenewalDate(
+        user.renewalDate
+          ? user.renewalDate.slice(0, 10)
+          : user.googleCreatedAt
+            ? addOneYear(user.googleCreatedAt.slice(0, 10))
+            : today()
+      );
       setOu(user.ou ?? "/");
       setNotes(user.notes ?? "");
     }
@@ -992,7 +999,7 @@ export default function ImportUsersPage() {
 
   const handleSync = async () => {
     if (!window.confirm(
-      "Sync will fetch all accounts from Google Admin and update this list.\n\nExisting billing/plan data will NOT be overwritten.\n\nProceed?"
+      "Sync will fetch all accounts from Google Admin and update this list.\n\nExisting billing / Renewal Due data will NOT be overwritten.\n\nProceed?"
     )) return;
     setSyncing(true);
     setSyncResult(null);
@@ -1009,14 +1016,31 @@ export default function ImportUsersPage() {
   };
 
   const [autoImporting, setAutoImporting] = useState(false);
+  const [backfillingRenewals, setBackfillingRenewals] = useState(false);
+
+  const handleBackfillRenewals = async () => {
+    if (!window.confirm(
+      "Sync REAL Renewal Due dates?\n\n• From paid portal orders → Last Payment + 1 year\n• Clears invented Google-create dates\n• Blank rows stay blank until you set Last Payment / Renewal Date in Import / Edit boxes\n\nProceed?"
+    )) return;
+    setBackfillingRenewals(true);
+    try {
+      const res = await api.post("/admin/existing-users/backfill-renewals", {});
+      toast.success(res.message || "Renewal Due synced from real payments");
+      load();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Failed to sync renewal dates");
+    } finally {
+      setBackfillingRenewals(false);
+    }
+  };
 
   const handleAutoImportAll = async () => {
     if (pending.length === 0) {
-      toast.info("No pending users to import.");
+      toast.info("No pending users to import. Set Renewal Due via Import/Edit Last Payment boxes, or Sync real Renewal Due.");
       return;
     }
     if (!window.confirm(
-      `Auto-import all ${pending.length} pending user accounts into WebMyDrive?\n\nEach user will receive portal access and their Google Workspace account will be linked automatically.\n\nProceed?`
+      `Auto-import all ${pending.length} pending user accounts into WebMyDrive?\n\nEach user will receive portal access and their Google Workspace account will be linked.\nRenewal Due stays blank until you enter Last Payment / Renewal Date in the Import boxes.\n\nProceed?`
     )) return;
     setAutoImporting(true);
     try {
@@ -1101,6 +1125,18 @@ export default function ImportUsersPage() {
               ? <Loader2 className="w-4 h-4 animate-spin" />
               : <Zap className="w-4 h-4 text-emerald-100" />}
             {autoImporting ? "Auto-Importing…" : `⚡ Auto-Import All (${pending.length})`}
+          </Button>
+          <Button
+            onClick={handleBackfillRenewals}
+            disabled={backfillingRenewals || loading || imported.length === 0}
+            variant="outline"
+            className="gap-2 border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+            title="Fill missing Renewal Due dates on Renewals & Follow-ups from Import Users defaults"
+          >
+            {backfillingRenewals
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Calendar className="w-4 h-4" />}
+            {backfillingRenewals ? "Syncing real dates…" : "Sync real Renewal Due"}
           </Button>
           <Button
             onClick={handleSync}
@@ -1291,6 +1327,7 @@ export default function ImportUsersPage() {
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Name</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">GWS Status</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Plan</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">Renewal Due</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Portal Account</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Imported</th>
                   <th className="px-4 py-3 text-right font-medium text-muted-foreground w-28">Actions</th>
@@ -1320,6 +1357,17 @@ export default function ImportUsersPage() {
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
                       {u.planName ?? <span className="italic">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                      {u.renewalDate ? (
+                        new Date(u.renewalDate).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      ) : (
+                        <span className="italic text-amber-600 dark:text-amber-400">Missing</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       {u.linkedUserEmail ?? `User #${u.linkedUserId}`}

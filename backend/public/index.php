@@ -145,6 +145,7 @@ $router->post('/api/admin/users/:id/toggle-management-access', [AdminController:
 $router->get('/api/admin/users/:id/rights',                    [AdminController::class, 'getUserRights'],          $adminOnly);
 $router->post('/api/admin/users/:id/rights',                   [AdminController::class, 'updateUserRights'],       $superAdminOnly);
 $router->put('/api/admin/users/:id',                    [AdminController::class, 'updateUser'],               $managementAccess);
+$router->put('/api/admin/users/:id/renewal-date',       [AdminController::class, 'updateUserRenewalDate'],    $managementAccess);
 $router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
 $router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
 $router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
@@ -199,6 +200,7 @@ $router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 
 $router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/create-manual', [AdminController::class, 'createManualExistingUser'], $adminOnly);
 $router->put('/api/admin/existing-users/:id', [AdminController::class, 'updateExistingUser'], $adminOnly);
+$router->post('/api/admin/existing-users/backfill-renewals', [AdminController::class, 'backfillImportRenewalDates'], $adminOnly);
 $router->get('/api/admin/vouchers',            [AdminController::class, 'getVouchers'],       $adminOnly);
 $router->post('/api/admin/vouchers',           [AdminController::class, 'createVouchers'],    $adminOnly);
 $router->delete('/api/admin/vouchers/:id',     [AdminController::class, 'deactivateVoucher'], $adminOnly);
