@@ -650,6 +650,7 @@ function PortalDashboard({ data, dist }: { data: any; dist: Distributor }) {
 }
 
 function PortalCustomers({ data }: { data: any }) {
+    const [search, setSearch] = useState("");
     const customers: any[] = data?.customers ?? [];
     const stats = data?.stats ?? {};
     const filtered = customers.filter((c: any) => {

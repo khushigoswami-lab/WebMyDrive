@@ -25,7 +25,8 @@ interface Order {
     status: string;
     gatewayTxId?: string;
     createdAt: string;
-    user?: { id: number; name: string; email: string };
+    planName?: string | null;
+    user?: { id: number; name: string | null; email: string | null };
 }
 type BillingAction = "refund" | "manual-override" | "provision";
 interface ActionDialog { order: Order; type: BillingAction }
@@ -194,9 +195,20 @@ export default function Billing() {
                                             <span className="font-mono text-xs text-primary">#{order.id}</span>
                                         </td>
                                         <td className="px-4 py-3.5">
-                                            <p className="text-xs font-mono text-foreground">{order.user?.email || `User #${order.userId}`}</p>
+                                            <div>
+                                                <p className="text-xs font-mono text-foreground">
+                                                    {order.user?.email
+                                                        || order.user?.name
+                                                        || (order.user?.id || order.userId
+                                                            ? `User #${order.user?.id ?? order.userId}`
+                                                            : "—")}
+                                                </p>
+                                                {order.user?.email && order.user?.name ? (
+                                                    <p className="text-[10px] text-muted-foreground mt-0.5">{order.user.name}</p>
+                                                ) : null}
+                                            </div>
                                         </td>
-                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">—</td>
+                                        <td className="px-4 py-3.5 text-xs text-muted-foreground">{order.planName || "—"}</td>
                                         <td className="px-4 py-3.5 font-mono text-sm font-semibold text-foreground">₹{(Number(order.amount) || 0).toLocaleString("en-IN")}</td>
                                         <td className="px-4 py-3.5 text-xs font-mono text-muted-foreground max-w-[120px] truncate">{order.gatewayTxId || "—"}</td>
                                         <td className="px-4 py-3.5">
@@ -254,7 +266,7 @@ export default function Billing() {
                             {actionDialog?.type === "refund"
                                 ? `Issue a ₹${actionDialog?.order.amount.toLocaleString("en-IN")} refund for #${actionDialog?.order.id}? This is irreversible and audit-logged.`
                                 : actionDialog?.type === "provision"
-                                    ? `Provision workspace for ${actionDialog?.order.user?.email || `User #${actionDialog?.order.userId}`}? This will activate the Google Directory account and send a welcome email.`
+                                    ? `Provision workspace for ${actionDialog?.order.user?.email || actionDialog?.order.user?.name || `User #${actionDialog?.order.user?.id ?? actionDialog?.order.userId}`}? This will activate the Google Directory account and send a welcome email.`
                                     : `Mark #${actionDialog?.order.id} as manually paid? Confirm the NEFT transfer has cleared before proceeding.`}
                         </AlertDialogDescription>
                     </AlertDialogHeader>

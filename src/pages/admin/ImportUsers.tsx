@@ -953,7 +953,7 @@ export default function ImportUsersPage() {
       setPending(euRes.pending ?? []);
       setImported(euRes.imported ?? []);
       setPlans(planRes.plans ?? planRes ?? []);
-    }).catch(() => toast.error("Failed to load data"))
+    }).catch((err: any) => toast.error(err?.message || "Failed to load data"))
       .finally(() => setLoading(false));
   }, []);
 

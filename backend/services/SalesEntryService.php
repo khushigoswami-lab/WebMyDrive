@@ -154,17 +154,21 @@ class SalesEntryService
                 Logger::info("[SalesEntry] Creator record {$creatorRecordId} created for orderId={$orderId}");
             } catch (Throwable $e) {
                 Logger::error("[SalesEntry] Zoho Creator sync failed for orderId={$orderId}: " . $e->getMessage());
+                $details['creatorError'] = $e->getMessage();
+                // Persist a failed row so Payment Audit can show status and admin retry can run.
+                // Do not throw here — webhook must still proceed to Zoho Books invoicing.
                 if (ZOHO_CREATOR_SYNC_ENABLED) {
-                    throw $e;
+                    $status = 'CREATOR_FAILED';
+                    $creatorRecordId = null;
                 }
             }
         } elseif (ZOHO_CREATOR_SYNC_ENABLED) {
-            throw new RuntimeException(
-                'Zoho Creator sync is enabled but missing configuration (owner, app, form, or refresh token).'
-            );
+            $status = 'CREATOR_FAILED';
+            $details['creatorError'] = 'Zoho Creator sync is enabled but missing configuration (owner, app, form, or refresh token).';
+            $creatorRecordId = null;
         }
 
-        if (!$syncedToCreator) {
+        if (!$syncedToCreator && $status !== 'CREATOR_FAILED') {
             $creatorRecordId = self::buildSimulatedCreatorId($orderId);
             Logger::info("[SalesEntry] Local simulated sales entry {$entryNumber} for orderId={$orderId}");
         }

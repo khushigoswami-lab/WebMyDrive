@@ -298,7 +298,7 @@ export default function ChangePlan() {
         const raw: any[] = Array.isArray(p) ? p : (p?.plans ?? []);
         setPlans(raw.filter((x: any) => x.isActive !== 0 && x.isActive !== false));
       })
-      .catch(() => toast.error("Failed to load data"))
+      .catch((err: any) => toast.error(err?.message || "Failed to load data"))
       .finally(() => setLoading(false));
   }, []);
 

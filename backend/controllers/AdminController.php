@@ -1800,16 +1800,27 @@ class AdminController
         }
 
         $total = (int) Database::scalar(
-            "SELECT COUNT(*) FROM \"Order\" o
-             LEFT JOIN \"User\" u ON u.id = o.userId
+            "SELECT COUNT(*) FROM `Order` o
+             LEFT JOIN `User` u ON u.id = o.userId
              WHERE $where",
             $params
         );
 
+        // Alias user cols as u_* so o.* (which includes o.userId) is never overwritten by a NULL join.
+        // PendingCheckout recovers name/email when the User row was deleted (legacy orders).
+        // Pull only safe checkout fields — never full checkoutMeta (contains password hashes).
         $orders = Database::query(
-            "SELECT o.*, u.id AS userId, u.name AS userName, u.email AS userEmail
-             FROM \"Order\" o
-             LEFT JOIN \"User\" u ON u.id = o.userId
+            "SELECT o.*,
+                    u.id AS u_id, u.name AS u_name, u.email AS u_email, u.displayEmail AS u_displayEmail,
+                    p.name AS planName,
+                    pc.customerName AS pc_name, pc.customerEmail AS pc_email,
+                    JSON_UNQUOTE(JSON_EXTRACT(pc.checkoutMeta, '$.username')) AS pc_username,
+                    JSON_UNQUOTE(JSON_EXTRACT(pc.checkoutMeta, '$.firstName')) AS pc_firstName,
+                    JSON_UNQUOTE(JSON_EXTRACT(pc.checkoutMeta, '$.lastName')) AS pc_lastName
+             FROM `Order` o
+             LEFT JOIN `User` u ON u.id = o.userId
+             LEFT JOIN `Plan` p ON p.id = o.planId
+             LEFT JOIN `PendingCheckout` pc ON pc.referenceNumber = o.gatewayTxId
              WHERE $where
              ORDER BY o.createdAt DESC
              LIMIT :lim OFFSET :off",
@@ -1817,15 +1828,35 @@ class AdminController
         );
 
         Response::json([
-            'orders' => array_map(fn($o) => [
-                'id' => (int) $o['id'],
-                'amount' => (float) $o['amount'],
-                'currency' => $o['currency'],
-                'status' => $o['status'],
-                'gatewayTxId' => $o['gatewayTxId'],
-                'createdAt' => $o['createdAt'],
-                'user' => ['id' => (int) $o['userId'], 'name' => $o['userName'], 'email' => $o['userEmail']],
-            ], $orders),
+            'orders' => array_map(function ($o) {
+                $userId = (int) ($o['u_id'] ?? $o['userId'] ?? 0);
+                $email = trim((string) (
+                    $o['u_email']
+                    ?: ($o['u_displayEmail'] ?? '')
+                    ?: ($o['pc_username'] ?? '')
+                    ?: ($o['pc_email'] ?? '')
+                ));
+                $name = trim((string) (
+                    $o['u_name']
+                    ?: ($o['pc_name'] ?? '')
+                    ?: trim(($o['pc_firstName'] ?? '') . ' ' . ($o['pc_lastName'] ?? ''))
+                ));
+                return [
+                    'id'          => (int) $o['id'],
+                    'userId'      => $userId,
+                    'amount'      => (float) $o['amount'],
+                    'currency'    => $o['currency'],
+                    'status'      => $o['status'],
+                    'gatewayTxId' => $o['gatewayTxId'],
+                    'createdAt'   => $o['createdAt'],
+                    'planName'    => $o['planName'] ?? null,
+                    'user'        => [
+                        'id'    => $userId,
+                        'name'  => $name !== '' ? $name : null,
+                        'email' => $email !== '' ? $email : null,
+                    ],
+                ];
+            }, $orders),
             'total' => $total,
             'page' => $page,
             'totalPages' => (int) ceil($total / $limit),
@@ -2477,7 +2508,8 @@ class AdminController
     public function getPlans(Request $req): void
     {
         $plans = Database::query('SELECT * FROM `Plan` ORDER BY price ASC');
-        Response::json($plans);
+        // Keep both shapes: older admin pages read `.plans`, some treat the body as an array.
+        Response::json(['plans' => $plans]);
     }
 
     public function upsertPlan(Request $req): void
@@ -4822,7 +4854,11 @@ class AdminController
                 [':oid' => $orderId]
             );
 
-            $forceResync = SalesEntryService::isSimulatedCreatorId($existing['creatorRecordId'] ?? null);
+            $existingStatus = (string) ($existing['status'] ?? '');
+            $forceResync = !$existing
+                || SalesEntryService::isSimulatedCreatorId($existing['creatorRecordId'] ?? null)
+                || $existingStatus === 'CREATOR_FAILED'
+                || empty($existing['creatorRecordId']);
             if ($existing && !$forceResync) {
                 Response::json([
                     'success'    => true,
@@ -4832,13 +4868,42 @@ class AdminController
                 return;
             }
 
+            // Prefer checkout customer email/name when available (personal email for Creator/Books).
+            $customerEmail = (string) ($order['userEmail'] ?? '');
+            $customerName  = (string) ($order['userName'] ?? '');
+            try {
+                $checkout = Database::queryOne(
+                    'SELECT customerEmail, customerName, checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref ORDER BY id DESC LIMIT 1',
+                    [':ref' => $order['gatewayTxId'] ?? '']
+                );
+                if ($checkout) {
+                    if (!empty($checkout['customerEmail'])) {
+                        $customerEmail = (string) $checkout['customerEmail'];
+                    }
+                    if (!empty($checkout['customerName'])) {
+                        $customerName = (string) $checkout['customerName'];
+                    }
+                    if (($customerEmail === '' || $customerName === '') && !empty($checkout['checkoutMeta'])) {
+                        $meta = json_decode((string) $checkout['checkoutMeta'], true) ?: [];
+                        if ($customerEmail === '' && !empty($meta['recoveryEmail'])) {
+                            $customerEmail = (string) $meta['recoveryEmail'];
+                        }
+                        if ($customerName === '' && !empty($meta['firstName'])) {
+                            $customerName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                // checkout meta is optional
+            }
+
             $salesEntry = SalesEntryService::syncForOrder($orderId, [
                 'planName'      => $order['planName'],
-                'customerEmail' => $order['userEmail'],
-                'customerName'  => $order['userName'],
+                'customerEmail' => $customerEmail,
+                'customerName'  => $customerName,
                 'paymentId'     => $order['paymentId'] ?? '',
                 'amount'        => (float) $order['amount'],
-            ], $forceResync);
+            ], true);
 
             $synced = !SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null);
 

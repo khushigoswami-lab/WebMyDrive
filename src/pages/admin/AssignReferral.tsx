@@ -125,7 +125,7 @@ export default function AssignReferralPage() {
       // and don't exist in the User table. Only real users can be referees/referrers.
       setUsers((uRes.users ?? []).filter((u: User) => u.role !== "DISTRIBUTOR"));
       setAssignments(Array.isArray(aRes) ? aRes : []);
-    }).catch(() => toast.error("Failed to load data"))
+    }).catch((err: any) => toast.error(err?.message || "Failed to load data"))
       .finally(() => setLoading(false));
   }, []);
 

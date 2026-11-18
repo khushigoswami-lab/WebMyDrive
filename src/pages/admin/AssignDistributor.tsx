@@ -48,7 +48,7 @@ function AssignUserTab() {
     ]).then(([uRes, dRes]) => {
       setUsers(uRes.users ?? []);
       setDistributors(dRes.distributors ?? []);
-    }).catch(() => toast.error("Failed to load data"))
+    }).catch((err: any) => toast.error(err?.message || "Failed to load data"))
       .finally(() => setLoading(false));
   }, []);
 

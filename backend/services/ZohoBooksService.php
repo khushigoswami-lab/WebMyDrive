@@ -267,10 +267,17 @@ class ZohoBooksService
 
     private static function buildPayload(array $data): array
     {
-        $activationDate    = date('Y-m-d', strtotime($data['activationDate']));
-        $activationDateFmt = date('d-M-Y', strtotime($data['activationDate']));
-        $renewalTs         = strtotime($data['renewalDate'] . ' -1 day');
+        $activationTs      = strtotime((string) ($data['activationDate'] ?? 'now')) ?: time();
+        $activationDate    = date('Y-m-d', $activationTs);
+        $activationDateFmt = date('d-M-Y', $activationTs);
+        $renewalTs         = strtotime((string) ($data['renewalDate'] ?? '+1 year') . ' -1 day') ?: strtotime('+1 year');
         $renewalDateFmt    = date('d-M-Y', $renewalTs);
+
+        // Zoho requires due_date > invoice_date. Past activation dates break this when
+        // Books normalizes invoice_date to today — always issue as of today; keep
+        // real activation/renewal in the line-item description.
+        $invoiceDate = date('Y-m-d');
+        $dueDate     = date('Y-m-d', strtotime($invoiceDate . ' +7 days'));
 
         $description = sprintf(
             "Username: %s\nActivation Date: %s\nRenewal Type: %s\nNext Renewal Date: %s",
@@ -315,8 +322,8 @@ class ZohoBooksService
 
         $payload = [
             'customer_id'      => $contactId,
-            'invoice_date'     => $activationDate,
-            'due_date'         => date('Y-m-d', strtotime($activationDate . ' +7 days')),
+            'invoice_date'     => $invoiceDate,
+            'due_date'         => $dueDate,
             'reference_number' => $wmdRef,
             'purchaseorder_no' => $wmdRef,
             'notes'            => "Thank you for subscribing to WebMyDrive.",
