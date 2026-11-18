@@ -330,12 +330,12 @@ class ZohoBooksService
             'line_items'       => $lineItems,
         ];
 
-        // Assign WebMyDrive auto-numbering series if configured
+        // Use Zoho Books Default INV-YY-YY- series (not the WMD-YY-YY- group).
         $groupId = defined('ZOHO_BOOKS_AUTONUMBER_GROUP_ID')
-            ? ZOHO_BOOKS_AUTONUMBER_GROUP_ID
-            : '2098623000003831013';
+            ? (string) ZOHO_BOOKS_AUTONUMBER_GROUP_ID
+            : '2098623000003171023';
 
-        if (!empty($groupId)) {
+        if ($groupId !== '') {
             $payload['autonumbergenerationgroup_id'] = $groupId;
         }
 
@@ -452,13 +452,32 @@ class ZohoBooksService
         try {
             $created = self::call('POST', '/invoices', $payload);
         } catch (RuntimeException $e) {
-            // If the specified autonumber group caused a conflict, retry without it as fallback
-            if (str_contains($e->getMessage(), 'already exists') && isset($payload['autonumbergenerationgroup_id'])) {
-                Logger::warn('[ZohoBooks] Invoice series collision: ' . $e->getMessage() . '. Retrying without autonumber group...');
-                unset($payload['autonumbergenerationgroup_id']);
-                $created = self::call('POST', '/invoices', $payload);
-            } else {
+            if (!str_contains($e->getMessage(), 'already exists')) {
                 throw $e;
+            }
+
+            // Autonumber counter can lag behind real INV-26-27 sequence. Allocate next free INV.
+            Logger::warn('[ZohoBooks] Invoice series collision: ' . $e->getMessage() . '. Retrying with next free INV number...');
+            $created = null;
+            $lastErr = $e;
+            for ($attempt = 0; $attempt < 12; $attempt++) {
+                try {
+                    $nextNum = self::allocateNextInvNumber();
+                    $retry = $payload;
+                    unset($retry['autonumbergenerationgroup_id']);
+                    $retry['ignore_auto_number_generation'] = true;
+                    $retry['invoice_number'] = $nextNum;
+                    $created = self::call('POST', '/invoices', $retry);
+                    break;
+                } catch (RuntimeException $retryErr) {
+                    $lastErr = $retryErr;
+                    if (!str_contains($retryErr->getMessage(), 'already exists')) {
+                        throw $retryErr;
+                    }
+                }
+            }
+            if ($created === null) {
+                throw $lastErr;
             }
         }
 
@@ -478,6 +497,41 @@ class ZohoBooksService
             'invoice_number' => $created['invoice']['invoice_number'] ?? '',
             'pdf_base64'     => $pdfBase64,
         ];
+    }
+
+    /**
+     * Next free INV-26-27-* number (Default Books series). Starts after the highest existing INV.
+     */
+    private static function allocateNextInvNumber(): string
+    {
+        $prefix = defined('ZOHO_CREATOR_INVOICE_NO_PREFIX')
+            ? (string) ZOHO_CREATOR_INVOICE_NO_PREFIX
+            : 'INV-26-27-';
+
+        $max = 301; // known latest in Books at cutover; scan recent pages to be safe
+        try {
+            for ($page = 1; $page <= 3; $page++) {
+                $resp = self::call(
+                    'GET',
+                    '/invoices?invoice_number_contains=' . rawurlencode(rtrim($prefix, '-'))
+                    . '&per_page=200&page=' . $page
+                    . '&sort_column=created_time&sort_order=D'
+                );
+                foreach ($resp['invoices'] ?? [] as $inv) {
+                    $num = (string) ($inv['invoice_number'] ?? '');
+                    if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', $num, $m)) {
+                        $max = max($max, (int) $m[1]);
+                    }
+                }
+                if (empty(($resp['page_context']['has_more_page'] ?? false))) {
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[ZohoBooks] Could not scan INV series for next number: ' . $e->getMessage());
+        }
+
+        return $prefix . str_pad((string) ($max + 1), 6, '0', STR_PAD_LEFT);
     }
 
     // ── Public: send a draft invoice via email ────────────────────────────────
@@ -548,6 +602,26 @@ class ZohoBooksService
             }
         } catch (Throwable $e) {
             Logger::warn("[ZohoBooks] Invoice lookup by reference {$referenceNumber} failed: " . $e->getMessage());
+        }
+
+        return null;
+    }
+
+    public static function findInvoiceByNumber(string $invoiceNumber): ?array
+    {
+        $invoiceNumber = trim($invoiceNumber);
+        if ($invoiceNumber === '') {
+            return null;
+        }
+
+        try {
+            $search = self::call('GET', '/invoices?invoice_number=' . urlencode($invoiceNumber));
+            $inv    = $search['invoices'][0] ?? null;
+            if (!empty($inv['invoice_id'])) {
+                return $inv;
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Invoice lookup by number {$invoiceNumber} failed: " . $e->getMessage());
         }
 
         return null;

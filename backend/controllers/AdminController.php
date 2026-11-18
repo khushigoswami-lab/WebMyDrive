@@ -5212,7 +5212,7 @@ class AdminController
 
             // In Test Mode (ZOHO_BOOKS_SYNC_ENABLED = false), generate invoice preview locally without hitting Zoho Books
             if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
-                $testInvoiceNumber = 'WMD-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
+                $testInvoiceNumber = 'INV-26-27-' . str_pad((string)$orderId, 6, '0', STR_PAD_LEFT);
                 $pdfBase64 = InvoicePdfGenerator::generateBase64([
                     'invoiceNumber'       => $testInvoiceNumber,
                     'invoiceDate'         => date('d M Y', strtotime((string)($order['createdAt'] ?? 'now'))),
