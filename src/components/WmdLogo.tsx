@@ -1,27 +1,48 @@
 /**
- * WmdLogo — Accurate SVG replica of the WebMyDrive logo
+ * WmdLogo — Accurate WebMyDrive logo component using the official asset
  */
-export function WmdLogo({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
-    const iconHeights = { sm: 38, md: 50, lg: 68 };
-    const textSizes = { sm: "text-xl sm:text-2xl", md: "text-2xl sm:text-3xl", lg: "text-4xl sm:text-5xl" };
-    const h = iconHeights[size];
+interface WmdLogoProps {
+    size?: "sm" | "md" | "lg" | "xl" | "header" | "footer";
+    className?: string;
+    headerOverflow?: boolean;
+}
+
+export function WmdLogo({ size = "md", className = "", headerOverflow = false }: WmdLogoProps) {
+    if (size === "header" || headerOverflow) {
+        return (
+            <div className={`flex items-center justify-center select-none shrink-0 relative ${className}`}>
+                <img
+                    src={`${import.meta.env.BASE_URL}Logo-2.png`}
+                    alt="WebMyDrive"
+                    className="h-[44px] sm:h-[48px] lg:h-[52px] xl:h-[56px] w-auto object-contain shrink-0 select-none"
+                />
+            </div>
+        );
+    }
+
+    if (size === "footer") {
+        return (
+            <div className={`flex items-center select-none shrink-0 ${className}`}>
+                <img
+                    src={`${import.meta.env.BASE_URL}Logo-2.png`}
+                    alt="WebMyDrive"
+                    className="h-[68px] sm:h-[80px] w-auto object-contain shrink-0 py-0.5 filter drop-shadow-[0_2px_12px_rgba(0,0,0,0.2)]"
+                />
+            </div>
+        );
+    }
+
+    const iconHeights: Record<string, number> = { sm: 38, md: 50, lg: 68, xl: 82 };
+    const h = iconHeights[size] || 50;
 
     return (
-        <div className="flex items-center gap-2 select-none shrink-0">
+        <div className={`flex items-center select-none shrink-0 ${className}`}>
             <img
                 src={`${import.meta.env.BASE_URL}Logo-2.png`}
                 alt="WebMyDrive"
                 style={{ height: h }}
                 className="w-auto object-contain shrink-0 py-0.5"
             />
-
-            {/* "WebMyDrive" brand name beside the icon */}
-            <span
-                className={`font-bold ${textSizes[size]}`}
-                style={{ color: "#12b5e5", letterSpacing: "-0.5px", fontFamily: "Arial, Helvetica, sans-serif" }}
-            >
-                WebMyDrive
-            </span>
         </div>
     );
 }

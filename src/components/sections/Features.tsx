@@ -1,12 +1,13 @@
 import { Shield, Zap, Globe2, RefreshCw, Lock, Users, ArrowUpRight, Sparkles, CheckCircle, Database } from "lucide-react";
+import { FadeUp, StaggerContainer, StaggerItem, ParallaxElement } from "@/components/animations";
 
 const bentoFeatures = [
   {
     colSpan: "lg:col-span-2",
     icon: Globe2,
     badge: "Unified Ecosystem",
-    title: "Google Workspace & Drive Integration",
-    description: "Connect seamlessly to Google Drive, Photos, and Gmail under your own company domain. Centralize storage across team members with instant automated provisioning.",
+    title: "WebMyDrive Workspace & Drive Integration",
+    description: "Connect seamlessly to WebMyDrive Drive, Photos, and Gmail under your own company domain. Centralize storage across team members with instant automated provisioning.",
     gradient: "from-blue-600/10 via-sky-500/10 to-transparent",
     iconColor: "text-blue-600 dark:text-blue-400",
     iconBg: "bg-blue-500/10",
@@ -23,7 +24,7 @@ const bentoFeatures = [
     iconColor: "text-indigo-600 dark:text-indigo-400",
     iconBg: "bg-indigo-500/10",
     border: "border-indigo-200/60 dark:border-indigo-900/40",
-    stats: "ISO 27001 Certified"
+    stats: "256-Bit SSL Protection"
   },
   {
     colSpan: "lg:col-span-1",
@@ -77,30 +78,67 @@ const bentoFeatures = [
 
 export function Features() {
   return (
-    <section id="features" className="py-24 sm:py-32 relative scroll-mt-20 bg-white dark:bg-slate-950">
+    <section id="features" className="py-24 sm:py-32 relative scroll-mt-20 bg-white dark:bg-slate-950 overflow-hidden">
+      {/* Ambient background glows */}
+      <ParallaxElement speed={0.15} className="absolute -top-24 left-1/4 w-[500px] h-[350px] bg-sky-200/20 rounded-full blur-3xl pointer-events-none" />
+      <ParallaxElement speed={-0.15} className="absolute -bottom-24 right-1/4 w-[500px] h-[350px] bg-pink-200/20 rounded-full blur-3xl pointer-events-none" />
+
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="text-center max-w-3xl mx-auto mb-16 sm:mb-20">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900 mb-4">
-            <Sparkles className="w-3.5 h-3.5" />
+        <FadeUp threshold="top 85%" className="text-center max-w-4xl mx-auto mb-16 sm:mb-20">
+          <div className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full border border-[#F20B78]/20 bg-gradient-to-r from-[#FFF0F6] via-[#FFF5F9] to-[#FCE7F3] text-[#C80D62] text-[14.5px] sm:text-[16.5px] font-bold shadow-[0_4px_16px_rgba(242,11,120,0.08)] mb-5">
+            <Sparkles className="w-4 h-4 text-[#F20B78] shrink-0" />
             <span>Enterprise Power · Zero Friction</span>
           </div>
 
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-6">
-            Everything your team needs to{" "}
-            <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
-              store, share, and scale
+          <h2 className="text-[clamp(2.35rem,3.65vw,3.9rem)] font-extrabold text-[#101B49] tracking-[-0.025em] leading-[1.15] mb-5">
+            <span>Everything Your Team Needs To </span>
+            <span className="relative inline-block whitespace-nowrap">
+              <span
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg, #F20B78 0%, #F20B78 28%, #FF7A18 46%, #FFB323 57%, #229ED9 74%, #0284C7 100%)",
+                }}
+                className="bg-clip-text text-transparent inline-block pb-2 -mb-1 font-extrabold"
+              >
+                Store, Share, And Scale
+              </span>
+              <svg
+                className="absolute -bottom-1 left-[42%] w-[56%] h-2.5 sm:h-3 pointer-events-none overflow-visible"
+                viewBox="0 0 160 14"
+                fill="none"
+                preserveAspectRatio="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M4 10C48 3.5 112 3.5 156 10"
+                  stroke="url(#featuresBlueUnderline)"
+                  strokeWidth="4.8"
+                  strokeLinecap="round"
+                />
+                <defs>
+                  <linearGradient id="featuresBlueUnderline" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.35" />
+                    <stop offset="50%" stopColor="#0EA5E9" stopOpacity="1" />
+                    <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.45" />
+                  </linearGradient>
+                </defs>
+              </svg>
             </span>
           </h2>
 
-          <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 leading-relaxed">
-            Built from the ground up for modern businesses. Enjoy seamless Google Workspace storage without complicated IT setups or exorbitant multi-user fees.
+          <p className="text-[17px] sm:text-[19px] xl:text-[20.5px] font-medium text-[#334155] leading-relaxed max-w-3xl mx-auto">
+            Built from the ground up for modern businesses. Enjoy seamless WebMyDrive Workspace storage without complicated IT setups or exorbitant multi-user fees.
           </p>
-        </div>
+        </FadeUp>
 
-        {/* Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* Bento Grid with Staggered Entrance */}
+        <StaggerContainer
+          stagger={0.08}
+          threshold="top 85%"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+        >
           {bentoFeatures.map((feat, index) => (
-            <div
+            <StaggerItem
               key={index}
               className={`${feat.colSpan} relative rounded-3xl p-7 sm:p-9 bg-slate-50/70 dark:bg-slate-900/50 border ${feat.border} backdrop-blur-xl hover:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_16px_40px_-12px_rgba(0,0,0,0.5)] transition-all duration-300 group hover:-translate-y-1 overflow-hidden flex flex-col justify-between`}
             >
@@ -113,27 +151,27 @@ export function Features() {
                     <feat.icon className="w-6 h-6" />
                   </div>
 
-                  <span className="text-[11px] font-semibold tracking-wide uppercase px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                  <span className="text-xs sm:text-[13px] font-semibold tracking-wide uppercase px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                     {feat.badge}
                   </span>
                 </div>
 
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                <h3 className="text-xl sm:text-2xl font-extrabold text-[#101B49] tracking-tight mb-3 group-hover:text-[#F20B78] transition-colors">
                   {feat.title}
                 </h3>
 
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-6">
+                <p className="text-[15.5px] sm:text-base text-[#334155] leading-relaxed mb-6">
                   {feat.description}
                 </p>
               </div>
 
-              <div className="relative z-10 pt-4 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <div className="relative z-10 pt-4 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between text-sm font-semibold text-slate-500 dark:text-slate-400">
                 <span>{feat.stats}</span>
                 <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
               </div>
-            </div>
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerContainer>
       </div>
     </section>
   );

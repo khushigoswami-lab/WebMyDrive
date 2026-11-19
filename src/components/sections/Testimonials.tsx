@@ -1,4 +1,5 @@
 import { Star, Quote, CheckCircle2, Building2, Sparkles } from "lucide-react";
+import { FadeUp, StaggerContainer, StaggerItem, ParallaxElement } from "@/components/animations";
 
 interface Testimonial {
   name: string;
@@ -21,7 +22,7 @@ const testimonials: Testimonial[] = [
     avatarBg: "bg-blue-600",
     initials: "RK",
     quote:
-      "Managing 40 TB of multi-camera 4K video rushes used to cost our studio a fortune in overseas dollar credit card bills. Switching to WebMyDrive saved us ₹2.4 Lakhs a year, while our editors continue using native Google Drive without learning any new software.",
+      "Managing 40 TB of multi-camera 4K video rushes used to cost our studio a fortune in overseas dollar credit card bills. Switching to WebMyDrive saved us ₹2.4 Lakhs a year, while our editors continue using native WebMyDrive Drive without learning any new software.",
     highlight: "Massive Cost Savings",
     metric: "Saved ₹2.4L / yr",
   },
@@ -66,12 +67,12 @@ const testimonials: Testimonial[] = [
 export function Testimonials() {
   return (
     <section className="py-24 bg-gradient-to-b from-white via-slate-50/50 to-white relative overflow-hidden">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/3 right-1/4 w-[500px] h-[500px] bg-blue-100/20 rounded-full blur-3xl pointer-events-none -z-10" />
+      {/* Background ambient lighting with subtle parallax */}
+      <ParallaxElement speed={0.15} className="absolute top-1/3 right-1/4 w-[500px] h-[500px] bg-blue-100/20 rounded-full blur-3xl pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <FadeUp threshold="top 85%" className="text-center max-w-3xl mx-auto mb-16">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
             <Sparkles className="w-3.5 h-3.5 text-blue-600" />
             <span>Real Customer Experiences</span>
@@ -98,12 +99,16 @@ export function Testimonials() {
             <span className="text-slate-300">•</span>
             <span className="text-xs text-slate-500 font-medium">Over 1,200+ Verified Subscribers in India</span>
           </div>
-        </div>
+        </FadeUp>
 
-        {/* Testimonials Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Testimonials Grid with Staggered Entrance */}
+        <StaggerContainer
+          stagger={0.1}
+          threshold="top 85%"
+          className="grid grid-cols-1 md:grid-cols-2 gap-6"
+        >
           {testimonials.map((t, idx) => (
-            <div
+            <StaggerItem
               key={idx}
               className="rounded-3xl bg-white border border-slate-200/90 p-7 sm:p-8 shadow-lg shadow-slate-200/40 hover:shadow-xl hover:border-blue-300 transition-all duration-300 flex flex-col justify-between group"
             >
@@ -145,9 +150,9 @@ export function Testimonials() {
                   </p>
                 </div>
               </div>
-            </div>
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerContainer>
       </div>
     </section>
   );

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, HelpCircle, Sparkles, MessageCircle, ArrowRight } from "lucide-react";
+import { StaggerContainer, StaggerItem, ParallaxElement, FadeUp } from "@/components/animations";
+import { smoothScrollTo } from "@/lib/animations/lenis";
 
 interface FAQItem {
   q: string;
@@ -14,8 +16,8 @@ const faqs: FAQItem[] = [
     category: "General",
   },
   {
-    q: "How does the Google Workspace integration work?",
-    a: "WebMyDrive provisions high-capacity cloud storage directly into the enterprise Google Workspace ecosystem. This allows you to utilize native Google Drive desktop sync apps, mobile apps, and Google Photos backup with the speed, scale, and high-uptime infrastructure of Google Cloud.",
+    q: "How does the WebMyDrive Workspace integration work?",
+    a: "WebMyDrive provisions high-capacity cloud storage directly into the enterprise WebMyDrive Workspace ecosystem. This allows you to utilize native WebMyDrive Drive desktop sync apps, mobile apps, and WebMyDrive Photos backup with the speed, scale, and high-uptime infrastructure of WebMyDrive Cloud.",
     category: "Integration",
   },
   {
@@ -51,73 +53,102 @@ const faqs: FAQItem[] = [
 ];
 
 export function FAQ() {
-  const [open, setOpen] = useState<number | null>(0); // First one open by default
+  const [open, setOpen] = useState<number | null>(null); // Collapsed by default
 
   const scrollToContact = (e: React.MouseEvent) => {
     e.preventDefault();
     const el = document.getElementById("contact");
     if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+      smoothScrollTo(el, { offset: -72, duration: 1.1 });
     }
   };
 
   return (
-    <section id="faq" className="py-24 bg-gradient-to-b from-white via-slate-50/50 to-white relative overflow-hidden">
-      {/* Ambient background glow */}
-      <div className="absolute top-1/3 -right-24 w-80 h-80 bg-gradient-to-bl from-blue-100/40 via-indigo-100/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute bottom-1/4 -left-24 w-80 h-80 bg-gradient-to-tr from-cyan-100/30 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+    <section id="faq" className="py-24 bg-gradient-to-b from-white via-[#FFF5F9]/25 to-white relative overflow-hidden">
+      {/* Ambient background glow with subtle parallax */}
+      <ParallaxElement speed={0.16} className="absolute top-1/3 -right-24 w-80 h-80 bg-gradient-to-bl from-pink-100/40 via-amber-50/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+      <ParallaxElement speed={-0.16} className="absolute bottom-1/4 -left-24 w-80 h-80 bg-gradient-to-tr from-sky-100/35 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center mb-16">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold tracking-wide uppercase shadow-sm mb-4">
-            <HelpCircle className="w-3.5 h-3.5 text-blue-600" />
+        <FadeUp threshold="top 85%" className="text-center mb-16">
+          <div className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full border border-[#F20B78]/20 bg-gradient-to-r from-[#FFF0F6] via-[#FFF5F9] to-[#FCE7F3] text-[#C80D62] text-[13.5px] sm:text-[15px] font-bold shadow-[0_4px_16px_rgba(242,11,120,0.08)] mb-5">
+            <HelpCircle className="w-4 h-4 text-[#F20B78] shrink-0" />
             <span>Got Questions?</span>
           </div>
 
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight mb-5">
-            Frequently Asked{" "}
-            <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
-              Questions
+          <h2 className="text-[clamp(1.95rem,3.1vw,3.35rem)] font-extrabold text-[#101B49] tracking-[-0.025em] leading-[1.15] mb-5">
+            <span>Frequently Asked </span>
+            <span className="relative inline-block whitespace-nowrap">
+              <span
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg, #F20B78 0%, #F20B78 28%, #FF7A18 46%, #FFB323 57%, #229ED9 74%, #0284C7 100%)",
+                }}
+                className="bg-clip-text text-transparent inline-block pb-2 -mb-1 font-extrabold"
+              >
+                Questions
+              </span>
+              <svg
+                className="absolute -bottom-1 left-[15%] w-[82%] h-2.5 sm:h-3 pointer-events-none overflow-visible"
+                viewBox="0 0 160 14"
+                fill="none"
+                preserveAspectRatio="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M4 10C48 3.5 112 3.5 156 10"
+                  stroke="url(#faqBlueUnderline)"
+                  strokeWidth="4.8"
+                  strokeLinecap="round"
+                />
+                <defs>
+                  <linearGradient id="faqBlueUnderline" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.35" />
+                    <stop offset="50%" stopColor="#0EA5E9" stopOpacity="1" />
+                    <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.45" />
+                  </linearGradient>
+                </defs>
+              </svg>
             </span>
           </h2>
-          <p className="text-lg text-slate-600 max-w-2xl mx-auto">
-            Everything you need to know about our cloud architecture, Google Workspace synergy, billing, and team collaboration.
+          <p className="text-[15px] sm:text-[17px] font-medium text-[#334155] leading-relaxed max-w-2xl mx-auto">
+            Everything you need to know about our cloud architecture, WebMyDrive Workspace synergy, billing, and team collaboration.
           </p>
-        </div>
+        </FadeUp>
 
-        {/* FAQ Accordion List */}
-        <div className="space-y-4">
+        {/* FAQ Accordion List with Staggered Entrance */}
+        <StaggerContainer stagger={0.06} threshold="top 85%" className="space-y-4">
           {faqs.map((faq, i) => {
             const isOpen = open === i;
             return (
-              <div
+              <StaggerItem
                 key={i}
                 className={`rounded-2xl transition-all duration-200 border ${
                   isOpen
-                    ? "bg-white border-blue-300 shadow-lg shadow-blue-500/5 ring-2 ring-blue-500/10"
-                    : "bg-white/80 backdrop-blur-sm border-slate-200 hover:border-blue-200 hover:shadow-sm"
+                    ? "bg-white border-[#F20B78]/40 shadow-lg shadow-[#F20B78]/5 ring-2 ring-[#F20B78]/10"
+                    : "bg-white/90 backdrop-blur-sm border-slate-200 hover:border-[#F20B78]/30 hover:shadow-sm"
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => setOpen(isOpen ? null : i)}
-                  className="w-full flex items-center justify-between p-5 sm:p-6 text-left gap-4 cursor-pointer select-none"
+                  className="w-full flex items-center justify-between p-5 sm:p-6 text-left gap-4 cursor-pointer select-none bg-transparent border-0"
                   aria-expanded={isOpen}
                 >
                   <div className="flex items-center gap-3 sm:gap-4">
                     <span
                       className={`text-xs font-mono font-bold w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                         isOpen
-                          ? "bg-blue-600 text-white shadow-sm"
-                          : "bg-slate-100 text-slate-500"
+                          ? "bg-gradient-to-r from-[#F20B78] to-[#9B2DEF] text-white shadow-sm"
+                          : "bg-[#FFF0F6] text-[#C80D62]"
                       }`}
                     >
                       {String(i + 1).padStart(2, "0")}
                     </span>
                     <span
-                      className={`font-bold text-base sm:text-lg transition-colors leading-snug ${
-                        isOpen ? "text-blue-700" : "text-slate-900"
+                      className={`font-extrabold text-base sm:text-lg transition-colors leading-snug ${
+                        isOpen ? "text-[#F20B78]" : "text-[#101B49]"
                       }`}
                     >
                       {faq.q}
@@ -127,7 +158,7 @@ export function FAQ() {
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-transform duration-300 ${
                       isOpen
-                        ? "bg-blue-50 text-blue-600 rotate-180"
+                        ? "bg-[#FFF0F6] text-[#F20B78] rotate-180"
                         : "bg-slate-50 text-slate-400"
                     }`}
                   >
@@ -136,39 +167,33 @@ export function FAQ() {
                 </button>
 
                 {isOpen && (
-                  <div className="px-5 sm:px-6 pb-6 pt-1 text-slate-600 leading-relaxed text-sm sm:text-base border-t border-slate-100 mt-1">
+                  <div className="px-5 sm:px-6 pb-6 pt-1 text-[#334155] leading-relaxed text-sm sm:text-base border-t border-slate-100 mt-1">
                     <p className="pl-10 sm:pl-11">{faq.a}</p>
                   </div>
                 )}
-              </div>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerContainer>
 
-        {/* Bottom Support Callout Card */}
-        <div className="mt-14 rounded-3xl bg-gradient-to-r from-blue-50 via-indigo-50/60 to-cyan-50/40 p-8 sm:p-10 border border-blue-100 text-center shadow-sm relative overflow-hidden">
-          <div className="max-w-xl mx-auto">
-            <div className="w-12 h-12 rounded-2xl bg-white border border-blue-200/60 shadow-sm flex items-center justify-center mx-auto mb-4 text-blue-600">
-              <MessageCircle className="w-6 h-6" />
-            </div>
-
-            <h3 className="text-xl font-bold text-slate-900 mb-2">
-              Have a custom enterprise requirement?
-            </h3>
-            <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-              Our cloud architecture team is available Monday through Saturday to help with custom quotas, migration scripts, and distributor setups.
-            </p>
-
-            <a
-              href="#contact"
-              onClick={scrollToContact}
-              className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-lg shadow-blue-500/25 hover:shadow-xl hover:scale-105 transition-all duration-200"
-            >
-              <span>Speak With Our Team</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
+        {/* Still Have Questions CTA */}
+        <FadeUp delay={0.15} threshold="top 90%" className="mt-12 text-center p-8 rounded-3xl bg-gradient-to-r from-[#FFF0F6]/80 via-white to-[#F0F9FF]/80 border border-slate-200/90 shadow-sm">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white shadow-sm border border-slate-200 mb-3 text-[#F20B78]">
+            <MessageCircle className="w-6 h-6" />
           </div>
-        </div>
+          <h3 className="text-xl font-extrabold text-[#101B49] mb-1.5">Still have questions?</h3>
+          <p className="text-sm text-[#334155] mb-5 max-w-md mx-auto">
+            Our storage engineers and customer success team in India are available to assist you.
+          </p>
+          <a
+            href="#contact"
+            onClick={scrollToContact}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs font-bold uppercase tracking-wider text-white bg-gradient-to-r from-[#F20B78] via-[#9B2DEF] to-[#0EA5E9] shadow-md shadow-[#F20B78]/25 hover:shadow-lg hover:scale-105 transition-all no-underline"
+          >
+            <span>Contact Support Desk</span>
+            <ArrowRight className="w-4 h-4" />
+          </a>
+        </FadeUp>
       </div>
     </section>
   );

@@ -36,6 +36,7 @@ import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
 import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
+import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
@@ -63,6 +64,7 @@ import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GoogleOAuthProvider } from "@react-oauth/google";
+import { SmoothScrollProvider } from "@/components/animations";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -89,6 +91,24 @@ function RefCapture() {
   return null;
 }
 
+function ScrollToTop() {
+  const { pathname, state } = useLocation();
+
+  useEffect(() => {
+    // If navigation passed a specific scrollTo target, don't override it
+    if ((state as { scrollTo?: string } | null)?.scrollTo) {
+      return;
+    }
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: "instant",
+    });
+  }, [pathname, state]);
+
+  return null;
+}
+
 function ComingSoon({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full min-h-[60vh] text-center gap-3 p-8">
@@ -107,20 +127,27 @@ const App = () => (
       <Sonner richColors position="top-right" />
       <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || "337424619711-d1c8p7gkvn2d61h72o91l24t12j6v2n7.apps.googleusercontent.com"}>
         <BrowserRouter basename="/">
-          <RefCapture />
-          <ThemeProvider>
-            <UserProvider>
-              <Routes>
+          <SmoothScrollProvider>
+            <ScrollToTop />
+            <RefCapture />
+            <ThemeProvider>
+              <UserProvider>
+                <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
-                <Route path="/features" element={<Navigate to="/#features" replace />} />
-                <Route path="/how-it-works" element={<Navigate to="/#how-it-works" replace />} />
-                <Route path="/faq" element={<Navigate to="/#faq" replace />} />
-                <Route path="/contact" element={<Navigate to="/#contact" replace />} />
+                <Route path="/pricing" element={<Navigate to="/" state={{ scrollTo: "pricing" }} replace />} />
+                <Route path="/features" element={<Navigate to="/" state={{ scrollTo: "features" }} replace />} />
+                <Route path="/how-it-works" element={<Navigate to="/" state={{ scrollTo: "how-it-works" }} replace />} />
+                <Route path="/faq" element={<Navigate to="/" state={{ scrollTo: "faq" }} replace />} />
+                <Route path="/contact" element={<Navigate to="/" state={{ scrollTo: "contact" }} replace />} />
                 <Route path="/subscribe/:planSlug" element={<Subscribe />} />
                 <Route path="/subscribe/:planSlug/username" element={<SubscribeUsername />} />
                 <Route path="/payment/success" element={<PaymentSuccess />} />
                 <Route path="/resell" element={<Resell />} />
+                <Route path="/privacy" element={<LegalPage initialDoc="privacy" />} />
+                <Route path="/terms" element={<LegalPage initialDoc="terms" />} />
+                <Route path="/security" element={<LegalPage initialDoc="security" />} />
+                <Route path="/refund-policy" element={<LegalPage initialDoc="terms" />} />
+                <Route path="/legal" element={<LegalPage initialDoc="privacy" />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
@@ -267,7 +294,8 @@ const App = () => (
               </Routes>
             </UserProvider>
           </ThemeProvider>
-        </BrowserRouter>
+        </SmoothScrollProvider>
+      </BrowserRouter>
       </GoogleOAuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
