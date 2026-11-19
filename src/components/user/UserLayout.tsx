@@ -168,7 +168,7 @@ function UserLayoutFrame({ children }: UserLayoutProps) {
                         {(!collapsed || mobile) && (
                             <div className="flex-1 min-w-0">
                                 <p className="text-xs font-semibold text-foreground truncate">{user?.name || user?.email || "User"}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">{user?.workspace?.plan?.name || (user?.plan ? `${user.plan} Plan` : "Standard Plan")}</p>
+                                <p className="text-[10px] text-muted-foreground truncate">{user?.workspace?.plan?.name || (user?.plan ? `${user.plan} Plan` : "No Active Plan")}</p>
                             </div>
                         )}
                     </div>

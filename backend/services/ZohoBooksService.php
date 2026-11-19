@@ -13,6 +13,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/helpers/ZohoFlowHelper.php';
+
 class ZohoBooksService
 {
     private const API_BASE  = 'https://www.zohoapis.in/books/v3';
@@ -293,30 +295,53 @@ class ZohoBooksService
             $planRate = round((float)$data['baseAmount'] / 1.18, 2);
         }
 
-        $lineItems = [[
+        $discountPct = ZohoFlowHelper::normalizeDiscountPercent(
+            $data['discountPercent'] ?? null,
+            $discountAmount,
+            $planRate
+        );
+
+        $lineItem = [
             'name'        => $data['planName'],
             'description' => $description,
             'rate'        => $planRate,
             'quantity'    => 1,
-        ]];
-
-        if ($discountAmount > 0) {
-            $lineItems[] = [
-                'name'        => 'Discount',
-                'description' => '',
-                'rate'        => -$discountAmount,
-                'quantity'    => 1,
-            ];
+        ];
+        $matchedItemId = self::findItemId((string) ($data['planName'] ?? ''));
+        if ($matchedItemId !== '') {
+            $lineItem['item_id'] = $matchedItemId;
         }
 
-        $contactId = self::findOrCreateContact(
-            (string)($data['customerName'] ?? ''),
-            (string)($data['customerEmail'] ?? ''),
-            (string)($data['customerPhone'] ?? ''),
-            (string)($data['companyName'] ?? ''),
-            (string)($data['gstNumber'] ?? ''),
-            is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
-        );
+        $hasDiscount = ($discountAmount > 0 || $discountPct > 0);
+        if ($hasDiscount) {
+            if (
+                $discountPct > 0
+                && ($discountAmount <= 0 || abs(round($planRate * ($discountPct / 100), 2) - round($discountAmount, 2)) <= 0.05)
+            ) {
+                $lineItem['discount'] = rtrim(rtrim(number_format($discountPct, 2, '.', ''), '0'), '.') . '%';
+            } else {
+                $lineItem['discount'] = round($discountAmount, 2);
+            }
+        }
+
+        $lineItems = [$lineItem];
+
+        $customerEmail = trim((string)($data['customerEmail'] ?? ''));
+        $customerName  = ZohoFlowHelper::formatCustomerName((string)($data['customerName'] ?? ''), $customerEmail);
+        $companyName   = ZohoFlowHelper::normalizeCompanyName((string)($data['companyName'] ?? ''));
+        $gstNumber     = ZohoFlowHelper::extractValidGstin((string)($data['gstNumber'] ?? ''));
+
+        $contactId = trim((string)($data['booksCustomerId'] ?? ''));
+        if ($contactId === '') {
+            $contactId = self::findOrCreateContact(
+                $customerName,
+                $customerEmail,
+                (string)($data['customerPhone'] ?? ''),
+                $companyName,
+                $gstNumber,
+                is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
+            );
+        }
 
         $wmdRef = 'WMD-' . str_pad((string)(int)($data['orderId'] ?? 0), 4, '0', STR_PAD_LEFT);
 
@@ -330,16 +355,84 @@ class ZohoBooksService
             'line_items'       => $lineItems,
         ];
 
-        // Use Zoho Books Default INV-YY-YY- series (not the WMD-YY-YY- group).
-        $groupId = defined('ZOHO_BOOKS_AUTONUMBER_GROUP_ID')
-            ? (string) ZOHO_BOOKS_AUTONUMBER_GROUP_ID
-            : '2098623000003171023';
+        if ($hasDiscount) {
+            $payload['discount_type']          = 'item_level';
+            $payload['is_discount_before_tax'] = true;
+        }
 
-        if ($groupId !== '') {
-            $payload['autonumbergenerationgroup_id'] = $groupId;
+        $explicitInvoiceNo = trim((string)($data['invoiceNumber'] ?? ''));
+        if (
+            defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED
+            && empty($data['allowAutoNumber'])
+            && ($explicitInvoiceNo === '' || !str_starts_with($explicitInvoiceNo, 'INV-'))
+        ) {
+            throw new RuntimeException('Cannot create Zoho Books invoice without a valid Sales Entry INV-* invoice number.');
+        }
+
+        if ($explicitInvoiceNo !== '') {
+            $payload['invoice_number']                = $explicitInvoiceNo;
+            $payload['ignore_auto_number_generation'] = true;
+        } else {
+            // Use Zoho Books Default INV-YY-YY- series (not the WMD-YY-YY- group).
+            $groupId = defined('ZOHO_BOOKS_AUTONUMBER_GROUP_ID')
+                ? (string) ZOHO_BOOKS_AUTONUMBER_GROUP_ID
+                : '2098623000003171023';
+
+            if ($groupId !== '') {
+                $payload['autonumbergenerationgroup_id'] = $groupId;
+            }
         }
 
         return $payload;
+    }
+
+    /** @var array<string, string>|null */
+    private static ?array $itemMap = null;
+
+    /**
+     * Resolve Zoho Books catalog item_id for a plan name (normalizing hyphens vs en-dashes).
+     */
+    private static function findItemId(string $planName): string
+    {
+        $target = ZohoFlowHelper::normalizeItemKey($planName);
+        if ($target === '') {
+            return '';
+        }
+
+        if (self::$itemMap === null) {
+            self::$itemMap = [];
+            try {
+                $resp = self::call('GET', '/items?per_page=200');
+                foreach ($resp['items'] ?? [] as $it) {
+                    $id   = trim((string) ($it['item_id'] ?? ''));
+                    $name = ZohoFlowHelper::normalizeItemKey((string) ($it['name'] ?? ''));
+                    if ($id !== '' && $name !== '' && !isset(self::$itemMap[$name])) {
+                        self::$itemMap[$name] = $id;
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoBooks] Could not load catalog items: ' . $e->getMessage());
+            }
+        }
+
+        return self::$itemMap[$target] ?? '';
+    }
+
+    // ── Public: find or create customer contact (used prior to Creator Customers) ─
+
+    public static function ensureContact(array $data): string
+    {
+        $email = trim((string)($data['customerEmail'] ?? ''));
+        $name  = ZohoFlowHelper::formatCustomerName((string)($data['customerName'] ?? ''), $email);
+
+        return self::findOrCreateContact(
+            $name,
+            $email,
+            (string)($data['customerPhone'] ?? ''),
+            ZohoFlowHelper::normalizeCompanyName((string)($data['companyName'] ?? '')),
+            ZohoFlowHelper::extractValidGstin((string)($data['gstNumber'] ?? '')),
+            is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
+        );
     }
 
     // ── Find or create a contact ──────────────────────────────────────────────
@@ -352,8 +445,66 @@ class ZohoBooksService
         string $gstNumber,
         array  $billingAddress
     ): string {
-        $email = trim($email);
-        $name  = trim($name);
+        $email       = trim($email);
+        $name        = ZohoFlowHelper::formatCustomerName($name, $email);
+        $companyName = ZohoFlowHelper::normalizeCompanyName($companyName);
+        $gstNumber   = ZohoFlowHelper::extractValidGstin($gstNumber);
+
+        $syncExistingContact = static function (array $c) use ($name, $email, $companyName, $gstNumber, $billingAddress): string {
+            $contactId = (string) $c['contact_id'];
+            if (($c['status'] ?? '') === 'inactive') {
+                try {
+                    self::call('POST', '/contacts/' . $contactId . '/active');
+                } catch (Throwable $e) {}
+            }
+            $updates      = [];
+            $existingName = trim((string)($c['contact_name'] ?? ''));
+            if ($name !== '' && $existingName !== $name) {
+                $updates['contact_name'] = $name;
+                if ($email !== '') {
+                    $updates['email'] = $email;
+                }
+            }
+            if ($companyName !== '' && trim((string)($c['company_name'] ?? '')) === '') {
+                $updates['company_name'] = $companyName;
+            }
+            if ($gstNumber !== '' && trim((string)($c['gst_no'] ?? '')) === '') {
+                $updates['gst_no']        = $gstNumber;
+                $updates['gst_treatment'] = 'business_gst';
+            }
+            if (!empty($billingAddress['address']) && trim((string)($c['billing_address']['address'] ?? '')) === '') {
+                $updates['billing_address'] = [
+                    'address' => $billingAddress['address'] ?? '',
+                    'city'    => $billingAddress['city']    ?? '',
+                    'state'   => $billingAddress['state']   ?? '',
+                    'zip'     => $billingAddress['zipCode'] ?? '',
+                    'country' => $billingAddress['country'] ?? 'India',
+                ];
+            }
+            if ($updates !== []) {
+                try {
+                    self::call('PUT', '/contacts/' . $contactId, $updates);
+                } catch (Throwable $e) {
+                    Logger::warn('[ZohoBooks] Could not update contact details: ' . $e->getMessage());
+                }
+            }
+            return $contactId;
+        };
+
+        // 0. Search by GSTIN if provided (prevents duplicate contacts when email/name differs)
+        if ($gstNumber !== '') {
+            try {
+                $gstSearch = self::call('GET', '/contacts?gst_no=' . urlencode($gstNumber));
+                foreach ($gstSearch['contacts'] ?? [] as $c) {
+                    if (
+                        strtoupper(trim((string)($c['gst_no'] ?? ''))) === $gstNumber
+                        && ($c['contact_type'] ?? 'customer') === 'customer'
+                    ) {
+                        return $syncExistingContact($c);
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
 
         // 1. Search by email (strictly only if email is non-empty)
         if ($email !== '') {
@@ -365,22 +516,7 @@ class ZohoBooksService
                     strtolower(trim((string)$c['email'])) === strtolower($email) &&
                     ($c['contact_type'] ?? 'customer') === 'customer'
                 ) {
-                    $contactId = (string) $c['contact_id'];
-                    if (($c['status'] ?? '') === 'inactive') {
-                        try {
-                            self::call('POST', '/contacts/' . $contactId . '/active');
-                        } catch (Throwable $e) {}
-                    }
-                    $existingName = trim($c['contact_name'] ?? '');
-                    $newName = trim($name ?: $email);
-                    if ($newName && $existingName !== $newName) {
-                        try {
-                            self::call('PUT', '/contacts/' . $contactId, ['contact_name' => $newName, 'email' => $email]);
-                        } catch (Throwable $e) {
-                            Logger::warn('[ZohoBooks] Could not update contact name: ' . $e->getMessage());
-                        }
-                    }
-                    return $contactId;
+                    return $syncExistingContact($c);
                 }
             }
         }
@@ -393,21 +529,15 @@ class ZohoBooksService
                     strtolower(trim((string)($c['contact_name'] ?? ''))) === strtolower($name) &&
                     ($c['contact_type'] ?? 'customer') === 'customer'
                 ) {
-                    $contactId = (string) $c['contact_id'];
-                    if (($c['status'] ?? '') === 'inactive') {
-                        try {
-                            self::call('POST', '/contacts/' . $contactId . '/active');
-                        } catch (Throwable $e) {}
-                    }
-                    return $contactId;
+                    return $syncExistingContact($c);
                 }
             }
         }
 
         // 3. Create new customer contact
         $contact = [
-            'contact_name'    => $name ?: ($email ?: 'WebMyDrive Customer'),
-            'company_name'    => $companyName ?: '',
+            'contact_name'    => $name,
+            'company_name'    => $companyName,
             'email'           => $email,
             'phone'           => $phone,
             'contact_type'    => 'customer',
@@ -420,7 +550,7 @@ class ZohoBooksService
             ],
         ];
 
-        if ($gstNumber) {
+        if ($gstNumber !== '') {
             $contact['gst_no']        = $gstNumber;
             $contact['gst_treatment'] = 'business_gst';
         }
@@ -447,10 +577,14 @@ class ZohoBooksService
     {
         $payload = self::buildPayload($data);
 
+        $createPath = !empty($payload['ignore_auto_number_generation'])
+            ? '/invoices?ignore_auto_number_generation=true'
+            : '/invoices';
+
         Logger::info('[ZohoBooks] Creating draft invoice payload=' . json_encode($payload));
 
         try {
-            $created = self::call('POST', '/invoices', $payload);
+            $created = self::call('POST', $createPath, $payload);
         } catch (RuntimeException $e) {
             if (!str_contains($e->getMessage(), 'already exists')) {
                 throw $e;
@@ -467,7 +601,7 @@ class ZohoBooksService
                     unset($retry['autonumbergenerationgroup_id']);
                     $retry['ignore_auto_number_generation'] = true;
                     $retry['invoice_number'] = $nextNum;
-                    $created = self::call('POST', '/invoices', $retry);
+                    $created = self::call('POST', '/invoices?ignore_auto_number_generation=true', $retry);
                     break;
                 } catch (RuntimeException $retryErr) {
                     $lastErr = $retryErr;
@@ -500,44 +634,87 @@ class ZohoBooksService
     }
 
     /**
-     * Next free INV-26-27-* number (Default Books series). Starts after the highest existing INV.
+     * Next free INV-26-27-* number (Default Books series).
+     * Scans Zoho Books, Zoho Creator Sales_Entries, and local DB tables to stay unified.
      */
-    private static function allocateNextInvNumber(): string
+    public static function allocateNextInvNumber(): string
     {
         $prefix = defined('ZOHO_CREATOR_INVOICE_NO_PREFIX')
             ? (string) ZOHO_CREATOR_INVOICE_NO_PREFIX
             : 'INV-26-27-';
 
-        $max = 301; // known latest in Books at cutover; scan recent pages to be safe
-        try {
-            for ($page = 1; $page <= 3; $page++) {
-                $resp = self::call(
-                    'GET',
-                    '/invoices?invoice_number_contains=' . rawurlencode(rtrim($prefix, '-'))
-                    . '&per_page=200&page=' . $page
-                    . '&sort_column=created_time&sort_order=D'
-                );
-                foreach ($resp['invoices'] ?? [] as $inv) {
-                    $num = (string) ($inv['invoice_number'] ?? '');
-                    if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', $num, $m)) {
-                        $max = max($max, (int) $m[1]);
+        $max   = 301; // known latest in Books at cutover; scan Books + Creator + local DB
+        $regex = '/^' . preg_quote($prefix, '/') . '(\d+)$/';
+
+        if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+            try {
+                for ($page = 1; $page <= 3; $page++) {
+                    $resp = self::call(
+                        'GET',
+                        '/invoices?invoice_number_contains=' . rawurlencode(rtrim($prefix, '-'))
+                        . '&per_page=200&page=' . $page
+                        . '&sort_column=created_time&sort_order=D'
+                    );
+                    foreach ($resp['invoices'] ?? [] as $inv) {
+                        $num = (string) ($inv['invoice_number'] ?? '');
+                        if (preg_match($regex, $num, $m)) {
+                            $max = max($max, (int) $m[1]);
+                        }
+                    }
+                    if (empty(($resp['page_context']['has_more_page'] ?? false))) {
+                        break;
                     }
                 }
-                if (empty(($resp['page_context']['has_more_page'] ?? false))) {
-                    break;
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoBooks] Could not scan INV series for next number: ' . $e->getMessage());
+            }
+        }
+
+        if (class_exists('ZohoCreatorService') && ZohoCreatorService::isConfigured()) {
+            $max = max($max, ZohoCreatorService::getMaxInvoiceSequence($prefix));
+        }
+
+        try {
+            $like = $prefix . '%';
+            foreach (Database::query('SELECT invoiceNumber AS num FROM `invoices` WHERE invoiceNumber LIKE :p', [':p' => $like]) as $r) {
+                if (preg_match($regex, (string) ($r['num'] ?? ''), $m)) {
+                    $max = max($max, (int) $m[1]);
+                }
+            }
+            foreach (Database::query('SELECT entryNumber AS num FROM `SalesEntry` WHERE entryNumber LIKE :p', [':p' => $like]) as $r) {
+                if (preg_match($regex, (string) ($r['num'] ?? ''), $m)) {
+                    $max = max($max, (int) $m[1]);
                 }
             }
         } catch (Throwable $e) {
-            Logger::warn('[ZohoBooks] Could not scan INV series for next number: ' . $e->getMessage());
+            Logger::warn('[ZohoBooks] Local INV scan fallback: ' . $e->getMessage());
         }
 
         return $prefix . str_pad((string) ($max + 1), 6, '0', STR_PAD_LEFT);
     }
 
-    // ── Public: send a draft invoice via email ────────────────────────────────
+    // ── Public: mark invoice as sent without emailing customer ────────────────
+
+    public static function markInvoiceSent(string $invoiceId): void
+    {
+        try {
+            self::call('POST', "/invoices/{$invoiceId}/status/sent");
+            Logger::info("[ZohoBooks] Invoice {$invoiceId} marked as sent (email disabled)");
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Could not mark invoice {$invoiceId} as sent: " . $e->getMessage());
+        }
+    }
+
+    // ── Public: send a draft invoice via email (disabled unless ZOHO_BOOKS_EMAIL_ENABLED=true) ──
 
     public static function sendDraftInvoice(string $invoiceId, string $customerEmail, string $customerName, string $planName): void
     {
+        if (!defined('ZOHO_BOOKS_EMAIL_ENABLED') || !ZOHO_BOOKS_EMAIL_ENABLED) {
+            self::markInvoiceSent($invoiceId);
+            Logger::info("[ZohoBooks] Invoice email disabled — skipped emailing {$customerEmail} for invoice {$invoiceId}");
+            return;
+        }
+
         self::call('POST', "/invoices/{$invoiceId}/email", [
             'send_from_org_email_id' => true,
             'to_mail_ids'            => [$customerEmail],
@@ -564,20 +741,24 @@ class ZohoBooksService
         }
     }
 
-    // ── Public: create draft + send in one step (payment webhook flow) ────────
+    // ── Public: create invoice in Zoho Books (email only if ZOHO_BOOKS_EMAIL_ENABLED=true) ──
 
     public static function createAndSendInvoice(array $data): array
     {
         $draft = self::createDraftInvoice($data);
 
-        self::sendDraftInvoice(
-            $draft['invoice_id'],
-            $data['customerEmail'],
-            $data['customerName'],
-            $data['planName']
-        );
-
-        Logger::info("[ZohoBooks] Invoice {$draft['invoice_id']} created and sent to {$data['customerEmail']}");
+        if (defined('ZOHO_BOOKS_EMAIL_ENABLED') && ZOHO_BOOKS_EMAIL_ENABLED) {
+            self::sendDraftInvoice(
+                $draft['invoice_id'],
+                $data['customerEmail'],
+                $data['customerName'],
+                $data['planName']
+            );
+            Logger::info("[ZohoBooks] Invoice {$draft['invoice_id']} created and emailed to {$data['customerEmail']}");
+        } else {
+            self::markInvoiceSent($draft['invoice_id']);
+            Logger::info("[ZohoBooks] Invoice {$draft['invoice_id']} created and marked sent without email");
+        }
 
         return [
             'invoice_id'     => $draft['invoice_id'],

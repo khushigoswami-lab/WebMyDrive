@@ -208,22 +208,28 @@ class PaymentController
         ]);
 
         // Create server-side Zoho payment session (required by widget)
+        // ZOHO_BYPASS=true (env) skips Zoho and auto-succeeds the payment. OFF by default;
+        // must never be enabled on production.
+        $zohoBypass = strtolower((string) env('ZOHO_BYPASS', 'false')) === 'true';
+        $description = "WebMyDrive - {$planName} (" . ucfirst($billingPeriod) . ")"
+            . ($discountPercent > 0 ? ' [' . round($discountPercent * 100) . '% off]' : '');
         try {
-            // BYPASS ZOHO FOR TESTING
-            $session = ['payments_session_id' => 'mock_session'];
-            
-            // Instantly succeed the payment
-            $this->handlePaymentSucceeded([
-                'event_object' => [
-                    'payment' => [
-                        'reference_number' => $referenceNumber,
-                        'payment_id'       => 'MOCK_PAY_ID',
-                        'amount'           => max(1.0, $zohoChargeAmount)
+            if ($zohoBypass) {
+                $session = ['payments_session_id' => 'mock_session'];
+                $this->handlePaymentSucceeded([
+                    'event_object' => [
+                        'payment' => [
+                            'reference_number' => $referenceNumber,
+                            'payment_id'       => 'MOCK_PAY_ID',
+                            'amount'           => max(1.0, $zohoChargeAmount)
+                        ]
                     ]
-                ]
-            ]);
+                ]);
+            } else {
+                $session = ZohoPaymentService::createSession(max(1.0, $zohoChargeAmount), $referenceNumber, $description);
+            }
         } catch (Throwable $e) {
-            Logger::error('[PaymentController] Mock Payment failed: ' . $e->getMessage());
+            Logger::error('[PaymentController] Payment session failed: ' . $e->getMessage());
             Response::error('Payment gateway error: ' . $e->getMessage(), 502);
         }
 
@@ -237,13 +243,10 @@ class PaymentController
             );
         }
 
-        $description = "WebMyDrive - {$planName} (" . ucfirst($billingPeriod) . ")"
-            . ($discountPercent > 0 ? ' [' . round($discountPercent * 100) . '% off]' : '');
-
         Response::json([
             'success'             => true,
-            'account_id'          => 'mock_account',
-            'api_key'             => 'mock_api_key',
+            'account_id'          => $zohoBypass ? 'mock_account' : ZOHO_PAYMENTS_ACCOUNT_ID,
+            'api_key'             => $zohoBypass ? 'mock_api_key' : ZOHO_PAYMENTS_API_KEY,
             'payments_session_id' => $paymentsSessionId,
             'amount'              => $finalAmount,
             'zohoChargeAmount'    => $zohoChargeAmount,
@@ -295,7 +298,13 @@ class PaymentController
                                 ]
                             ]
                         ];
-                        $this->handlePaymentSucceeded($fakePayload);
+                        if (($meta['type'] ?? '') === 'RENEWAL') {
+                            $this->handleRenewalPaymentSucceeded($fakePayload, $meta);
+                        } elseif (($meta['type'] ?? '') === 'REACTIVATION') {
+                            $this->handleReactivationPaymentSucceeded($fakePayload, $meta);
+                        } else {
+                            $this->handlePaymentSucceeded($fakePayload);
+                        }
                         // Re-fetch status
                         $updated = Database::queryOne('SELECT status FROM `PendingCheckout` WHERE referenceNumber=:ref', [':ref' => $ref]);
                         $status = $updated['status'] ?? $status;
@@ -308,7 +317,62 @@ class PaymentController
             }
         }
 
+        if ($status === 'COMPLETED') {
+            $this->reconcileCompletedCheckout($ref);
+        }
+
         Response::json(['status' => $status]);
+    }
+
+    /**
+     * Idempotent safety net for new-signup checkouts completed by a process that skipped
+     * distributor attribution or Google account creation. Safe to call repeatedly.
+     */
+    private function reconcileCompletedCheckout(string $ref): void
+    {
+        try {
+            $co = Database::queryOne(
+                'SELECT promoCode, planId, createdUserId, customerEmail, customerName, billingPeriod, checkoutMeta
+                 FROM `PendingCheckout` WHERE referenceNumber = :r',
+                [':r' => $ref]
+            );
+            if (!$co || empty($co['createdUserId'])) return;
+            $meta = json_decode($co['checkoutMeta'] ?? '{}', true) ?: [];
+            if (!empty($meta['type'])) return; // new signups only
+            $userId = (int) $co['createdUserId'];
+            $promo  = (string) ($co['promoCode'] ?? '');
+
+            // 1. Distributor attribution + commission
+            if (str_starts_with($promo, 'DIST_')) {
+                $distId = (int) str_replace('DIST_', '', explode(':', $promo, 2)[0]);
+                $order  = Database::queryOne('SELECT id, amount FROM `Order` WHERE gatewayTxId = :r ORDER BY id DESC', [':r' => $ref]);
+                if ($distId > 0 && $order) {
+                    Database::execute(
+                        'UPDATE `User` SET distributorId = :d WHERE id = :u AND (distributorId IS NULL OR distributorId = 0)',
+                        [':d' => $distId, ':u' => $userId]
+                    );
+                    DistributorService::processSale($distId, $userId, (int) $order['id'], (float) $order['amount'], false);
+                }
+            }
+
+            // 2. Google Workspace account
+            $user = Database::queryOne('SELECT email, name FROM `User` WHERE id = :id', [':id' => $userId]);
+            if ($user && !GoogleWorkspaceService::userExists($user['email'])) {
+                $plan = Database::queryOne('SELECT name, googleOrgUnit FROM `Plan` WHERE id = :id', [':id' => (int) $co['planId']]);
+                $parts = explode(' ', (string) $user['name'], 2);
+                $tempPassword = GoogleWorkspaceService::createUser($user['email'], $parts[0] ?? '', $parts[1] ?? '', $plan['googleOrgUnit'] ?? '/');
+                $ws = Database::queryOne('SELECT renewalDate FROM `Workspace` WHERE userId = :u', [':u' => $userId]);
+                self::sendWelcomeEmail(
+                    toEmail: $co['customerEmail'], toName: $co['customerName'], wsEmail: $user['email'],
+                    tempPassword: $tempPassword, planName: $plan['name'] ?? '',
+                    renewalDate: $ws['renewalDate'] ?? date('Y-m-d H:i:s'),
+                    billingPeriod: strtoupper($co['billingPeriod'] ?? 'YEARLY')
+                );
+                Logger::info("[PaymentStatus] Reconciled Google account for {$user['email']} ref={$ref}");
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[PaymentStatus] Reconcile failed (non-fatal): ' . $e->getMessage());
+        }
     }
 
     // ── Zoho Webhook Handler ──────────────────────────────────────────────────
@@ -335,11 +399,13 @@ class PaymentController
 
         switch ($eventType) {
             case 'payment.succeeded':
-                // Route to reactivation handler if this is a reactivation checkout
+                // Route to renewal or reactivation handler if applicable
                 $ref = $payload['event_object']['payment']['reference_number'] ?? '';
                 $co  = $ref ? Database::queryOne('SELECT checkoutMeta FROM `PendingCheckout` WHERE referenceNumber=:r', [':r' => $ref]) : null;
                 $coMeta = $co ? (json_decode($co['checkoutMeta'] ?? '{}', true) ?? []) : [];
-                if (($coMeta['type'] ?? '') === 'REACTIVATION') {
+                if (($coMeta['type'] ?? '') === 'RENEWAL') {
+                    $this->handleRenewalPaymentSucceeded($payload, $coMeta);
+                } elseif (($coMeta['type'] ?? '') === 'REACTIVATION') {
                     $this->handleReactivationPaymentSucceeded($payload, $coMeta);
                 } else {
                     $this->handlePaymentSucceeded($payload);
@@ -430,18 +496,22 @@ class PaymentController
                     if (++$attempt > 10) break;
                 }
 
+                $userPhone = $checkout['customerPhone'] ?? ($meta['whatsapp'] ?? null);
+
                 $userId = Database::insert(
                     'INSERT INTO `User`
                      (name, email, displayEmail, passwordHash, role, referralCode, walletBalance,
-                      recoveryEmail, passwordResetRequired, isDisabled, createdAt, updatedAt)
+                      phone, recoveryPhone, recoveryEmail, passwordResetRequired, isDisabled, createdAt, updatedAt)
                      VALUES (:name, :email, :displayEmail, :hash, \'USER\', :ref, 0,
-                             :recovery, 0, 0, :now1, :now2)',
+                             :phone, :recPhone, :recovery, 0, 0, :now1, :now2)',
                     [
                         ':name'         => $name,
                         ':email'        => $username,
                         ':displayEmail' => $meta['recoveryEmail'] ?? $checkout['customerEmail'],
                         ':hash'         => $meta['passwordHash'] ?? '',
                         ':ref'          => $refCode,
+                        ':phone'        => $userPhone,
+                        ':recPhone'     => $userPhone,
                         ':recovery'     => $meta['recoveryEmail'] ?? '',
                         ':now1'         => $now,
                         ':now2'         => $now,
@@ -675,18 +745,64 @@ class PaymentController
                 Logger::error('[ZohoWebhook] Google provisioning failed (non-fatal): ' . $ge->getMessage());
             }
 
-            // Step 1 & 2: Zoho Creator & Sales Entry pipeline
+            // Prepare shared Zoho Flow details (consistent customer name, pricing, discount, series)
+            $invPlan = $checkout['planId']
+                ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
+                : [];
+            $invPlanName   = $checkout['planName'] ?? ($invPlan['name'] ?? '');
+            $billingPeriod = strtolower((string) ($checkout['billingPeriod'] ?? 'yearly'));
+            if ($billingPeriod === 'monthly') {
+                $invPlanRate = (float) ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
+            } elseif ($billingPeriod === 'quarterly') {
+                $rawQ = (float) ($invPlan['priceQuarterlyINR'] ?? 0);
+                if ($rawQ > 0) {
+                    $invPlanRate = $rawQ;
+                } else {
+                    $monthly     = (float) ($invPlan['priceMonthlyINR'] ?? 0);
+                    $invPlanRate = $monthly > 0 ? round($monthly * 3 * 0.9, 2) : 0;
+                }
+            } else {
+                $invPlanRate = (float) ($invPlan['priceYearlyINR'] ?? $invPlan['priceINR'] ?? 0);
+            }
+
+            $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
+            $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
+            $invBase        = (float) $checkout['amount'];
+            $invEmail       = (string) ($checkout['customerEmail'] ?? '');
+            $metaFullName   = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
+            $resolvedCustomerName = ZohoFlowHelper::resolveCustomerName(
+                [$metaFullName, (string) ($checkout['customerName'] ?? ''), $name ?? ''],
+                $invEmail
+            );
+            $targetInvoiceNo = (
+                (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED)
+                || (defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED)
+            ) ? ZohoBooksService::allocateNextInvNumber() : '';
+
+            $billingAddr = $meta['billingAddress'] ?? [];
+            if (!is_array($billingAddr)) $billingAddr = [];
+
+            // Step 1 & 2: Zoho Creator (Companies -> Customers -> Sales_Entries)
+            $salesEntry = null;
             try {
-                $invPlan = $checkout['planId']
-                    ? Database::queryOne('SELECT name FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
-                    : [];
                 $salesEntry = SalesEntryService::syncForOrder($orderId, [
-                    'planName'      => $checkout['planName'] ?? ($invPlan['name'] ?? ''),
-                    'customerEmail' => $checkout['customerEmail'] ?? '',
-                    'customerName'  => $checkout['customerName'] ?? '',
-                    'paymentId'     => $referenceNumber,
-                    'amount'        => (float) $checkout['amount'],
+                    'planName'        => $invPlanName,
+                    'customerEmail'   => $invEmail,
+                    'customerName'    => $resolvedCustomerName,
+                    'customerPhone'   => (string) ($checkout['customerPhone'] ?? ''),
+                    'companyName'     => (string) ($meta['companyName'] ?? ''),
+                    'gstNumber'       => (string) ($meta['gstNumber'] ?? ''),
+                    'billingAddress'  => $billingAddr,
+                    'planRate'        => $invPlanRate,
+                    'discountPercent' => $invDiscountPct,
+                    'discountAmount'  => $invDiscountAmt,
+                    'invoiceNumber'   => $targetInvoiceNo,
+                    'paymentId'       => $referenceNumber,
+                    'amount'          => $invBase,
                 ]);
+                if (!empty($salesEntry['entryNumber']) && str_starts_with((string) $salesEntry['entryNumber'], 'INV-')) {
+                    $targetInvoiceNo = (string) $salesEntry['entryNumber'];
+                }
                 Logger::info(
                     '[ZohoWebhook] SalesEntry '
                     . ($salesEntry['entryNumber'] ?? '')
@@ -700,52 +816,46 @@ class PaymentController
                 Logger::error("[ZohoWebhook] Failed to create SalesEntry for orderId={$orderId}: " . $seErr->getMessage());
             }
 
-            // Step 3: Zoho Books invoice (only when live sync is enabled, non-fatal)
-            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
-                try {
-                    $billingAddr = $meta['billingAddress'] ?? [];
-                    if (!is_array($billingAddr)) $billingAddr = [];
+            $creatorRequired = defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED;
+            $salesEntryReady = is_array($salesEntry)
+                && ($salesEntry['status'] ?? '') !== 'CREATOR_FAILED'
+                && $targetInvoiceNo !== ''
+                && str_starts_with($targetInvoiceNo, 'INV-')
+                && (!$creatorRequired || !SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null));
 
-                    $invPlan     = $checkout['planId'] ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']]) : [];
-                    $invPlanName = $invPlan['name'] ?? '';
-                    $billingPeriod = strtolower((string) ($checkout['billingPeriod'] ?? 'yearly'));
-                    if ($billingPeriod === 'monthly') {
-                        $invPlanRate = (float) ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
-                    } elseif ($billingPeriod === 'quarterly') {
-                        $rawQ = (float) ($invPlan['priceQuarterlyINR'] ?? 0);
-                        if ($rawQ > 0) {
-                            $invPlanRate = $rawQ;
-                        } else {
-                            $monthly = (float) ($invPlan['priceMonthlyINR'] ?? 0);
-                            $invPlanRate = $monthly > 0 ? round($monthly * 3 * 0.9, 2) : 0;
-                        }
-                    } else {
-                        $invPlanRate = (float) ($invPlan['priceYearlyINR'] ?? $invPlan['priceINR'] ?? 0);
-                    }
-                    $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
-                    $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
-                    $invBase     = (float) $checkout['amount'];
+            // Step 3: Zoho Books invoice (only when live sync is enabled AND SalesEntry + INV-* succeeded)
+            if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+                if (!$salesEntryReady) {
+                    Logger::error("[ZohoWebhook] Skipped Zoho Books invoice for orderId={$orderId}: SalesEntry with valid INV-* invoice number is required first.");
+                } else {
+                try {
+                    $seDetails       = !empty($salesEntry['details']) ? (json_decode((string) $salesEntry['details'], true) ?: []) : [];
+                    $booksCustomerId = (string) ($seDetails['booksCustomerId'] ?? '');
 
                     $invoiceResult = ZohoBooksService::createAndSendInvoice([
-                        'planName'       => $invPlanName,
-                        'username'       => $meta['username'] ?? '',
-                        'customerName'   => $checkout['customerName'] ?? '',
-                        'customerEmail'  => $checkout['customerEmail'] ?? '',
-                        'customerPhone'  => $checkout['customerPhone'] ?? '',
-                        'companyName'    => $meta['companyName']   ?? '',
-                        'gstNumber'      => $meta['gstNumber']     ?? '',
-                        'billingAddress' => $billingAddr,
-                        'billingPeriod'  => $billingPeriod,
-                        'activationDate' => $now,
-                        'renewalDate'    => $renewalDate,
-                        'planRate'       => $invPlanRate,
-                        'discountAmount' => $invDiscountAmt,
-                        'baseAmount'     => $invBase,
-                        'referenceNumber'=> $referenceNumber,
-                        'orderId'        => $orderId,
+                        'planName'        => $invPlanName,
+                        'username'        => $meta['username'] ?? '',
+                        'customerName'    => $resolvedCustomerName,
+                        'customerEmail'   => $invEmail,
+                        'customerPhone'   => $checkout['customerPhone'] ?? '',
+                        'companyName'     => $meta['companyName']   ?? '',
+                        'gstNumber'       => $meta['gstNumber']     ?? '',
+                        'billingAddress'  => $billingAddr,
+                        'booksCustomerId' => $booksCustomerId,
+                        'billingPeriod'   => $billingPeriod,
+                        'activationDate'  => $now,
+                        'renewalDate'     => $renewalDate,
+                        'planRate'        => $invPlanRate,
+                        'discountPercent' => $invDiscountPct,
+                        'discountAmount'  => $invDiscountAmt,
+                        'baseAmount'      => $invBase,
+                        'invoiceNumber'   => $targetInvoiceNo,
+                        'referenceNumber' => $referenceNumber,
+                        'orderId'         => $orderId,
                     ]);
 
                     $zohoInvNumber = $invoiceResult['invoice_number'] ?? '';
+                    $zohoInvId     = $invoiceResult['invoice_id'] ?? '';
                     if ($zohoInvNumber) {
                         $invBaseNet = round($invBase / 1.18, 2);
                         $invGstAmt  = round($invBase - $invBaseNet, 2);
@@ -757,7 +867,7 @@ class PaymentController
                              VALUES
                              (:uid, :oid, :num, :idate, :rdate,
                               :plan, :base, :gst, :total, 'INR',
-                              'PAID', 'SYSTEM', :now, :now)",
+                              'PAID', 'SYSTEM', :now1, :now2)",
                             [
                                 ':uid'   => $userId,
                                 ':oid'   => $orderId,
@@ -768,13 +878,16 @@ class PaymentController
                                 ':base'  => $invBaseNet,
                                 ':gst'   => $invGstAmt,
                                 ':total' => $invBase,
-                                ':now'   => $now,
+                                ':now1'  => $now,
+                                ':now2'  => $now,
                             ]
                         );
+                        SalesEntryService::linkBooksInvoice($orderId, $zohoInvNumber, $zohoInvId);
                         Logger::info("[ZohoWebhook] Invoice {$zohoInvNumber} stored locally for orderId={$orderId}");
                     }
                 } catch (Throwable $ie) {
                     Logger::error("[ZohoWebhook] Invoice creation failed (non-fatal) orderId={$orderId} ref={$referenceNumber}: " . $ie->getMessage());
+                }
                 }
             } else {
                 Logger::info("[ZohoWebhook] Test mode active: skipped direct Zoho Books invoice generation for orderId={$orderId}");
@@ -1117,5 +1230,490 @@ class PaymentController
         );
 
         Logger::info("[ZohoWebhook] Payment failed for ref={$referenceNumber}");
+    }
+
+    // ── Public: 1-Click Renewal Details (Signed link — no login needed) ────────
+    public function getRenewalDetails(Request $req): void
+    {
+        $userId = (int)($req->query['user'] ?? $req->query['userId'] ?? 0);
+        $sig    = trim((string)($req->query['sig'] ?? ''));
+        $promo  = strtoupper(trim((string)($req->query['promo'] ?? $req->query['promoCode'] ?? '')));
+
+        if (!$userId || !$sig) {
+            Response::error('User ID and security signature are required', 400);
+        }
+
+        $user = Database::queryOne(
+            "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
+                    u.storageUsed, u.storageLimit,
+                    w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
+                    p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
+                    p.priceYearlyINR, p.priceMonthlyINR
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE u.id = :id AND u.deletedAt IS NULL",
+            [':id' => $userId]
+        );
+
+        if (!$user) {
+            Response::error('User account not found', 404);
+        }
+
+        $expectedSig = hash_hmac('sha256', "renew:{$user['id']}:{$user['email']}", JWT_SECRET);
+        if (!hash_equals($expectedSig, $sig)) {
+            Response::error('Invalid or expired renewal link signature', 403);
+        }
+
+        $planName = $user['planName'] ?? '500GB Cloud Storage';
+        $planGb   = (int)($user['storageGB'] ?? 500);
+        $billingPeriod = strtolower((string)($user['billingPeriod'] ?: 'yearly'));
+
+        if ($billingPeriod === 'monthly') {
+            $basePrice = (float)($user['priceMonthlyINR'] ?? round((float)($user['priceINR'] ?? $user['price'] ?? 0) / 12, 2));
+        } elseif ($billingPeriod === 'quarterly') {
+            $basePrice = (float)($user['priceQuarterlyINR'] ?? round((float)($user['priceMonthlyINR'] ?? 0) * 3 * 0.9, 2));
+        } else {
+            $basePrice = (float)($user['priceYearlyINR'] ?? $user['priceINR'] ?? $user['price'] ?? 0);
+        }
+
+        $discountPercent = 0.0;
+        if ($promo !== '') {
+            $promoRow = Database::queryOne(
+                'SELECT discountPercent FROM `PromoCode`
+                 WHERE code = :code AND LOWER(status) = \'active\'
+                   AND (expiresAt IS NULL OR expiresAt > NOW())
+                   AND (usesLimit IS NULL OR usesCount < usesLimit)
+                 LIMIT 1',
+                [':code' => $promo]
+            );
+            if ($promoRow) {
+                $discountPercent = (float)$promoRow['discountPercent'] / 100;
+            }
+        }
+
+        $discountedBase = round($basePrice * (1 - $discountPercent), 2);
+        $gstAmount      = round($discountedBase * 0.18, 2);
+        $totalAmount    = round($discountedBase + $gstAmount, 2);
+
+        $baseTs = (!empty($user['renewalDate']) && strtotime($user['renewalDate']) > time())
+            ? strtotime($user['renewalDate'])
+            : time();
+
+        if ($billingPeriod === 'monthly') {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+1 month', $baseTs));
+        } elseif ($billingPeriod === 'quarterly') {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+3 months', $baseTs));
+        } else {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+1 year', $baseTs));
+        }
+
+        $daysLeft = null;
+        if (!empty($user['renewalDate'])) {
+            $daysLeft = (int)ceil((strtotime($user['renewalDate']) - time()) / 86400);
+        }
+
+        Response::json([
+            'userId'             => (int)$user['id'],
+            'name'               => $user['name'] ?: explode('@', $user['email'])[0],
+            'email'              => $user['email'],
+            'phone'              => $user['phone'] ?? $user['recoveryPhone'] ?? '',
+            'planName'           => $planName,
+            'storageGB'          => $planGb,
+            'storageUsed'        => (int)($user['storageUsed'] ?? 0),
+            'storageLimit'       => (int)($user['storageLimit'] ?? ($planGb * 1024 * 1024 * 1024)),
+            'currentRenewalDate' => $user['renewalDate'],
+            'newRenewalDate'     => $newRenewalDate,
+            'daysLeft'           => $daysLeft,
+            'billingPeriod'      => $billingPeriod,
+            'baseAmount'         => $basePrice,
+            'discountPercent'    => $discountPercent * 100,
+            'discountedBase'     => $discountedBase,
+            'gstAmount'          => $gstAmount,
+            'total'              => $totalAmount,
+            'promoCode'          => $promo,
+        ]);
+    }
+
+    // ── Public: Create Renewal Payment Session (1-Click Renewal) ───────────────
+    public function createRenewalSession(Request $req): void
+    {
+        $userId = (int)($req->body['user'] ?? $req->body['userId'] ?? 0);
+        $sig    = trim((string)($req->body['sig'] ?? ''));
+        $promo  = strtoupper(trim((string)($req->body['promo'] ?? $req->body['promoCode'] ?? '')));
+        $phone  = trim((string)($req->body['phone'] ?? ''));
+
+        if (!$userId || !$sig) {
+            Response::error('User ID and security signature are required', 400);
+        }
+
+        $user = Database::queryOne(
+            "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
+                    w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
+                    p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
+                    p.priceYearlyINR, p.priceMonthlyINR
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE u.id = :id AND u.deletedAt IS NULL",
+            [':id' => $userId]
+        );
+
+        if (!$user) {
+            Response::error('User account not found', 404);
+        }
+
+        $expectedSig = hash_hmac('sha256', "renew:{$user['id']}:{$user['email']}", JWT_SECRET);
+        if (!hash_equals($expectedSig, $sig)) {
+            Response::error('Invalid or expired renewal link signature', 403);
+        }
+
+        $planId        = (int)($user['planId'] ?? $user['currentPlanId'] ?? 1);
+        $planName      = $user['planName'] ?? '500GB Cloud Storage';
+        $billingPeriod = strtolower((string)($user['billingPeriod'] ?: 'yearly'));
+
+        if ($billingPeriod === 'monthly') {
+            $basePrice = (float)($user['priceMonthlyINR'] ?? round((float)($user['priceINR'] ?? $user['price'] ?? 0) / 12, 2));
+        } elseif ($billingPeriod === 'quarterly') {
+            $basePrice = (float)($user['priceQuarterlyINR'] ?? round((float)($user['priceMonthlyINR'] ?? 0) * 3 * 0.9, 2));
+        } else {
+            $basePrice = (float)($user['priceYearlyINR'] ?? $user['priceINR'] ?? $user['price'] ?? 0);
+        }
+
+        $discountPercent = 0.0;
+        if ($promo !== '') {
+            $promoRow = Database::queryOne(
+                'SELECT discountPercent FROM `PromoCode`
+                 WHERE code = :code AND LOWER(status) = \'active\'
+                   AND (expiresAt IS NULL OR expiresAt > NOW())
+                   AND (usesLimit IS NULL OR usesCount < usesLimit)
+                 LIMIT 1',
+                [':code' => $promo]
+            );
+            if ($promoRow) {
+                $discountPercent = (float)$promoRow['discountPercent'] / 100;
+            }
+        }
+
+        $discountedBase = round($basePrice * (1 - $discountPercent), 2);
+        $gstAmount      = round($discountedBase * 0.18, 2);
+        $totalAmount    = round($discountedBase + $gstAmount, 2);
+
+        $referenceNumber = 'WMD-REN-' . strtoupper(bin2hex(random_bytes(6)));
+        $now             = date('Y-m-d H:i:s');
+        $customerPhone   = $phone ?: ($user['phone'] ?? $user['recoveryPhone'] ?? '');
+
+        $checkoutMeta = json_encode([
+            'type'            => 'RENEWAL',
+            'userId'          => (int)$user['id'],
+            'planId'          => $planId,
+            'planName'        => $planName,
+            'billingPeriod'   => $billingPeriod,
+            'discountPercent' => $discountPercent,
+            'promoCode'       => $promo ?: null,
+            'recoveryEmail'   => $user['recoveryEmail'] ?? '',
+        ]);
+
+        Database::insert(
+            'INSERT INTO `PendingCheckout`
+             (referenceNumber, planId, amount, billingPeriod, customerEmail, customerName, customerPhone, promoCode, checkoutMeta, status, createdAt, updatedAt)
+             VALUES (:ref, :planId, :amount, :bp, :email, :name, :phone, :promo, :meta, \'PENDING\', :now1, :now2)',
+            [
+                ':ref'     => $referenceNumber,
+                ':planId'  => $planId,
+                ':amount'  => $totalAmount,
+                ':bp'      => $billingPeriod,
+                ':email'   => $user['email'],
+                ':name'    => $user['name'] ?: '',
+                ':phone'   => $customerPhone,
+                ':promo'   => $promo ?: null,
+                ':meta'    => $checkoutMeta,
+                ':now1'    => $now,
+                ':now2'    => $now,
+            ]
+        );
+
+        $zohoBypass = defined('ZOHO_BYPASS') && ZOHO_BYPASS;
+        if ($zohoBypass) {
+            $paymentsSessionId = 'mock_session';
+        } else {
+            $description = "WebMyDrive Renewal — {$planName}";
+            $session     = ZohoPaymentService::createSession(max(1.0, $totalAmount), $referenceNumber, $description);
+            $paymentsSessionId = $session['payments_session_id'] ?? '';
+            if ($paymentsSessionId) {
+                $metaArr = json_decode($checkoutMeta, true);
+                $metaArr['paymentsSessionId'] = $paymentsSessionId;
+                Database::execute(
+                    'UPDATE `PendingCheckout` SET checkoutMeta=:meta WHERE referenceNumber=:ref',
+                    [':meta' => json_encode($metaArr), ':ref' => $referenceNumber]
+                );
+            }
+        }
+
+        AuditService::log('RENEWAL_SESSION_CREATED', (int)$user['id'], $req->ip, [
+            'referenceNumber' => $referenceNumber,
+            'amount'          => $totalAmount,
+            'promoCode'       => $promo,
+        ]);
+
+        Response::json([
+            'account_id'          => $zohoBypass ? 'mock_account' : ZOHO_PAYMENTS_ACCOUNT_ID,
+            'api_key'             => $zohoBypass ? 'mock_api_key' : (ZOHO_PAYMENTS_API_KEY ?? ''),
+            'payments_session_id' => $paymentsSessionId,
+            'amount'              => $totalAmount,
+            'referenceNumber'     => $referenceNumber,
+        ]);
+    }
+
+    // ── Private: Renewal Payment Succeeded ────────────────────────────────────
+    private function handleRenewalPaymentSucceeded(array $payload, array $meta): void
+    {
+        $payment         = $payload['event_object']['payment'] ?? [];
+        $referenceNumber = $payment['reference_number'] ?? '';
+        $zohoPaymentId   = $payment['payment_id']       ?? '';
+        $paidAmount      = (float)($payment['amount']   ?? 0);
+
+        $checkout = Database::queryOne(
+            'SELECT * FROM `PendingCheckout` WHERE referenceNumber = :ref',
+            [':ref' => $referenceNumber]
+        );
+        if (!$checkout || $checkout['status'] === 'COMPLETED') return;
+
+        $userId = (int)($meta['userId'] ?? 0);
+        $planId = (int)($meta['planId'] ?? $checkout['planId'] ?? 0);
+        $now    = date('Y-m-d H:i:s');
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) { Logger::error("[Renewal] User {$userId} not found"); return; }
+
+        $ws = Database::queryOne('SELECT id, renewalDate FROM `Workspace` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 1', [':uid' => $userId]);
+
+        $baseTs = ($ws && !empty($ws['renewalDate']) && strtotime($ws['renewalDate']) > time())
+            ? strtotime($ws['renewalDate'])
+            : time();
+
+        $billingPeriod = strtolower((string)($meta['billingPeriod'] ?? $checkout['billingPeriod'] ?? 'yearly'));
+        if ($billingPeriod === 'monthly') {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+1 month', $baseTs));
+        } elseif ($billingPeriod === 'quarterly') {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+3 months', $baseTs));
+        } else {
+            $newRenewalDate = date('Y-m-d H:i:s', strtotime('+1 year', $baseTs));
+        }
+
+        Database::beginTransaction();
+        try {
+            Database::execute(
+                'UPDATE `PendingCheckout` SET status=\'PROCESSING\', zohoPaymentId=:zpid, updatedAt=:now WHERE referenceNumber=:ref',
+                [':zpid' => $zohoPaymentId, ':now' => $now, ':ref' => $referenceNumber]
+            );
+
+            // Re-enable user in case account was suspended/disabled
+            Database::execute(
+                'UPDATE `User` SET isDisabled=0, scheduledGwsDeleteAt=NULL, updatedAt=:now WHERE id=:id',
+                [':now' => $now, ':id' => $userId]
+            );
+
+            // Update workspace renewal date
+            if ($ws) {
+                Database::execute(
+                    'UPDATE `Workspace` SET status=\'ACTIVE\', planId=:pid, renewalDate=:renewal, billingPeriod=:bp, graceExpiry=NULL, updatedAt=:now WHERE id=:wsId',
+                    [':pid' => $planId, ':renewal' => $newRenewalDate, ':bp' => $billingPeriod, ':now' => $now, ':wsId' => $ws['id']]
+                );
+            }
+
+            // Create Order record
+            $orderId = Database::insert(
+                'INSERT INTO `Order` (userId, planId, amount, currency, status, paymentId, gatewayTxId, createdAt, updatedAt)
+                 VALUES (:uid, :pid, :amt, \'INR\', \'PAID\', :payId, :ref, :now1, :now2)',
+                [':uid' => $userId, ':pid' => $planId,
+                 ':amt' => $paidAmount ?: (float)$checkout['amount'],
+                 ':payId' => $zohoPaymentId, ':ref' => $referenceNumber,
+                 ':now1' => $now, ':now2' => $now]
+            );
+
+            // Sync UserFollowup status to RENEWED
+            try {
+                $existingFup = Database::queryOne('SELECT id FROM `UserFollowup` WHERE userId = :uid', [':uid' => $userId]);
+                $fupSummary = "1-Click Direct Renewal completed (Ref: {$referenceNumber}, Amount: ₹" . ($paidAmount ?: (float)$checkout['amount']) . ")";
+                if ($existingFup) {
+                    Database::execute(
+                        'UPDATE `UserFollowup` SET status = \'RENEWED\', contactMethod = \'DIRECT_RENEWAL\', notes = :nt, lastContactedAt = :lca, updatedAt = :now WHERE id = :id',
+                        [':nt' => $fupSummary, ':lca' => $now, ':now' => $now, ':id' => $existingFup['id']]
+                    );
+                    $fid = (int)$existingFup['id'];
+                } else {
+                    $fid = Database::insert(
+                        'INSERT INTO `UserFollowup` (userId, status, contactMethod, notes, lastContactedAt, createdAt, updatedAt)
+                         VALUES (:uid, \'RENEWED\', \'DIRECT_RENEWAL\', :nt, :lca, :now1, :now2)',
+                        [':uid' => $userId, ':nt' => $fupSummary, ':lca' => $now, ':now1' => $now, ':now2' => $now]
+                    );
+                }
+                Database::insert(
+                    'INSERT INTO `UserFollowupNote` (followupId, userId, adminName, note, status, contactMethod, createdAt)
+                     VALUES (:fid, :uid, \'1-Click Renewal\', :note, \'RENEWED\', \'GATEWAY\', :now)',
+                    [':fid' => $fid, ':uid' => $userId, ':note' => "1-CLICK RENEWAL SUCCESS: Cumulative expiry extended to " . date('d M Y', strtotime($newRenewalDate)) . ". Ref: {$referenceNumber}", ':now' => $now]
+                );
+            } catch (\Throwable $fupEx) {
+                Logger::warning('Failed to sync UserFollowup on 1-click renewal: ' . $fupEx->getMessage());
+            }
+
+            Database::execute(
+                'UPDATE `PendingCheckout` SET status=\'COMPLETED\', createdUserId=:uid, updatedAt=:now WHERE referenceNumber=:ref',
+                [':uid' => $userId, ':now' => $now, ':ref' => $referenceNumber]
+            );
+
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollback();
+            Database::execute(
+                'UPDATE `PendingCheckout` SET status=\'FAILED\', updatedAt=:now WHERE referenceNumber=:ref',
+                [':now' => $now, ':ref' => $referenceNumber]
+            );
+            Logger::error('[Renewal] handleRenewalPaymentSucceeded failed: ' . $e->getMessage());
+            return;
+        }
+
+        // Post-commit: Zoho Creator & Sales Entry -> Zoho Books pipeline
+        $invPlan = $planId ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $planId]) : [];
+        $rnwPlanName = $invPlan['name'] ?? '500GB Cloud Storage';
+        if ($billingPeriod === 'monthly') {
+            $rnwPlanRate = (float)($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
+        } elseif ($billingPeriod === 'quarterly') {
+            $rawQ = (float)($invPlan['priceQuarterlyINR'] ?? 0);
+            $rnwPlanRate = $rawQ > 0 ? $rawQ : round((float)($invPlan['priceMonthlyINR'] ?? 0) * 3 * 0.9, 2);
+        } else {
+            $rnwPlanRate = (float)($invPlan['priceYearlyINR'] ?? $invPlan['priceINR'] ?? 0);
+        }
+        $rnwDiscountPct  = (float)($meta['discountPercent'] ?? 0);
+        $rnwDiscountAmt  = $rnwPlanRate > 0 ? round($rnwPlanRate * $rnwDiscountPct, 2) : 0.0;
+        $rnwEmail        = (string)($user['recoveryEmail'] ?: ($checkout['customerEmail'] ?? $user['email']));
+        $rnwCustomerName = ZohoFlowHelper::resolveCustomerName(
+            [(string)($checkout['customerName'] ?? ''), (string)($user['name'] ?? '')],
+            $rnwEmail
+        );
+        $rnwInvoiceNo = (
+            (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED)
+            || (defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED)
+        ) ? ZohoBooksService::allocateNextInvNumber() : '';
+
+        $rnwSalesEntry = null;
+        try {
+            $rnwSalesEntry = SalesEntryService::syncForOrder($orderId, [
+                'planName'        => $rnwPlanName,
+                'customerEmail'   => $rnwEmail,
+                'customerName'    => $rnwCustomerName,
+                'planRate'        => $rnwPlanRate,
+                'discountPercent' => $rnwDiscountPct,
+                'discountAmount'  => $rnwDiscountAmt,
+                'invoiceNumber'   => $rnwInvoiceNo,
+                'paymentId'       => $referenceNumber,
+                'amount'          => (float)$checkout['amount'],
+            ]);
+            if (!empty($rnwSalesEntry['entryNumber']) && str_starts_with((string)$rnwSalesEntry['entryNumber'], 'INV-')) {
+                $rnwInvoiceNo = (string)$rnwSalesEntry['entryNumber'];
+            }
+            Logger::info('[Renewal] SalesEntry ' . ($rnwSalesEntry['entryNumber'] ?? '') . ' synced for orderId=' . $orderId);
+        } catch (Throwable $seErr) {
+            Logger::error("[Renewal] Failed to create SalesEntry for orderId={$orderId}: " . $seErr->getMessage());
+        }
+
+        $rnwCreatorRequired = defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED;
+        $rnwSalesReady = is_array($rnwSalesEntry)
+            && ($rnwSalesEntry['status'] ?? '') !== 'CREATOR_FAILED'
+            && $rnwInvoiceNo !== ''
+            && str_starts_with($rnwInvoiceNo, 'INV-')
+            && (!$rnwCreatorRequired || !SalesEntryService::isSimulatedCreatorId($rnwSalesEntry['creatorRecordId'] ?? null));
+
+        // Post-commit: Zoho Books invoice (only when enabled AND SalesEntry + INV-* succeeded)
+        if (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+            if (!$rnwSalesReady) {
+                Logger::error("[Renewal] Skipped Zoho Books invoice for orderId={$orderId}: SalesEntry with valid INV-* invoice number is required first.");
+            } else {
+                try {
+                    $rnwBookResult = ZohoBooksService::createAndSendInvoice([
+                        'planName'        => $rnwPlanName,
+                        'username'        => $user['email'],
+                        'customerName'    => $rnwCustomerName,
+                        'customerEmail'   => $rnwEmail,
+                        'customerPhone'   => $checkout['customerPhone'] ?? $user['phone'] ?? '',
+                        'billingPeriod'   => $billingPeriod,
+                        'activationDate'  => $now,
+                        'renewalDate'     => $newRenewalDate,
+                        'planRate'        => $rnwPlanRate,
+                        'discountPercent' => $rnwDiscountPct,
+                        'discountAmount'  => $rnwDiscountAmt,
+                        'baseAmount'      => (float)$checkout['amount'],
+                        'invoiceNumber'   => $rnwInvoiceNo,
+                        'referenceNumber' => $referenceNumber,
+                        'orderId'         => $orderId,
+                    ]);
+                    $rnwInvNumber = $rnwBookResult['invoice_number'] ?? '';
+                    $rnwInvId     = $rnwBookResult['invoice_id'] ?? '';
+                    if ($rnwInvNumber !== '') {
+                        $rnwAmt     = (float)$checkout['amount'];
+                        $rnwBaseNet = round($rnwAmt / 1.18, 2);
+                        $rnwGst     = round($rnwAmt - $rnwBaseNet, 2);
+                        Database::insert(
+                            "INSERT INTO `invoices`
+                             (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
+                              planName, baseAmount, gstAmount, totalAmount, currency,
+                              status, source, createdAt, updatedAt)
+                             VALUES
+                             (:uid, :oid, :num, :idate, :rdate,
+                              :plan, :base, :gst, :total, 'INR',
+                              'PAID', 'SYSTEM', :now1, :now2)",
+                            [
+                                ':uid'   => $userId,
+                                ':oid'   => $orderId,
+                                ':num'   => $rnwInvNumber,
+                                ':idate' => date('Y-m-d'),
+                                ':rdate' => date('Y-m-d', strtotime($newRenewalDate)),
+                                ':plan'  => $rnwPlanName,
+                                ':base'  => $rnwBaseNet,
+                                ':gst'   => $rnwGst,
+                                ':total' => $rnwAmt,
+                                ':now1'  => $now,
+                                ':now2'  => $now,
+                            ]
+                        );
+                        SalesEntryService::linkBooksInvoice($orderId, $rnwInvNumber, $rnwInvId);
+                    }
+                } catch (Throwable $zbe) {
+                    Logger::error('[Renewal] Zoho Books invoice failed: ' . $zbe->getMessage());
+                }
+            }
+        }
+
+        // Send renewal confirmation email to customer
+        try {
+            $toEmail   = $user['recoveryEmail'] ?: $user['email'];
+            $planName  = $meta['planName'] ?? '500GB Cloud Storage';
+            $expStr    = date('d M Y', strtotime($newRenewalDate));
+            $subject   = "WebMyDrive Plan Renewed Successfully ({$planName})";
+            $htmlBody  = "<div style='font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
+                       . "<h2 style='color:#16a34a;margin-top:0;'>Plan Renewed Successfully!</h2>"
+                       . "<p>Hi " . htmlspecialchars($user['name'] ?: 'there') . ",</p>"
+                       . "<p>Thank you for renewing your <strong>{$planName}</strong> plan.</p>"
+                       . "<div style='background:#f8fafc;padding:16px;border-radius:8px;margin:16px 0;border:1px solid #e2e8f0;'>"
+                       . "<p style='margin:4px 0;'><strong>Extended Expiration Date:</strong> {$expStr}</p>"
+                       . "<p style='margin:4px 0;'><strong>Payment Reference:</strong> {$referenceNumber}</p>"
+                       . "<p style='margin:4px 0;'><strong>Amount Paid:</strong> ₹" . number_format((float)$checkout['amount'], 2) . "</p>"
+                       . "</div>"
+                       . "<p style='color:#64748b;font-size:13px;'>Your cloud storage and Google Workspace service remain fully active without any interruption.</p>"
+                       . "<p>Team WebMyDrive</p></div>";
+            $plainBody = "Hi " . ($user['name'] ?: 'there') . ",\n\nYour {$planName} plan has been renewed successfully!\nNew Expiration Date: {$expStr}\nPayment Ref: {$referenceNumber}\nAmount Paid: ₹" . number_format((float)$checkout['amount'], 2) . "\n\nTeam WebMyDrive";
+            EmailService::send($toEmail, $subject, $htmlBody, $plainBody);
+        } catch (Throwable $ee) {
+            Logger::error('[Renewal] Confirmation email failed: ' . $ee->getMessage());
+        }
+
+        AuditService::log('RENEWAL_COMPLETED', $userId, null, [
+            'referenceNumber' => $referenceNumber,
+            'zohoPaymentId'   => $zohoPaymentId,
+            'orderId'         => $orderId,
+            'newRenewalDate'  => $newRenewalDate,
+        ]);
+        Logger::info("[Renewal] 1-Click Renewal completed for userId={$userId}, newRenewal={$newRenewalDate}");
     }
 }

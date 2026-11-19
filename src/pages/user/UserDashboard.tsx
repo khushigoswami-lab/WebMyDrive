@@ -27,6 +27,10 @@ import {
     Lock,
     Share2,
     Sparkles,
+    ArrowRightLeft,
+    Headset,
+    Phone,
+    ArrowRight,
 } from "lucide-react";
 import {
     Dialog,
@@ -49,7 +53,7 @@ import UserLayout from "@/components/user/UserLayout";
 import { useUser } from "@/contexts/UserContext";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { APP_DOMAIN } from "@/lib/api-config";
+import { APP_DOMAIN, COMPANY_CONFIG } from "@/lib/api-config";
 import { cn, getGoogleAppAuthUrl } from "@/lib/utils";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
@@ -271,6 +275,7 @@ export default function UserDashboard() {
     const [show2FAModal, setShow2FAModal] = useState(false);
     const [showReferralModal, setShowReferralModal] = useState(false);
     const [showRenameModal, setShowRenameModal] = useState(false);
+    const [showSupportModal, setShowSupportModal] = useState(false);
 
     useEffect(() => {
         // Load storage + 2FA status in parallel
@@ -447,7 +452,7 @@ export default function UserDashboard() {
                     {/* Quick Stats */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Storage Used — real data */}
-                        <Card className="border-border shadow-sm hover:shadow-md transition-shadow">
+                        <Card className="border-border shadow-sm hover:shadow-md transition-shadow h-full">
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                                 <CardTitle className="text-sm font-medium text-muted-foreground">Storage Used</CardTitle>
                                 <HardDrive className="h-4 w-4 text-indigo-400" />
@@ -475,60 +480,60 @@ export default function UserDashboard() {
                             </CardContent>
                         </Card>
 
-                        {/* 2FA Security card */}
-                        {twoFAProvisioned && (
-                            <div onClick={() => setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
-                                <Card className={cn(
-                                    "shadow-sm hover:shadow-md transition-all h-full",
-                                    twoFAEnabled === false
-                                        ? "border-orange-400/60 dark:border-orange-500/50 bg-orange-50/60 dark:bg-orange-950/20"
-                                        : twoFAEnabled === true
-                                            ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
-                                            : "border-border"
-                                )}>
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                        <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
-                                        {twoFAEnabled === true ? (
-                                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                                        ) : (
-                                            <ShieldAlert className="h-4 w-4 text-orange-500" />
-                                        )}
-                                    </CardHeader>
-                                    <CardContent>
-                                        <p className="text-sm font-bold flex items-center gap-1">
-                                            {twoFAEnabled === true ? (
-                                                <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
-                                            ) : twoFAEnabled === false ? (
-                                                <span className="text-orange-700 dark:text-orange-400">Not Enabled</span>
-                                            ) : (
-                                                <span className="text-muted-foreground">Checking...</span>
-                                            )}
-                                        </p>
-                                        <p className="text-xs text-muted-foreground mt-1">
-                                            {twoFAEnabled === true
-                                                ? "Google 2FA is active. Tap to view backup codes or manage →"
-                                                : "Account at risk. Tap to configure 2FA safeguards →"}
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </div>
-                        )}
-
-                        {/* Starred shortcut */}
-                        <a href={getGoogleAppUrl("https://drive.google.com/drive/starred")} target="_blank" rel="noopener noreferrer" className="block group">
-                            <Card className="border-border shadow-sm hover:shadow-md transition-shadow h-full cursor-pointer group-hover:border-yellow-400/60">
+                        {/* 2FA Security card — always rendered so the 3-card grid stays fixed */}
+                        <div onClick={() => twoFAProvisioned && setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">
+                            <Card className={cn(
+                                "shadow-sm hover:shadow-md transition-all h-full",
+                                twoFAEnabled === false
+                                    ? "border-orange-400/60 dark:border-orange-500/50 bg-orange-50/60 dark:bg-orange-950/20"
+                                    : twoFAEnabled === true
+                                        ? "border-emerald-400/50 dark:border-emerald-600/40 bg-emerald-50/50 dark:bg-emerald-950/20"
+                                        : "border-border"
+                            )}>
                                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                    <CardTitle className="text-sm font-medium text-muted-foreground">Starred</CardTitle>
-                                    <Star className="h-4 w-4 text-yellow-500" />
+                                    <CardTitle className="text-sm font-medium text-foreground">2-Step Verification</CardTitle>
+                                    {twoFAEnabled === true ? (
+                                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                                    ) : (
+                                        <ShieldAlert className="h-4 w-4 text-orange-500" />
+                                    )}
                                 </CardHeader>
                                 <CardContent>
-                                    <p className="text-sm font-semibold text-foreground group-hover:text-yellow-600 transition-colors flex items-center gap-1">
-                                        Starred Files <ExternalLink className="w-3.5 h-3.5" />
+                                    <p className="text-sm font-bold flex items-center gap-1">
+                                        {twoFAEnabled === true ? (
+                                            <span className="text-emerald-700 dark:text-emerald-400">Protected</span>
+                                        ) : twoFAEnabled === false ? (
+                                            <span className="text-orange-700 dark:text-orange-400">Not Enabled</span>
+                                        ) : (
+                                            <span className="text-muted-foreground">Checking...</span>
+                                        )}
                                     </p>
-                                    <p className="text-xs text-muted-foreground mt-1">Your pinned &amp; quick-access files</p>
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                        {twoFAEnabled === true
+                                            ? "Google 2FA is active. Tap to view backup codes or manage →"
+                                            : "Account at risk. Tap to configure 2FA safeguards →"}
+                                    </p>
                                 </CardContent>
                             </Card>
-                        </a>
+                        </div>
+
+                        {/* 3rd card: Link Your Account */}
+                        <div onClick={() => setShowSupportModal(true)} className="block group h-full">
+                            <Card className="border-border shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
+                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                    <CardTitle className="text-sm font-medium text-muted-foreground">Link Your Account</CardTitle>
+                                    <ArrowRightLeft className="h-4 w-4 text-primary" />
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1">
+                                        Do you need to link or migrate your account?
+                                    </p>
+                                    <p className="text-xs text-primary font-semibold mt-1.5 flex items-center gap-1 group-hover:underline">
+                                        Contact Support <ArrowRight className="w-3 h-3" />
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        </div>
                     </div>
 
                     {/* Drive Quick Access + Google Apps */}
@@ -792,6 +797,96 @@ export default function UserDashboard() {
                     open={showRenameModal}
                     onOpenChange={setShowRenameModal}
                 />
+
+                {/* Contact Support Dialog for Link / Migrate Account */}
+                <Dialog open={showSupportModal} onOpenChange={setShowSupportModal}>
+                    <DialogContent className="sm:max-w-md bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+                        <DialogHeader>
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0 border border-blue-500/20">
+                                    <Headset className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <DialogTitle className="text-lg font-bold text-foreground">Contact Support</DialogTitle>
+                                    <DialogDescription className="text-xs text-muted-foreground">
+                                        Assisted Account Linking & Migration
+                                    </DialogDescription>
+                                </div>
+                            </div>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-2">
+                            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                                To securely link your existing account or transfer data with zero downtime, our dedicated support engineering team handles the process directly for you.
+                            </p>
+
+                            <div className="space-y-2.5">
+                                {/* WhatsApp */}
+                                <a
+                                    href={COMPANY_CONFIG.whatsappUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center justify-between p-3 rounded-xl border border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-950/20 hover:bg-emerald-100/60 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 flex items-center justify-center text-sm font-bold">
+                                            💬
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Chat on WhatsApp</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.phone}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Chat Now <ExternalLink className="w-3 h-3" />
+                                    </span>
+                                </a>
+
+                                {/* Phone Call */}
+                                <a
+                                    href={`tel:${COMPANY_CONFIG.phoneRaw}`}
+                                    className="flex items-center justify-between p-3 rounded-xl border border-blue-500/20 bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-100/60 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-600 flex items-center justify-center text-sm font-bold">
+                                            📞
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Call Support Hotline</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.phone}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-blue-600 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Call Now <Phone className="w-3 h-3" />
+                                    </span>
+                                </a>
+
+                                {/* Email Support */}
+                                <a
+                                    href={`mailto:${COMPANY_CONFIG.supportEmail}?subject=Assisted%20Account%20Linking%20/%20Migration%20Request`}
+                                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-surface-1 hover:bg-surface-2 transition-colors group"
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm font-bold">
+                                            ✉️
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-bold text-foreground">Email Support Desk</p>
+                                            <p className="text-[11px] text-muted-foreground">{COMPANY_CONFIG.supportEmail}</p>
+                                        </div>
+                                    </div>
+                                    <span className="text-xs font-semibold text-primary flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                                        Send Email <Mail className="w-3 h-3" />
+                                    </span>
+                                </a>
+                            </div>
+
+                            <div className="p-2.5 rounded-lg bg-muted/60 text-[11px] text-muted-foreground text-center">
+                                Operating Hours: Monday – Friday, 9:30 AM to 6:30 PM IST
+                            </div>
+                        </div>
+                    </DialogContent>
+                </Dialog>
             </UserLayout>
         </>
     );

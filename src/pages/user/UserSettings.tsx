@@ -30,6 +30,7 @@ import { Progress } from "@/components/ui/progress";
 import UserRenameIdModal from "@/components/user/UserRenameIdModal";
 import User2FAModal from "@/components/user/User2FAModal";
 import UserAliasesModal from "@/components/user/UserAliasesModal";
+import LinkOtherGmail from "@/components/user/LinkOtherGmail";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -939,6 +940,7 @@ export default function UserSettings() {
                         <TabsTrigger value="workspace"     className="gap-1.5 px-4 py-2"><Briefcase className="w-4 h-4" /> Workspace</TabsTrigger>
                         <TabsTrigger value="email"         className="gap-1.5 px-4 py-2"><Mail      className="w-4 h-4" /> Email & Signature</TabsTrigger>
                         <TabsTrigger value="notifications" className="gap-1.5 px-4 py-2"><Bell      className="w-4 h-4" /> Notifications</TabsTrigger>
+                        <TabsTrigger value="link-account"  className="gap-1.5 px-4 py-2"><ArrowRightLeft className="w-4 h-4" /> Link your other account</TabsTrigger>
                     </TabsList>
 
                     {/* ── Profile ─────────────────────────────────────────── */}
@@ -2812,6 +2814,12 @@ export default function UserSettings() {
                                 </div>
                             </CardContent>
                         </Card>
+                    </TabsContent>
+
+                    {/* ── Link your other account ─────────────────────────── */}
+                    <TabsContent value="link-account" className="space-y-4">
+                        {/* Inbound forwarding: other Gmail -> WebMyDrive account */}
+                        <LinkOtherGmail workspaceEmail={user.email || ""} />
                     </TabsContent>
                 </Tabs>
 

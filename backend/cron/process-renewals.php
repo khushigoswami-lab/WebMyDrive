@@ -21,6 +21,7 @@ require BASE_PATH . '/config/env.php';
 require BASE_PATH . '/config/database.php';
 require BASE_PATH . '/lib/Logger.php';
 require BASE_PATH . '/lib/Database.php';
+require BASE_PATH . '/helpers/ZohoFlowHelper.php';
 require BASE_PATH . '/services/ZohoMandateService.php';
 require BASE_PATH . '/services/ZohoBooksService.php';
 
@@ -100,20 +101,22 @@ foreach ($autoRenewDue as $ws) {
         // Create Zoho Books invoice
         try {
             ZohoBooksService::createAndSendInvoice([
-                'planName'       => $ws['planName'],
-                'username'       => explode('@', $ws['email'])[0],
-                'customerName'   => $ws['name'],
-                'customerEmail'  => $ws['email'],
-                'customerPhone'  => '',
-                'companyName'    => '',
-                'gstNumber'      => '',
-                'billingAddress' => [],
-                'billingPeriod'  => $billingPeriod,
-                'activationDate' => $today,
-                'renewalDate'    => $newRenewal,
-                'baseAmount'     => $amount,
-                'referenceNumber'=> $referenceNumber,
-                'orderId'        => $orderId,
+                'planName'        => $ws['planName'],
+                'username'        => explode('@', $ws['email'])[0],
+                'customerName'    => $ws['name'],
+                'customerEmail'   => $ws['email'],
+                'customerPhone'   => '',
+                'companyName'     => '',
+                'gstNumber'       => '',
+                'billingAddress'  => [],
+                'billingPeriod'   => $billingPeriod,
+                'activationDate'  => $today,
+                'renewalDate'     => $newRenewal,
+                'baseAmount'      => $amount,
+                'invoiceNumber'   => ZohoBooksService::allocateNextInvNumber(),
+                'allowAutoNumber' => true,
+                'referenceNumber' => $referenceNumber,
+                'orderId'         => $orderId,
             ]);
         } catch (Throwable $ie) {
             Logger::error("[Cron] Invoice creation failed for workspace=$workspaceId: " . $ie->getMessage());

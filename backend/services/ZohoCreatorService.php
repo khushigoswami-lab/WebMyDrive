@@ -10,6 +10,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/helpers/ZohoFlowHelper.php';
+
 class ZohoCreatorService
 {
     private const TOKEN_URL = 'https://accounts.zoho.in/oauth/v2/token';
@@ -32,15 +34,20 @@ class ZohoCreatorService
      *   order_id: string|int,
      *   customer_name?: string,
      *   customer_email?: string,
+     *   company_name?: string,
      *   plan_name?: string,
+     *   plan_rate?: float|int|string,
+     *   discount_percent?: float|int|string,
+     *   discount_amount?: float|int|string,
      *   amount?: float|int|string,
      *   payment_reference?: string,
      *   gst_number?: string,
+     *   invoice_number?: string,
      *   books_invoice_id?: string,
      *   creator_company_id?: string,
      *   creator_customer_id?: string,
      * } $payload
-     * @return array{recordId: string, companyId: string, customerId: string, raw: array}
+     * @return array{recordId: string, invoiceNo: string, companyId: string, customerId: string, raw: array}
      */
     public static function createSalesEntryRecord(array $payload): array
     {
@@ -55,39 +62,99 @@ class ZohoCreatorService
 
         $portalRef = trim((string) ($payload['entry_number'] ?? ''));
         $amount    = round((float) ($payload['amount'] ?? 0), 2);
-        $name   = trim((string) ($payload['customer_name'] ?? ''));
-        if ($name === '') {
-            $name = strstr($email, '@', true) ?: $email;
-        }
+        // Always format customer name consistently ("Khushi Goswami", "Amit Saha")
+        $name            = ZohoFlowHelper::formatCustomerName((string) ($payload['customer_name'] ?? ''), $email);
+        $validGstin      = ZohoFlowHelper::extractValidGstin((string) ($payload['gst_number'] ?? ''));
+        $panNumber       = ZohoFlowHelper::extractPanFromGstin($validGstin);
+        $billingAddress  = ZohoFlowHelper::formatBillingAddress($payload['billing_address'] ?? '');
+        $booksCustomerId = trim((string) ($payload['zoho_books_customer_id'] ?? ''));
 
         $companyId  = trim((string) ($payload['creator_company_id'] ?? ''));
         $customerId = trim((string) ($payload['creator_customer_id'] ?? ''));
 
+        // 1. Companies (write 10-char PAN from GSTIN when a valid GST number is provided)
         if ($companyId === '') {
-            $companyId = self::createFormRecord(ZOHO_CREATOR_COMPANIES_FORM, [
+            $companyRecord = [
                 'Company_Name' => $name,
                 'Email'        => $email,
                 'Is_Customer'  => true,
-            ]);
+            ];
+            if ($panNumber !== '') {
+                $companyRecord['PAN'] = $panNumber;
+            }
+            $companyId = self::createFormRecordWithFallback(
+                ZOHO_CREATOR_COMPANIES_FORM,
+                $companyRecord,
+                ['PAN']
+            );
         }
 
+        // 2. Customers (linked to Company; Regular + GSTIN when GST present, plus Books ID, State & Billing Address)
         if ($customerId === '') {
-            $gstin = self::normalizeGstin((string) ($payload['gst_number'] ?? ''));
-            $customerId = self::createFormRecord(ZOHO_CREATOR_CUSTOMERS_FORM, [
-                'Company'             => $companyId,
-                'Registration_Type'   => 'Unregistered',
-                'GSTIN'               => $gstin,
-                'Is_Active'           => true,
-            ]);
+            $hasGst = $validGstin !== '';
+            $state  = is_array($payload['billing_address'] ?? null)
+                ? trim((string) ($payload['billing_address']['state'] ?? ''))
+                : '';
+            $custData = [
+                'Company'           => $companyId,
+                'Registration_Type' => $hasGst ? 'Regular' : 'Unregistered',
+                'Is_Active'         => true,
+            ];
+            if ($hasGst) {
+                $custData['GSTIN'] = $validGstin;
+            }
+            if ($state !== '') {
+                $custData['State'] = $state;
+            }
+            if ($booksCustomerId !== '') {
+                $custData['Zoho_Books_Customer_ID'] = $booksCustomerId;
+            }
+            if ($billingAddress !== '') {
+                $custData['Billing_Address'] = $billingAddress;
+            }
+            $customerId = self::createFormRecordWithFallback(
+                ZOHO_CREATOR_CUSTOMERS_FORM,
+                $custData,
+                ['Zoho_Books_Customer_ID', 'Billing_Address', 'State']
+            );
         }
 
         $booksInvoice = trim((string) ($payload['books_invoice_id'] ?? ''));
         $orderId      = (string) ($payload['order_id'] ?? '');
 
-        // Creator Invoice_No uses INV-26-27-* (same as other Sales_Entries). Never portal SE-WMD refs.
+        // 3. Sales_Entries follows the unified INV-26-27-* series aligned with Zoho Books.
         $invoiceNo = trim((string) ($payload['invoice_number'] ?? ''));
         if ($invoiceNo === '') {
             $invoiceNo = self::nextCreatorInvoiceNumber();
+        }
+
+        $planRate    = round((float) ($payload['plan_rate'] ?? 0), 2);
+        $discountAmt = round((float) ($payload['discount_amount'] ?? 0), 2);
+        $discountPct = ZohoFlowHelper::normalizeDiscountPercent(
+            $payload['discount_percent'] ?? null,
+            $discountAmt,
+            $planRate
+        );
+        $subTotal  = round($amount / 1.18, 2);
+        $taxAmount = round($amount - $subTotal, 2);
+        if ($planRate <= 0) {
+            $planRate = $subTotal;
+        }
+        $planDesc = trim((string) ($payload['plan_name'] ?? '')) ?: 'WebMyDrive Cloud Storage';
+        $lineRow  = [
+            'Description'      => $planDesc,
+            'Unit'             => 'Nos',
+            'Quantity'         => 1,
+            'Rate'             => (string) $planRate,
+            'Discount_Percent' => (string) $discountPct,
+            'Tax_Rate'         => '18%',
+            'Amount'           => (string) $subTotal,
+            'Tax_Amount'       => (string) $taxAmount,
+            'Line_Total'       => (string) $amount,
+        ];
+        $itemId = self::findCreatorItemId($planDesc);
+        if ($itemId !== '') {
+            $lineRow['Item'] = $itemId;
         }
 
         $salesRecord = [
@@ -97,8 +164,10 @@ class ZohoCreatorService
             'Company'        => $companyId,
             'Status'         => 'Confirmed',
             'Payment_Status' => 'Paid',
+            'Total_Amount'   => (string) $subTotal,
+            'Total_Tax'      => (string) $taxAmount,
             'Grand_Total'    => (string) $amount,
-            'Total_Amount'   => (string) $amount,
+            'Lines'          => [$lineRow],
         ];
 
         if ($booksInvoice !== '') {
@@ -115,11 +184,26 @@ class ZohoCreatorService
             $salesRecord['Client_PO_No'] = (string) $payload['payment_reference'];
         }
 
-        $response = self::createFormRecords(
-            ZOHO_CREATOR_FORM_LINK,
-            [$salesRecord],
-            ['Invoice_No']
-        );
+        try {
+            $response = self::createFormRecords(
+                ZOHO_CREATOR_FORM_LINK,
+                [$salesRecord],
+                ['Invoice_No']
+            );
+        } catch (RuntimeException $e) {
+            // If subform Lines fails Creator validation, retry header-only so order creation is never blocked
+            if (isset($salesRecord['Lines']) && stripos($e->getMessage(), 'Lines') !== false) {
+                Logger::warn('[ZohoCreator] Sales_Entries Lines subform rejected, retrying header-only: ' . $e->getMessage());
+                unset($salesRecord['Lines']);
+                $response = self::createFormRecords(
+                    ZOHO_CREATOR_FORM_LINK,
+                    [$salesRecord],
+                    ['Invoice_No']
+                );
+            } else {
+                throw $e;
+            }
+        }
         $recordId = self::extractRecordId($response);
 
         if ($recordId === '') {
@@ -134,7 +218,7 @@ class ZohoCreatorService
             'invoiceNo'  => $creatorInvoiceNo,
             'companyId'  => $companyId,
             'customerId' => $customerId,
-            'raw'      => $response,
+            'raw'        => $response,
         ];
     }
 
@@ -168,17 +252,88 @@ class ZohoCreatorService
         return $response;
     }
 
+    /** @var array<string, string>|null */
+    private static ?array $creatorItemMap = null;
+
+    /**
+     * Resolve Creator Items_Master record ID for a plan name.
+     */
+    private static function findCreatorItemId(string $planName): string
+    {
+        $target = ZohoFlowHelper::normalizeItemKey($planName);
+        if ($target === '') {
+            return '';
+        }
+
+        if (self::$creatorItemMap === null) {
+            self::$creatorItemMap = [];
+            try {
+                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+                $app    = ZOHO_CREATOR_APP_LINK;
+                $report = defined('ZOHO_CREATOR_ITEMS_REPORT') ? ZOHO_CREATOR_ITEMS_REPORT : 'Items_Master_Report';
+                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
+                foreach ($resp['data'] ?? [] as $row) {
+                    $id   = trim((string) ($row['ID'] ?? ''));
+                    $name = ZohoFlowHelper::normalizeItemKey((string) ($row['Item_Name'] ?? ($row['Name'] ?? '')));
+                    if ($id !== '' && $name !== '' && !isset(self::$creatorItemMap[$name])) {
+                        self::$creatorItemMap[$name] = $id;
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoCreator] Could not load Items_Master_Report: ' . $e->getMessage());
+            }
+        }
+
+        return self::$creatorItemMap[$target] ?? '';
+    }
+
+    /**
+     * Scan Creator Sales_Entries_Report for the highest existing INV-26-27-* sequence number.
+     */
+    public static function getMaxInvoiceSequence(string $prefix = ZOHO_CREATOR_INVOICE_NO_PREFIX): int
+    {
+        if (!self::isConfigured()) {
+            return 0;
+        }
+
+        $max = 0;
+        try {
+            $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+            $app    = ZOHO_CREATOR_APP_LINK;
+            $report = ZOHO_CREATOR_SALES_REPORT;
+            $path   = "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200";
+            $resp   = self::call('GET', $path);
+            $regex  = '/^' . preg_quote($prefix, '/') . '(\d+)$/';
+            foreach ($resp['data'] ?? [] as $row) {
+                $num = trim((string) ($row['Invoice_No'] ?? ''));
+                if ($num !== '' && preg_match($regex, $num, $m)) {
+                    $max = max($max, (int) $m[1]);
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[ZohoCreator] Could not scan Sales_Entries for max invoice sequence: ' . $e->getMessage());
+        }
+
+        return $max;
+    }
+
     private static function nextCreatorInvoiceNumber(): string
     {
-        $key = 'ZOHO_CREATOR_INV_COUNTER';
-        $next = 1;
+        if (class_exists('ZohoBooksService')) {
+            return ZohoBooksService::allocateNextInvNumber();
+        }
+
+        $prefix = ZOHO_CREATOR_INVOICE_NO_PREFIX;
+        $max    = max(301, self::getMaxInvoiceSequence($prefix));
+        $key    = 'ZOHO_CREATOR_INV_COUNTER';
 
         try {
             $row = Database::queryOne(
                 'SELECT `value` FROM AdminConfig WHERE `key` = :k',
                 [':k' => $key]
             );
-            $next = max(1, ((int) ($row['value'] ?? 0)) + 1);
+            $max  = max($max, (int) ($row['value'] ?? 0));
+            $next = $max + 1;
             Database::execute(
                 'INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES (:k, :v, NOW())
                  ON DUPLICATE KEY UPDATE value = VALUES(value), updatedAt = VALUES(updatedAt)',
@@ -186,20 +341,10 @@ class ZohoCreatorService
             );
         } catch (Throwable $e) {
             Logger::warn('[ZohoCreator] Invoice counter fallback: ' . $e->getMessage());
-            $next = (int) date('His');
+            $next = $max + 1;
         }
 
-        return ZOHO_CREATOR_INVOICE_NO_PREFIX . str_pad((string) $next, 6, '0', STR_PAD_LEFT);
-    }
-
-    private static function normalizeGstin(string $gstin): string
-    {
-        $gstin = strtoupper(preg_replace('/\s+/', '', $gstin) ?? '');
-        if (strlen($gstin) === 15) {
-            return $gstin;
-        }
-
-        return ZOHO_CREATOR_UNREGISTERED_GSTIN;
+        return $prefix . str_pad((string) $next, 6, '0', STR_PAD_LEFT);
     }
 
     /** @param array<string, mixed> $record */
@@ -212,6 +357,33 @@ class ZohoCreatorService
         }
 
         return $recordId;
+    }
+
+    /**
+     * Create a form record, gracefully stripping optional fields if Creator rejects them.
+     *
+     * @param array<string, mixed> $record
+     * @param array<int, string>   $optionalFields
+     */
+    private static function createFormRecordWithFallback(string $form, array $record, array $optionalFields): string
+    {
+        try {
+            return self::createFormRecord($form, $record);
+        } catch (RuntimeException $e) {
+            $msg = $e->getMessage();
+            $stripped = false;
+            foreach ($optionalFields as $field) {
+                if (isset($record[$field]) && stripos($msg, $field) !== false) {
+                    unset($record[$field]);
+                    $stripped = true;
+                    Logger::warn("[ZohoCreator] {$form} rejected optional field '{$field}', retrying without it: {$msg}");
+                }
+            }
+            if ($stripped) {
+                return self::createFormRecord($form, $record);
+            }
+            throw $e;
+        }
     }
 
     /** @param array<int, array<string, mixed>> $records */
@@ -421,11 +593,13 @@ class ZohoCreatorService
             $opts[CURLOPT_POSTFIELDS] = json_encode($body);
             $headers[]                = 'Content-Type: application/json';
             $opts[CURLOPT_HTTPHEADER] = $headers;
-        } elseif ($method === 'PATCH' || $method === 'PUT') {
+        } elseif ($method === 'PATCH' || $method === 'PUT' || $method === 'DELETE') {
             $opts[CURLOPT_CUSTOMREQUEST] = $method;
-            $opts[CURLOPT_POSTFIELDS]    = json_encode($body);
-            $headers[]                   = 'Content-Type: application/json';
-            $opts[CURLOPT_HTTPHEADER]    = $headers;
+            if (!empty($body)) {
+                $opts[CURLOPT_POSTFIELDS] = json_encode($body);
+                $headers[]                = 'Content-Type: application/json';
+                $opts[CURLOPT_HTTPHEADER] = $headers;
+            }
         }
 
         $ch = curl_init($url);

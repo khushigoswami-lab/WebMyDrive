@@ -500,7 +500,7 @@ export default function SubscribeUsernamePage() {
                 </div>
 
                 {/* Seamless Single-Field Container */}
-                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs overflow-hidden">
+                <div className="relative flex items-center h-12 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs overflow-hidden">
                   <span className="pl-3 sm:pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                     <User className="w-4 h-4" />
                   </span>
@@ -509,7 +509,7 @@ export default function SubscribeUsernamePage() {
                     placeholder="e.g. john.doe"
                     value={username}
                     onChange={(e) => setUsername(e.target.value.toLowerCase().trim())}
-                    className="flex-1 min-w-0 h-12 pl-2.5 sm:pl-3 pr-1 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                    className="flex-1 min-w-0 h-full pl-2.5 sm:pl-3 pr-1 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                     autoFocus
                     autoComplete="off"
                     spellCheck="false"

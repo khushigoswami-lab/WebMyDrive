@@ -77,6 +77,7 @@ define('ZOHO_BOOKS_INVOICE_PREFIX',        env('ZOHO_BOOKS_INVOICE_PREFIX', 'INV
 // Do NOT use the WebMyDrive (WMD-26-27-) group for live invoices.
 define('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', env('ZOHO_BOOKS_AUTONUMBER_GROUP_ID', '2098623000003171023'));
 define('ZOHO_BOOKS_SYNC_ENABLED', filter_var(env('ZOHO_BOOKS_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
+define('ZOHO_BOOKS_EMAIL_ENABLED', filter_var(env('ZOHO_BOOKS_EMAIL_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
 
 // ── Zoho Creator (Sales Entries) ─────────────────────────────────────────────
 define('ZOHO_CREATOR_SYNC_ENABLED', filter_var(env('ZOHO_CREATOR_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN));
@@ -84,7 +85,8 @@ define('ZOHO_CREATOR_API_BASE',     env('ZOHO_CREATOR_API_BASE', 'https://www.zo
 define('ZOHO_CREATOR_ACCOUNT_OWNER', env('ZOHO_CREATOR_ACCOUNT_OWNER', 'technodocsolutions'));
 define('ZOHO_CREATOR_APP_LINK',     env('ZOHO_CREATOR_APP_LINK', 'business-operations'));
 define('ZOHO_CREATOR_FORM_LINK',    env('ZOHO_CREATOR_FORM_LINK', 'Sales_Entries'));
-define('ZOHO_CREATOR_SALES_REPORT', env('ZOHO_CREATOR_SALES_REPORT', 'Sales_Entries'));
+define('ZOHO_CREATOR_SALES_REPORT', env('ZOHO_CREATOR_SALES_REPORT', 'Sales_Entries_Report'));
+define('ZOHO_CREATOR_ITEMS_REPORT', env('ZOHO_CREATOR_ITEMS_REPORT', 'Items_Master_Report'));
 define('ZOHO_CREATOR_COMPANIES_FORM', env('ZOHO_CREATOR_COMPANIES_FORM', 'Companies'));
 define('ZOHO_CREATOR_CUSTOMERS_FORM', env('ZOHO_CREATOR_CUSTOMERS_FORM', 'Customers'));
 define('ZOHO_CREATOR_UNREGISTERED_GSTIN', env('ZOHO_CREATOR_UNREGISTERED_GSTIN', '27AAAAA0000A1Z5'));

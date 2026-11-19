@@ -4868,41 +4868,88 @@ class AdminController
                 return;
             }
 
-            // Prefer checkout customer email/name when available (personal email for Creator/Books).
+            // Prefer checkout customer email/name/meta when available (personal email for Creator/Books).
             $customerEmail = (string) ($order['userEmail'] ?? '');
             $customerName  = (string) ($order['userName'] ?? '');
+            $meta          = [];
+            $billingPeriod = strtolower((string) ($order['billingPeriod'] ?? 'yearly'));
             try {
                 $checkout = Database::queryOne(
-                    'SELECT customerEmail, customerName, checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref ORDER BY id DESC LIMIT 1',
+                    'SELECT customerEmail, customerName, billingPeriod, checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref ORDER BY id DESC LIMIT 1',
                     [':ref' => $order['gatewayTxId'] ?? '']
                 );
                 if ($checkout) {
                     if (!empty($checkout['customerEmail'])) {
                         $customerEmail = (string) $checkout['customerEmail'];
                     }
-                    if (!empty($checkout['customerName'])) {
-                        $customerName = (string) $checkout['customerName'];
+                    if (!empty($checkout['billingPeriod'])) {
+                        $billingPeriod = strtolower((string) $checkout['billingPeriod']);
                     }
-                    if (($customerEmail === '' || $customerName === '') && !empty($checkout['checkoutMeta'])) {
+                    if (!empty($checkout['checkoutMeta'])) {
                         $meta = json_decode((string) $checkout['checkoutMeta'], true) ?: [];
                         if ($customerEmail === '' && !empty($meta['recoveryEmail'])) {
                             $customerEmail = (string) $meta['recoveryEmail'];
                         }
-                        if ($customerName === '' && !empty($meta['firstName'])) {
-                            $customerName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
-                        }
                     }
+                    $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
+                    $customerName = ZohoFlowHelper::resolveCustomerName(
+                        [$metaFullName, (string) ($checkout['customerName'] ?? ''), (string) ($order['userName'] ?? '')],
+                        $customerEmail
+                    );
+                } else {
+                    $customerName = ZohoFlowHelper::resolveCustomerName([(string) ($order['userName'] ?? '')], $customerEmail);
                 }
             } catch (Throwable $e) {
-                // checkout meta is optional
+                $customerName = ZohoFlowHelper::resolveCustomerName([(string) ($order['userName'] ?? '')], $customerEmail);
+            }
+
+            $invPlan = Database::queryOne(
+                'SELECT priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id',
+                [':id' => $order['planId']]
+            ) ?? [];
+            if ($billingPeriod === 'monthly') {
+                $planRate = (float) ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
+            } elseif ($billingPeriod === 'quarterly') {
+                $rawQ = (float) ($invPlan['priceQuarterlyINR'] ?? 0);
+                if ($rawQ > 0) {
+                    $planRate = $rawQ;
+                } else {
+                    $monthly  = (float) ($invPlan['priceMonthlyINR'] ?? 0);
+                    $planRate = $monthly > 0 ? round($monthly * 3 * 0.9, 2) : 0.0;
+                }
+            } else {
+                $planRate = (float) ($invPlan['priceYearlyINR'] ?? $invPlan['priceINR'] ?? 0);
+            }
+            $discountPct = (float) ($meta['discountPercent'] ?? 0);
+            $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
+
+            $existingInv = Database::queryOne(
+                'SELECT invoiceNumber FROM `invoices` WHERE orderId = :oid ORDER BY id DESC LIMIT 1',
+                [':oid' => $orderId]
+            );
+            $targetInvoiceNo = (!empty($existingInv['invoiceNumber']) && str_starts_with((string) $existingInv['invoiceNumber'], 'INV-'))
+                ? (string) $existingInv['invoiceNumber']
+                : ZohoBooksService::allocateNextInvNumber();
+
+            $billingAddr = $meta['billingAddress'] ?? [];
+            if (!is_array($billingAddr)) {
+                $billingAddr = [];
             }
 
             $salesEntry = SalesEntryService::syncForOrder($orderId, [
-                'planName'      => $order['planName'],
-                'customerEmail' => $customerEmail,
-                'customerName'  => $customerName,
-                'paymentId'     => $order['paymentId'] ?? '',
-                'amount'        => (float) $order['amount'],
+                'planName'        => $order['planName'],
+                'customerEmail'   => $customerEmail,
+                'customerName'    => $customerName,
+                'customerPhone'   => (string) ($meta['customerPhone'] ?? ''),
+                'companyName'     => (string) ($meta['companyName'] ?? ''),
+                'gstNumber'       => (string) ($meta['gstNumber'] ?? ''),
+                'billingAddress'  => $billingAddr,
+                'planRate'        => $planRate,
+                'discountPercent' => $discountPct,
+                'discountAmount'  => $discountAmt,
+                'invoiceNumber'   => $targetInvoiceNo,
+                'paymentId'       => $order['paymentId'] ?? '',
+                'amount'          => (float) $order['amount'],
             ], true);
 
             $synced = !SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null);
@@ -4962,13 +5009,11 @@ class AdminController
             $userEmail     = trim((string)($order['userEmail'] ?? ''));
             $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
 
-            $userName = trim((string)($order['userName'] ?? ''));
-            if ($userName === '') {
-                $userName = trim((string)($meta['customerName'] ?? ''));
-            }
-            if ($userName === '') {
-                $userName = $invoiceEmail ?: 'Customer';
-            }
+            $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
+            $userName     = ZohoFlowHelper::resolveCustomerName(
+                [$metaFullName, (string)($meta['customerName'] ?? ''), (string)($order['userName'] ?? '')],
+                $invoiceEmail
+            );
 
             $billingPeriod = $order['billingPeriod'] ?? $meta['billingPeriod'] ?? 'yearly';
             $invPlan = Database::queryOne(
@@ -4981,26 +5026,45 @@ class AdminController
             $discountPct = (float) ($meta['discountPercent'] ?? 0);
             $discountAmt = $planRate > 0 ? round($planRate * $discountPct, 2) : 0.0;
 
+            $existingSe = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
+            $creatorRequired = defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED;
+            $preferredInvNo = (string)($existingSe['entryNumber'] ?? '');
+            if (
+                !$existingSe
+                || ($existingSe['status'] ?? '') === 'CREATOR_FAILED'
+                || !str_starts_with($preferredInvNo, 'INV-')
+                || ($creatorRequired && SalesEntryService::isSimulatedCreatorId($existingSe['creatorRecordId'] ?? null))
+            ) {
+                Response::error('Sales Entry with a valid INV-26-27-* Invoice No must be created in Zoho Creator before creating/resending an invoice.', 400);
+                return;
+            }
+
             $invoiceResult = ZohoBooksService::createAndSendInvoice([
-                'planName'       => $order['planName'],
-                'username'       => $meta['username'] ?? $order['userEmail'],
-                'customerName'   => $userName,
-                'customerEmail'  => $invoiceEmail,
-                'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
-                'companyName'    => $meta['companyName']   ?? '',
-                'gstNumber'      => $meta['gstNumber']     ?? '',
-                'billingAddress' => $meta['billingAddress'] ?? [],
-                'billingPeriod'  => $billingPeriod,
-                'activationDate' => $order['createdAt'],
-                'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
-                'planRate'       => $planRate,
-                'discountAmount' => $discountAmt,
-                'baseAmount'     => (float) $order['amount'],
-                'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-                'orderId'        => $orderId,
+                'planName'        => $order['planName'],
+                'username'        => $meta['username'] ?? $order['userEmail'],
+                'customerName'    => $userName,
+                'customerEmail'   => $invoiceEmail,
+                'customerPhone'   => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                'companyName'     => $meta['companyName']   ?? '',
+                'gstNumber'       => $meta['gstNumber']     ?? '',
+                'billingAddress'  => $meta['billingAddress'] ?? [],
+                'billingPeriod'   => $billingPeriod,
+                'activationDate'  => $order['createdAt'],
+                'renewalDate'     => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
+                'planRate'        => $planRate,
+                'discountPercent' => $discountPct,
+                'discountAmount'  => $discountAmt,
+                'baseAmount'      => (float) $order['amount'],
+                'invoiceNumber'   => $preferredInvNo,
+                'referenceNumber' => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                'orderId'         => $orderId,
             ]);
 
             $invoiceNumber = $invoiceResult['invoice_number'] ?? '';
+            $zohoInvoiceId = $invoiceResult['invoice_id'] ?? '';
+            if ($invoiceNumber !== '') {
+                SalesEntryService::linkBooksInvoice($orderId, $invoiceNumber, $zohoInvoiceId);
+            }
 
             // Upsert invoice record
             $existing = Database::queryOne('SELECT id FROM `invoices` WHERE orderId = :oid', [':oid' => $orderId]);
@@ -5091,18 +5155,22 @@ class AdminController
             $userEmail     = trim((string)($order['userEmail'] ?? ''));
             $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
 
-            $userName = trim((string)($order['userName'] ?? ''));
-            if ($userName === '') {
-                $userName = trim((string)($meta['customerName'] ?? ''));
-            }
-            if ($userName === '') {
-                $userName = $invoiceEmail ?: 'Customer';
-            }
+            $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
+            $userName     = ZohoFlowHelper::resolveCustomerName(
+                [$metaFullName, (string)($meta['customerName'] ?? ''), (string)($order['userName'] ?? '')],
+                $invoiceEmail
+            );
 
-            // Enforce Step 2: Sales Entry must exist in Zoho Creator before generating an invoice
+            // Enforce Step 2: Sales Entry with valid INV-* Invoice No must exist before generating an invoice
             $salesEntry = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
-            if (!$salesEntry) {
-                Response::error('Sales Entry must be created in Zoho Creator before generating an invoice.', 400);
+            $creatorRequired = defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED;
+            if (
+                !$salesEntry
+                || ($salesEntry['status'] ?? '') === 'CREATOR_FAILED'
+                || !str_starts_with((string)($salesEntry['entryNumber'] ?? ''), 'INV-')
+                || ($creatorRequired && SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null))
+            ) {
+                Response::error('Sales Entry with a valid INV-26-27-* Invoice No must be created in Zoho Creator before generating an invoice.', 400);
                 return;
             }
 
@@ -5124,8 +5192,9 @@ class AdminController
                 if (!$zohoPreview && !empty($existingInvoice['invoiceNumber'])) {
                     $pdf = ZohoBooksService::getPdfByInvoiceNumber((string) $existingInvoice['invoiceNumber']);
                     if ($pdf) {
+                        $foundInv = ZohoBooksService::findInvoiceByNumber((string) $existingInvoice['invoiceNumber']);
                         $zohoPreview = [
-                            'invoice_id'     => '',
+                            'invoice_id'     => (string) ($foundInv['invoice_id'] ?? ''),
                             'invoice_number' => (string) $existingInvoice['invoiceNumber'],
                             'pdf_base64'     => base64_encode($pdf),
                         ];
@@ -5244,23 +5313,29 @@ class AdminController
                 return;
             }
 
+            $preferredInvNo = (!empty($salesEntry['entryNumber']) && str_starts_with((string)$salesEntry['entryNumber'], 'INV-'))
+                ? (string)$salesEntry['entryNumber']
+                : '';
+
             $draft = ZohoBooksService::createDraftInvoice([
-                'planName'       => $order['planName'],
-                'username'       => $meta['username'] ?? $order['userEmail'],
-                'customerName'   => $userName,
-                'customerEmail'  => $invoiceEmail,
-                'customerPhone'  => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
-                'companyName'    => $meta['companyName']   ?? '',
-                'gstNumber'      => $meta['gstNumber']     ?? '',
-                'billingAddress' => $meta['billingAddress'] ?? [],
-                'billingPeriod'  => $billingPeriod,
-                'activationDate' => $order['createdAt'],
-                'renewalDate'    => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
-                'planRate'       => $planRate,
-                'discountAmount' => $discountAmt,
-                'baseAmount'     => (float) $order['amount'],
-                'referenceNumber'=> 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
-                'orderId'        => $orderId,
+                'planName'        => $order['planName'],
+                'username'        => $meta['username'] ?? $order['userEmail'],
+                'customerName'    => $userName,
+                'customerEmail'   => $invoiceEmail,
+                'customerPhone'   => $order['userPhone'] ?? ($meta['customerPhone'] ?? ''),
+                'companyName'     => $meta['companyName']   ?? '',
+                'gstNumber'       => $meta['gstNumber']     ?? '',
+                'billingAddress'  => $meta['billingAddress'] ?? [],
+                'billingPeriod'   => $billingPeriod,
+                'activationDate'  => $order['createdAt'],
+                'renewalDate'     => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
+                'planRate'        => $planRate,
+                'discountPercent' => $discountPct,
+                'discountAmount'  => $discountAmt,
+                'baseAmount'      => (float) $order['amount'],
+                'invoiceNumber'   => $preferredInvNo,
+                'referenceNumber' => 'WMD-' . str_pad((string)$orderId, 4, '0', STR_PAD_LEFT),
+                'orderId'         => $orderId,
             ]);
 
             Response::json([
