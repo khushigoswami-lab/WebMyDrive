@@ -87,7 +87,7 @@ export function CheckoutSheet({
 
   // Reset form when plan changes
   const planKey = plan?.id;
-  useMemo(() => {
+  useEffect(() => {
     if (planKey) {
       setBillToCompany(false);
       setSameEmailAsAbove(false);
@@ -192,17 +192,21 @@ export function CheckoutSheet({
         return;
       }
     }
+    const checkoutState = {
+      ...formData,
+      billToCompany,
+      couponInput,
+      planId: plan.id,
+      planName: plan.name,
+      billingPeriod,
+      amount: total,
+    };
+    try {
+      sessionStorage.setItem("wmd_subscribe_form", JSON.stringify(checkoutState));
+    } catch {}
     onClose();
     navigate(`/subscribe/${planToSlug(plan.name)}/username`, {
-      state: {
-        ...formData,
-        billToCompany,
-        couponInput,
-        planId: plan.id,
-        planName: plan.name,
-        billingPeriod,
-        amount: total,
-      },
+      state: checkoutState,
     });
   };
 
@@ -215,7 +219,7 @@ export function CheckoutSheet({
       <SheetContent
         side="right"
         hideCloseButton
-        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50/70 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden relative"
+        className="fixed inset-y-0 right-0 z-50 w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden"
       >
         {/* ── Brand Hero Background Image Layer ── */}
         <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden bg-gradient-to-b from-[#FAFBFD] via-[#F4F7FC] to-[#EEF3FA]">

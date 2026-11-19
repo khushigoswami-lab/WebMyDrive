@@ -259,11 +259,11 @@ export default function SubscribeUsernamePage() {
         gstNumber: state.gstNumber || undefined,
         autoRenew,
         billingAddress: {
-          country: state.billing.country,
-          state: state.billing.state,
-          city: state.billing.city,
-          address: state.billing.address,
-          zipCode: state.billing.zipCode,
+          country: state.billing?.country || "India",
+          state: state.billing?.state || "Gujarat",
+          city: state.billing?.city || "",
+          address: state.billing?.address || "",
+          zipCode: state.billing?.zipCode || "",
         },
         promoCode: state.couponInput || undefined,
       });
