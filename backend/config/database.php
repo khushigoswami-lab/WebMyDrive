@@ -75,6 +75,15 @@ class Database
     }
 
     /**
+     * Force reset and reconnect the PDO singleton (useful after long-running API tasks).
+     */
+    public static function reconnect(): PDO
+    {
+        self::$instance = null;
+        return self::getConnection();
+    }
+
+    /**
      * Execute a query with bound parameters and return all rows.
      *
      * @param string $sql    SQL with named (:key) or positional (?) placeholders

@@ -259,6 +259,8 @@ class AdminController
             "SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, w.renewalDate AS wsRenewalDate,
                     w.billingPeriod AS wsBillingPeriod, w.autoRenew AS wsAutoRenew, w.graceExpiry AS wsGraceExpiry,
                     p.name AS planName, p.storageGB AS planStorageGB,
+                    COALESCE(sdm_agg.sd_count, u.sharedDrivesCount, 0) AS calculatedSharedDrivesCount,
+                    COALESCE(sdm_agg.sd_bytes, u.sharedDrivesStorage, 0) AS calculatedSharedDrivesStorage,
                     (SELECT COUNT(*) FROM `ReferralLog` rl WHERE rl.refereeId = u.id LIMIT 1) AS wasReferred,
                     (SELECT uf.status FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupStatus,
                     (SELECT uf.contactMethod FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupMethod,
@@ -268,6 +270,12 @@ class AdminController
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
+             LEFT JOIN (
+                 SELECT sdm.user_email, COUNT(sd.id) AS sd_count, COALESCE(SUM(sd.storage_mb * 1048576), 0) AS sd_bytes
+                 FROM shared_drive_members sdm
+                 JOIN shared_drives sd ON sd.id = sdm.drive_id
+                 GROUP BY sdm.user_email
+             ) sdm_agg ON LOWER(sdm_agg.user_email) = LOWER(u.email)
              WHERE $userWhere
              ORDER BY u.createdAt DESC
              LIMIT :lim OFFSET :skip",
@@ -304,7 +312,8 @@ class AdminController
             $planGb = (int) ($u['planStorageGB'] ?? 0);
             $storageLimitBytes = (int) ($u['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
             $rawStorageUsed   = (int) ($u['storageUsed'] ?? 0);
-            $sharedDriveBytes = (int) ($u['sharedDrivesStorage'] ?? 0);
+            $sharedDriveBytes = (int) ($u['calculatedSharedDrivesStorage'] ?? $u['sharedDrivesStorage'] ?? 0);
+            $sharedDriveCount = (int) ($u['calculatedSharedDrivesCount'] ?? $u['sharedDrivesCount'] ?? 0);
             $storageUsedBytes = max($rawStorageUsed, $rawStorageUsed + $sharedDriveBytes);
             $storagePct = $storageLimitBytes > 0 ? round(($storageUsedBytes / $storageLimitBytes) * 100, 2) : 0;
 
@@ -329,8 +338,8 @@ class AdminController
                 'storageUsed'        => $storageUsedBytes,
                 'storageLimit'       => $storageLimitBytes,
                 'storagePercent'     => $storagePct,
-                'sharedDrivesCount'  => (int) ($u['sharedDrivesCount'] ?? 0),
-                'sharedDrivesStorage'=> (int) ($u['sharedDrivesStorage'] ?? 0),
+                'sharedDrivesCount'  => $sharedDriveCount,
+                'sharedDrivesStorage'=> $sharedDriveBytes,
                 'renewalDate'        => $u['wsRenewalDate'] ?? null,
                 'daysUntilRenewal'   => $daysUntil,
                 'isOverdue'          => $isOverdue,
@@ -5918,6 +5927,35 @@ class AdminController
 
         $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
         Response::json(['drives' => $drives ?? [], 'provisioned' => true, 'email' => $wsEmail]);
+    }
+
+    public function getAllSharedDrives(Request $req): void
+    {
+        GoogleWorkspaceService::ensureSharedDriveMembersTable();
+        $drives = Database::query(
+            "SELECT id, name, creator_email, domain, member_count, storage_mb, storage_bytes, status, storage_checked_at, created_at, last_synced_at
+             FROM shared_drives
+             ORDER BY storage_mb DESC, name ASC"
+        );
+        Response::json([
+            'success' => true,
+            'drives'  => $drives,
+            'total'   => count($drives),
+        ]);
+    }
+
+    public function syncSharedDrives(Request $req): void
+    {
+        $drivesRes  = GoogleWorkspaceService::syncSharedDrivesToDb();
+        $membersRes = GoogleWorkspaceService::syncMembersToDb(true, 45);
+        $storageRes = GoogleWorkspaceService::syncStorageToDb(45, true);
+
+        Response::json([
+            'success' => true,
+            'drives'  => $drivesRes,
+            'members' => $membersRes,
+            'storage' => $storageRes,
+        ]);
     }
 
     public function createUserSharedDrive(Request $req): void
