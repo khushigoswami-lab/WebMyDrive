@@ -388,10 +388,18 @@ export default function SubscribeUsernamePage() {
   return (
     <div
       className={cn(
-        "min-h-screen relative font-sans selection:bg-blue-500/20 text-slate-900 bg-slate-50/70 dark:bg-slate-950 dark:text-slate-100 pb-36 lg:pb-16",
+        "min-h-screen relative font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] text-slate-900 bg-white dark:bg-slate-950 dark:text-slate-100 pb-36 lg:pb-16",
         isDark && "dark"
       )}
     >
+      {/* ── Brand Hero Background Image ── */}
+      <img
+        src="/hero_background.png"
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-15"
+        loading="eager"
+      />
       {/* Ambient Lighting Meshes for Depth */}
       <div className="absolute -top-32 left-1/4 w-[600px] h-[400px] bg-gradient-to-tr from-blue-500/10 via-sky-400/10 to-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
       <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] bg-indigo-500/10 via-purple-500/5 to-cyan-400/10 rounded-full blur-3xl pointer-events-none -z-10" />

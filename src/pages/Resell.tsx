@@ -157,7 +157,22 @@ export default function ResellPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col font-sans selection:bg-blue-500/20 selection:text-blue-600 bg-[#f8fbff]">
+    <div className="relative min-h-screen flex flex-col font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] bg-white overflow-hidden">
+      {/* ── Brand Hero Background Image ── */}
+      <img
+        src="/hero_background.png"
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10"
+        loading="eager"
+      />
+      {/* Background Lighting Meshes */}
+      <div className="fixed -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/15 via-sky-400/20 to-indigo-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="fixed top-1/4 -left-48 w-96 h-96 bg-cyan-400/15 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="fixed top-1/3 -right-48 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
+      {/* Tech grid pattern overlay */}
+      <div className="fixed inset-0 bg-[linear-gradient(to_right,#e2e8f020_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f020_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+
       <Navbar />
 
       <main className="flex-1 pt-28 sm:pt-32 pb-24">
@@ -550,7 +565,7 @@ function Card({
 }) {
   return (
     <FadeUp>
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-6 sm:p-8">
+      <div className="bg-white/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 p-6 sm:p-8">
         <div className="flex items-start gap-4 mb-6">
           <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 font-bold shrink-0">
             <Icon className="w-5 h-5" />

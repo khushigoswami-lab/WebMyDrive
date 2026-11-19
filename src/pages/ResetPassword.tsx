@@ -86,7 +86,15 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-br from-background via-surface-2 to-surface-3 relative overflow-hidden">
+    <div className="relative min-h-screen flex flex-col items-center justify-center p-4 bg-white dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-hidden">
+      {/* ── Brand Hero Background Image ── */}
+      <img
+        src="/hero_background.png"
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-20"
+        loading="eager"
+      />
       {/* Background glowing orbs */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-primary/5 rounded-full blur-3xl pointer-events-none" />

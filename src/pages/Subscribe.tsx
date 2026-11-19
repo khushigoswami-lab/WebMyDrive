@@ -217,7 +217,20 @@ export default function SubscribePage() {
   );
 
   return (
-    <div className={cn("min-h-screen bg-[#f8fbff] pb-20 font-sans", isDark && "bg-slate-950")}>
+    <div className={cn("relative min-h-screen bg-white pb-20 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]", isDark && "bg-slate-950")}>
+      {/* ── Brand Hero Background Image ── */}
+      <img
+        src="/hero_background.png"
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-15"
+        loading="eager"
+      />
+      {/* Ambient Lighting Meshes */}
+      <div className="fixed -top-32 left-1/4 w-[600px] h-[400px] bg-gradient-to-tr from-blue-500/10 via-sky-400/10 to-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="fixed top-1/3 -right-32 w-[500px] h-[500px] bg-indigo-500/10 via-purple-500/5 to-cyan-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="fixed inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+
       <div className="fixed top-4 right-4 z-50">
         <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={12} />
       </div>
@@ -225,7 +238,7 @@ export default function SubscribePage() {
       <div className="max-w-3xl mx-auto pt-12 px-4">
 
         {/* Order Summary */}
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden mb-8">
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/90 overflow-hidden mb-8">
           <div className="bg-[#4a90e2] text-white px-6 py-3 flex items-center justify-between">
             <span className="font-semibold text-lg">Order Summary</span>
             {/* Billing period toggle */}

@@ -215,26 +215,40 @@ export function CheckoutSheet({
       <SheetContent
         side="right"
         hideCloseButton
-        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden"
+        className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-white border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden relative"
       >
-        {/* Modern Top Header (Fixed at top with generous safe-area padding) */}
-        <SheetHeader className="bg-slate-950 text-white px-6 sm:px-8 pt-6 pb-5 shrink-0 border-b border-slate-800 shadow-md">
+        {/* ── Brand Hero Background Image ── */}
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70"
+          loading="eager"
+        />
+        {/* Ambient Lighting Meshes */}
+        <div className="absolute -top-32 right-0 w-96 h-96 bg-blue-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
+        <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
+        {/* Tech grid pattern overlay */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f020_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f020_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+
+        {/* Modern Top Header matching site theme */}
+        <SheetHeader className="bg-white/85 backdrop-blur-xl text-slate-900 px-6 sm:px-8 pt-6 pb-5 shrink-0 border-b border-slate-200/90 shadow-2xs relative z-10">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center text-cyan-300 shadow-inner shrink-0">
-                <Lock className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-600 shadow-2xs shrink-0">
+                <Lock className="w-5 h-5 text-blue-600" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <SheetTitle className="text-white text-xl font-bold font-display tracking-tight leading-snug">
+                  <SheetTitle className="text-slate-900 text-xl font-bold font-display tracking-tight leading-snug">
                     Order Summary
                   </SheetTitle>
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 whitespace-nowrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-100/70 text-blue-700 border border-blue-200 whitespace-nowrap">
                     {cleanPlanName}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-1 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-1 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                   <span className="truncate">256-Bit SSL Encrypted Checkout</span>
                 </p>
               </div>
@@ -243,7 +257,7 @@ export function CheckoutSheet({
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 hover:border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-xs active:scale-95"
+              className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
@@ -256,7 +270,7 @@ export function CheckoutSheet({
           {/* Scrollable Container */}
           <div className="flex-1 overflow-y-auto px-3.5 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
             {/* 1. Billing Frequency Segmented Control */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-2xl bg-white border border-slate-200 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2 rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm">
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
                 {([
                   { id: "monthly" as const, label: "Monthly" },
@@ -291,7 +305,7 @@ export function CheckoutSheet({
             </div>
 
             {/* 2. Order Summary Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm overflow-hidden">
               <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Selected Storage Tier</p>
@@ -413,7 +427,7 @@ export function CheckoutSheet({
             </div>
 
             {/* 3. Account Information Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 sm:p-6">
+            <div className="rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm p-4 sm:p-6">
               <div className="flex items-center gap-2.5 mb-4 sm:mb-5 pb-3 border-b border-slate-100">
                 <div className="w-6 h-6 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shadow-blue-500/30 shrink-0">
                   1
@@ -576,7 +590,7 @@ export function CheckoutSheet({
             </div>
 
             {/* 4. Billing Address & Corporate GST Card */}
-            <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-4 sm:p-6">
+            <div className="rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4 sm:mb-5 pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <div className="w-6 h-6 rounded-full bg-indigo-600 text-white font-extrabold text-xs flex items-center justify-center shadow-xs shadow-indigo-500/30 shrink-0">
@@ -789,7 +803,7 @@ export function CheckoutSheet({
           </div>
 
           {/* DOCKED BOTTOM ACTION BAR (Never overlaps or covers form fields!) */}
-          <div className="shrink-0 bg-white border-t border-slate-200/90 p-4 sm:p-5 px-4 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
+          <div className="shrink-0 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 p-4 sm:p-5 px-4 sm:px-8 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
             <div>
               <p className="text-xs font-semibold text-slate-400">Total payable today</p>
               <p className="text-2xl font-black text-slate-900 font-display">
