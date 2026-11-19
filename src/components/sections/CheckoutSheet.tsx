@@ -218,20 +218,22 @@ export function CheckoutSheet({
         className="w-full sm:w-[90vw] md:max-w-[720px] lg:max-w-[800px] h-full p-0 bg-slate-50/70 border-l border-slate-200 shadow-2xl flex flex-col font-sans overflow-hidden relative"
       >
         {/* ── Brand Hero Background Image Layer ── */}
-        <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden bg-gradient-to-b from-[#FAFBFD] via-[#F4F7FC] to-[#EEF3FA]">
           <img
             src="/hero_background.png"
             alt=""
             aria-hidden="true"
-            className="w-full h-full object-cover object-bottom opacity-85"
+            className="w-full h-full object-cover object-[75%_bottom] opacity-85"
             loading="eager"
           />
-          {/* Ambient Lighting Meshes */}
-          <div className="absolute -top-32 right-0 w-96 h-96 bg-blue-400/20 rounded-full blur-3xl" />
-          <div className="absolute top-1/3 -left-32 w-80 h-80 bg-pink-400/20 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-400/20 rounded-full blur-3xl" />
-          {/* Tech grid pattern overlay */}
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f025_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f025_1px,transparent_1px)] bg-[size:4rem_4rem]" />
+          {/* Vibrant Theme Gradient Glows matching Brand Identity */}
+          <div className="absolute -top-24 -right-16 w-80 h-80 bg-gradient-to-bl from-blue-400/30 via-sky-300/25 to-transparent rounded-full blur-3xl" />
+          <div className="absolute top-1/4 -left-20 w-80 h-80 bg-gradient-to-tr from-pink-500/25 via-rose-300/20 to-transparent rounded-full blur-3xl" />
+          <div className="absolute top-1/2 -right-20 w-96 h-96 bg-gradient-to-tl from-indigo-400/25 via-purple-300/20 to-transparent rounded-full blur-3xl" />
+          <div className="absolute bottom-20 -left-16 w-80 h-80 bg-gradient-to-tr from-amber-400/20 via-pink-400/25 to-rose-400/20 rounded-full blur-3xl" />
+          <div className="absolute bottom-10 right-0 w-96 h-96 bg-gradient-to-tl from-cyan-400/25 via-blue-500/25 to-transparent rounded-full blur-3xl" />
+          {/* Subtle tech grid pattern overlay */}
+          <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f030_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f030_1px,transparent_1px)] bg-[size:3.5rem_3.5rem]" />
         </div>
 
         {/* Modern Top Header matching site theme */}

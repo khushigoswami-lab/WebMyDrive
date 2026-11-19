@@ -70,7 +70,7 @@ const steps = [
     previewContent: (
       <div className="flex items-center justify-between bg-white rounded-lg px-2.5 py-1 border border-sky-200/70">
         <span className="text-[11px] font-mono font-bold text-[#101B49] truncate">
-          family<span className="text-[#159DEB]">@webmydrive.com</span>
+          family<span className="text-slate-500 font-normal">@webmydrive.com</span>
         </span>
         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full shrink-0">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />

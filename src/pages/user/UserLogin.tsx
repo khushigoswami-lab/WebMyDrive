@@ -81,7 +81,9 @@ export default function Login() {
     };
 
     const getLoginEmail = () => {
-        return username.trim().toLowerCase();
+        const val = username.trim().toLowerCase();
+        if (!val) return "";
+        return val.includes("@") ? val : `${val}@${APP_DOMAIN}`;
     };
 
     const finishLoginProcessing = (token: string, user: any, role: string, userToken?: string | null) => {
@@ -369,19 +371,24 @@ export default function Login() {
                             {/* Email or User ID */}
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Username or Email</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder="e.g. username or user@webmydrive.com"
+                                        placeholder="Enter your username"
                                         value={username}
                                         onChange={e => setUsername(e.target.value.trim())}
                                         autoComplete="username"
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
+                                    {!username.includes("@") && (
+                                        <span className="h-full px-3.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium text-xs sm:text-sm border-l border-slate-200 dark:border-slate-700 flex items-center select-none shrink-0 pointer-events-none font-sans">
+                                            @{APP_DOMAIN}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -441,18 +448,23 @@ export default function Login() {
                         <form onSubmit={handleRequestOtp} className="space-y-4">
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Your Email or WebMyDrive ID</Label>
-                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+                                <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12 overflow-hidden">
                                     <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                                         <Mail className="w-4 h-4" />
                                     </span>
                                     <input
                                         type="text"
-                                        placeholder={`e.g. user@${APP_DOMAIN}`}
+                                        placeholder="Enter your username"
                                         value={username}
                                         onChange={e => setUsername(e.target.value.trim())}
                                         autoFocus
-                                        className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                                        className="flex-1 min-w-0 h-full pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                                     />
+                                    {!username.includes("@") && (
+                                        <span className="h-full px-3.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium text-xs sm:text-sm border-l border-slate-200 dark:border-slate-700 flex items-center select-none shrink-0 pointer-events-none font-sans">
+                                            @{APP_DOMAIN}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 

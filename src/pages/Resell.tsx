@@ -72,8 +72,9 @@ export default function ResellPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function checkEligibility() {
-    const email = accountEmail.trim().toLowerCase();
-    if (!email) return;
+    const raw = accountEmail.trim().toLowerCase();
+    if (!raw) return;
+    const email = raw.includes("@") ? raw : `${raw}@${APP_DOMAIN}`;
     setElig({ status: "checking" });
     try {
       const res = await fetch(getApiUrl(`/distributor/check-eligibility?email=${encodeURIComponent(email)}`));
@@ -128,7 +129,8 @@ export default function ResellPage() {
     setIsSubmitting(true);
     try {
       const fd = new FormData();
-      fd.append("accountEmail", accountEmail.trim().toLowerCase());
+      const rawAcc = accountEmail.trim().toLowerCase();
+      fd.append("accountEmail", rawAcc.includes("@") ? rawAcc : `${rawAcc}@${APP_DOMAIN}`);
       Object.entries(f).forEach(([k, v]) => {
         if (k === "bankAccountNumberConfirm") return;
         if (k === "bankIfscCode") {
@@ -233,18 +235,25 @@ export default function ResellPage() {
                 subtitle="Distributors must hold an active qualifying 50 TB+ WebMyDrive account."
               >
                 <div className="flex flex-col sm:flex-row gap-3">
-                  <Input
-                    type="email"
-                    placeholder={`you@${APP_DOMAIN}`}
-                    value={accountEmail}
-                    onChange={(e) => {
-                      setAccountEmail(e.target.value);
-                      setElig({ status: "idle" });
-                    }}
-                    onBlur={checkEligibility}
-                    className="h-12 border-slate-200 rounded-xl"
-                    required
-                  />
+                  <div className="relative flex-1 flex items-center rounded-xl border border-slate-300 bg-white focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all h-12 overflow-hidden">
+                    <input
+                      type="text"
+                      placeholder="Enter your username"
+                      value={accountEmail}
+                      onChange={(e) => {
+                        setAccountEmail(e.target.value.trim());
+                        setElig({ status: "idle" });
+                      }}
+                      onBlur={checkEligibility}
+                      className="flex-1 min-w-0 h-full pl-3.5 pr-2 bg-transparent text-slate-900 text-base font-semibold outline-none placeholder:text-slate-400 placeholder:font-normal font-sans"
+                      required
+                    />
+                    {!accountEmail.includes("@") && (
+                      <span className="h-full px-3.5 bg-slate-100 text-slate-500 font-medium text-xs sm:text-sm border-l border-slate-200 flex items-center select-none shrink-0 pointer-events-none font-sans">
+                        @{APP_DOMAIN}
+                      </span>
+                    )}
+                  </div>
                   <Button
                     type="button"
                     variant="outline"

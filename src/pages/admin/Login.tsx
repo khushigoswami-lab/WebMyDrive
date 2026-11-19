@@ -31,7 +31,8 @@ export default function AdminLogin() {
     }
     setLoading(true);
     try {
-      const data = await api.post("/auth/login", { email, password });
+      const loginEmail = email.trim().includes("@") ? email.trim() : `${email.trim()}@webmydrive.com`;
+      const data = await api.post("/auth/login", { email: loginEmail, password });
 
       if (!data.success && !data.token) {
         throw new Error(data.message || "Invalid credentials");
@@ -130,22 +131,27 @@ export default function AdminLogin() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="admin-email" className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Administrator Email
+                Administrator Email or ID
               </Label>
-              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/60 focus-within:bg-white dark:focus-within:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12">
+              <div className="relative flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-2xs h-12 overflow-hidden">
                 <span className="pl-4 text-slate-400 dark:text-slate-500 pointer-events-none shrink-0">
                   <Mail className="w-4 h-4" />
                 </span>
                 <input
                   id="admin-email"
-                  type="email"
-                  placeholder="admin@webmydrive.com"
+                  type="text"
+                  placeholder="admin"
                   value={email}
-                  onChange={e => setEmail(e.target.value)}
+                  onChange={e => setEmail(e.target.value.trim())}
                   autoComplete="username"
                   autoFocus
-                  className="flex-1 min-w-0 h-full pl-3 pr-4 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
+                  className="flex-1 min-w-0 h-full pl-3 pr-2 bg-transparent text-slate-900 dark:text-white text-sm sm:text-base font-semibold outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal font-sans"
                 />
+                {!email.includes("@") && (
+                  <span className="h-full px-3.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium text-xs sm:text-sm border-l border-slate-200 dark:border-slate-700 flex items-center select-none shrink-0 pointer-events-none font-sans">
+                    @webmydrive.com
+                  </span>
+                )}
               </div>
             </div>
 

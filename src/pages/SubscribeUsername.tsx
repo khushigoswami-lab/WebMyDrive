@@ -514,7 +514,7 @@ export default function SubscribeUsernamePage() {
                     autoComplete="off"
                     spellCheck="false"
                   />
-                  <div className="pr-3 sm:pr-6 pl-1.5 sm:pl-2 text-slate-500 dark:text-slate-400 font-semibold text-xs sm:text-base select-none whitespace-nowrap shrink-0 font-sans tracking-tight pointer-events-none">
+                  <div className="h-full px-3.5 sm:px-4 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-l border-slate-200 dark:border-slate-700 font-medium text-xs sm:text-sm flex items-center select-none whitespace-nowrap shrink-0 font-sans tracking-tight pointer-events-none">
                     {DOMAIN}
                   </div>
                 </div>

@@ -241,9 +241,9 @@ export default function SubscribePage() {
       <div className="max-w-3xl mx-auto pt-12 px-4 relative z-10">
 
         {/* Order Summary */}
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/90 overflow-hidden mb-8">
-          <div className="bg-[#4a90e2] text-white px-6 py-3 flex items-center justify-between">
-            <span className="font-semibold text-lg">Order Summary</span>
+        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 dark:border-slate-800 overflow-hidden mb-8">
+          <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white px-6 py-4 flex items-center justify-between shadow-xs">
+            <span className="font-bold text-lg font-display">Order Summary</span>
             {/* Billing period toggle */}
             <div className="flex items-center gap-1 bg-white/20 rounded-full p-1">
               <button
@@ -251,7 +251,7 @@ export default function SubscribePage() {
                 onClick={() => setBillingPeriod("monthly")}
                 className={cn(
                   "text-xs font-semibold px-3 py-1 rounded-full transition-colors",
-                  billingPeriod === "monthly" ? "bg-white text-[#4a90e2]" : "text-white/80 hover:text-white"
+                  billingPeriod === "monthly" ? "bg-white text-blue-600 shadow-xs" : "text-white/80 hover:text-white"
                 )}
               >
                 Monthly
@@ -261,7 +261,7 @@ export default function SubscribePage() {
                 onClick={() => setBillingPeriod("yearly")}
                 className={cn(
                   "text-xs font-semibold px-3 py-1 rounded-full transition-colors",
-                  billingPeriod === "yearly" ? "bg-white text-[#4a90e2]" : "text-white/80 hover:text-white"
+                  billingPeriod === "yearly" ? "bg-white text-blue-600 shadow-xs" : "text-white/80 hover:text-white"
                 )}
               >
                 Yearly
@@ -336,9 +336,9 @@ export default function SubscribePage() {
                   </div>
                 </td>
               </tr>
-              <tr className="bg-slate-50/30">
-                <td colSpan={2} className="px-6 py-6 text-[#4a90e2] font-bold text-lg">Total</td>
-                <td className="px-6 py-6 text-[#4a90e2] font-bold text-lg text-right">{formatMoney(total)}</td>
+              <tr className="bg-slate-50/50">
+                <td colSpan={2} className="px-6 py-6 text-blue-600 font-bold text-lg">Total</td>
+                <td className="px-6 py-6 text-blue-600 font-bold text-lg text-right">{formatMoney(total)}</td>
               </tr>
             </tfoot>
           </table>
@@ -348,7 +348,7 @@ export default function SubscribePage() {
         <form onSubmit={handleSubmit} className="space-y-8">
 
           {/* Account Information */}
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
+          <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
             <h2 className="text-lg font-bold text-slate-800 mb-6">Account Information</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Input
@@ -471,7 +471,7 @@ export default function SubscribePage() {
           </div>
 
           {/* Billing Address */}
-          <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
+          <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-slate-800">Billing Address</h2>
               <label className="flex items-center gap-2 cursor-pointer select-none">
