@@ -5980,6 +5980,7 @@ class AdminController
         $wsEmail = $ws['workspaceEmail'] ?? $user['email'];
 
         switch ($page) {
+            case 'overview':
             case 'dashboard':
                 $storage = GoogleWorkspaceService::getStorageInfo($wsEmail);
                 $drives  = GoogleWorkspaceService::getSharedDrives($wsEmail);
@@ -6018,20 +6019,30 @@ class AdminController
                 break;
 
             case 'billing':
-                $orders = Database::query(
-                    'SELECT o.*, p.name AS planName FROM `Order` o
-                     LEFT JOIN `Plan` p ON p.id = o.planId
-                     WHERE o.userId = :uid ORDER BY o.createdAt DESC',
-                    [':uid' => $user['id'] ?? $userId]
-                );
-                $invoices = Database::query(
-                    'SELECT * FROM `invoices` WHERE user_id = :uid ORDER BY created_at DESC',
-                    [':uid' => $user['id'] ?? $userId]
-                );
-                $walletTxs = Database::query(
-                    'SELECT * FROM `WalletTransaction` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 50',
-                    [':uid' => $user['id'] ?? $userId]
-                );
+                $targetUid = (int) ($user['id'] ?? $userId);
+                try {
+                    $orders = Database::query(
+                        'SELECT o.*, p.name AS planName FROM `Order` o
+                         LEFT JOIN `Plan` p ON p.id = o.planId
+                         WHERE o.userId = :uid ORDER BY o.createdAt DESC',
+                        [':uid' => $targetUid]
+                    );
+                } catch (Throwable $e) { $orders = []; }
+
+                try {
+                    $invoices = Database::query(
+                        'SELECT * FROM `invoices` WHERE userId = :uid ORDER BY createdAt DESC',
+                        [':uid' => $targetUid]
+                    );
+                } catch (Throwable $e) { $invoices = []; }
+
+                try {
+                    $walletTxs = Database::query(
+                        'SELECT * FROM `WalletTransaction` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 50',
+                        [':uid' => $targetUid]
+                    );
+                } catch (Throwable $e) { $walletTxs = []; }
+
                 Response::json([
                     'orders'    => $orders ?? [],
                     'invoices'  => $invoices ?? [],

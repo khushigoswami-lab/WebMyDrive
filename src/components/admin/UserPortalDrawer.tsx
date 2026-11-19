@@ -388,16 +388,16 @@ export default function UserPortalDrawer({ user, onClose }: UserPortalDrawerProp
                               <tr key={inv.id}>
                                 <td className="px-4 py-3 font-bold flex items-center gap-1.5">
                                   <FileText className="w-3.5 h-3.5 text-primary" />
-                                  {inv.invoice_number}
+                                  {inv.invoiceNumber || inv.invoice_number}
                                 </td>
-                                <td className="px-4 py-3 font-bold">₹{Number(inv.total_amount).toLocaleString("en-IN")}</td>
+                                <td className="px-4 py-3 font-bold">₹{Number(inv.totalAmount || inv.total_amount || 0).toLocaleString("en-IN")}</td>
                                 <td className="px-4 py-3">
                                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary">
                                     {inv.status}
                                   </span>
                                 </td>
                                 <td className="px-4 py-3 text-muted-foreground">
-                                  {new Date(inv.created_at).toLocaleDateString()}
+                                  {new Date(inv.createdAt || inv.created_at).toLocaleDateString()}
                                 </td>
                               </tr>
                             ))}
