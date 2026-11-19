@@ -4,7 +4,6 @@ import {
     Plus, Trash2, Package, X, Save,
     Globe, IndianRupee, Loader2, Download, CheckSquare, Square,
     Tag, Pencil, CheckCircle2, XCircle, Search, Building2, Users, ShoppingBag,
-    Bot, Cpu, Key, Copy, ShieldCheck, Code2, Terminal, Sparkles
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1345,251 +1344,10 @@ function PromoCodesTab({ plans }: { plans: Plan[] }) {
     );
 }
 
-// ─── Tab 3: API & MCP Authorization ──────────────────────────────────────────
-function ApiMcpTab({ plans, onUpdatePlan }: { plans: Plan[]; onUpdatePlan: (p: Plan) => void }) {
-    const [copiedEndpoint, setCopiedEndpoint] = useState(false);
-    const [copiedKey, setCopiedKey] = useState(false);
-    const [apiKey, setApiKey] = useState("wmd_live_sk_84f910a8c22d7b4e5a31");
-    const [togglingPlanId, setTogglingPlanId] = useState<string | number | null>(null);
-
-    const endpointUrl = `${window.location.origin}/api/mcp`;
-
-    const copyEndpoint = () => {
-        navigator.clipboard.writeText(endpointUrl);
-        setCopiedEndpoint(true);
-        setTimeout(() => setCopiedEndpoint(false), 2000);
-        toast.success("MCP Server endpoint copied to clipboard!");
-    };
-
-    const copyKey = () => {
-        navigator.clipboard.writeText(apiKey);
-        setCopiedKey(true);
-        setTimeout(() => setCopiedKey(false), 2000);
-        toast.success("API Authorization Key copied!");
-    };
-
-    const regenerateKey = () => {
-        const rand = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
-        setApiKey(`wmd_live_sk_${rand}`);
-        toast.success("New API Authorization key generated!");
-    };
-
-    const toggleFeature = async (plan: Plan, featureName: string) => {
-        setTogglingPlanId(plan.id);
-        let currentFeatures: { label: string; value: string }[] = [];
-        if (plan.features) {
-            try {
-                const parsed = JSON.parse(plan.features);
-                if (Array.isArray(parsed)) {
-                    currentFeatures = parsed.map(item => {
-                        if (typeof item === "string") return { label: item, value: "Included" };
-                        return { label: item.label || "", value: item.value || "" };
-                    });
-                }
-            } catch {
-                currentFeatures = plan.features.split(",").map(s => ({ label: s.trim(), value: "Included" })).filter(x => x.label);
-            }
-        }
-
-        const exists = currentFeatures.some(f => f.label.toLowerCase().includes(featureName.toLowerCase()));
-        let nextFeatures: { label: string; value: string }[];
-        if (exists) {
-            nextFeatures = currentFeatures.filter(f => !f.label.toLowerCase().includes(featureName.toLowerCase()));
-        } else {
-            nextFeatures = [...currentFeatures, { label: featureName, value: "Authorized" }];
-        }
-
-        try {
-            const updated = await api.post("/admin/plans", {
-                id: plan.id,
-                name: plan.name,
-                price: plan.priceINR ?? plan.price ?? 0,
-                priceINR: plan.priceINR ?? plan.price ?? 0,
-                priceMonthlyINR: plan.priceMonthlyINR ?? 0,
-                storageGB: plan.storageGB ?? 0,
-                features: nextFeatures.length > 0 ? JSON.stringify(nextFeatures) : null,
-                isActive: plan.isActive ?? true,
-                sortOrder: plan.sortOrder ?? 0,
-                googleOrgUnit: plan.googleOrgUnit || null,
-            });
-            onUpdatePlan({ ...plan, ...updated });
-            toast.success(`${exists ? "Detached" : "Attached"} ${featureName} on "${plan.name}"`);
-        } catch (e: any) {
-            toast.error(e?.message || "Failed to update plan");
-        } finally {
-            setTogglingPlanId(null);
-        }
-    };
-
-    return (
-        <div className="space-y-6">
-            {/* Top Cards: MCP Server + API Gateway */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {/* MCP Server Card */}
-                <div className="bg-surface-1 border border-border rounded-xl p-5 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center">
-                                <Bot className="w-4 h-4 text-purple-500" />
-                            </div>
-                            <div>
-                                <h3 className="text-sm font-semibold text-foreground">Model Context Protocol (MCP) Server</h3>
-                                <p className="text-xs text-muted-foreground">Standard AI Subagent & Tool Integration Endpoint</p>
-                            </div>
-                        </div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            Online (SSE Stream)
-                        </span>
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">MCP Endpoint URL</label>
-                        <div className="flex items-center gap-2">
-                            <Input readOnly value={endpointUrl} className="bg-surface-2 font-mono text-xs h-9" />
-                            <Button size="sm" variant="outline" onClick={copyEndpoint} className="h-9 px-3 gap-1.5 shrink-0">
-                                {copiedEndpoint ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                {copiedEndpoint ? "Copied" : "Copy"}
-                            </Button>
-                        </div>
-                    </div>
-
-                    <div className="p-3 rounded-lg bg-surface-2/60 border border-border/50 space-y-1.5 text-xs text-muted-foreground">
-                        <p className="font-semibold text-foreground text-[11px]">Supported AI Clients & Subagents:</p>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">Claude Desktop</span>
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">Cursor AI</span>
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">Antigravity Agent</span>
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">OpenAI Function Call</span>
-                        </div>
-                        <p className="text-[11px] pt-1">
-                            Exposes <code>gdrive_list</code>, <code>gdrive_upload</code>, <code>storage_quota</code>, and <code>workspace_manager</code> tools directly to agents.
-                        </p>
-                    </div>
-                </div>
-
-                {/* API Authorization Card */}
-                <div className="bg-surface-1 border border-border rounded-xl p-5 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
-                                <Key className="w-4 h-4 text-blue-500" />
-                            </div>
-                            <div>
-                                <h3 className="text-sm font-semibold text-foreground">API Access Authorization Gateway</h3>
-                                <p className="text-xs text-muted-foreground">Bearer Authentication for External Integrations</p>
-                            </div>
-                        </div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                            OAuth 2.0 & REST
-                        </span>
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Master Authorization Key</label>
-                        <div className="flex items-center gap-2">
-                            <Input readOnly type="password" value={apiKey} className="bg-surface-2 font-mono text-xs h-9" />
-                            <Button size="sm" variant="outline" onClick={copyKey} className="h-9 px-3 gap-1.5 shrink-0">
-                                {copiedKey ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                {copiedKey ? "Copied" : "Copy"}
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={regenerateKey} className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground">
-                                Roll Key
-                            </Button>
-                        </div>
-                    </div>
-
-                    <div className="p-3 rounded-lg bg-surface-2/60 border border-border/50 space-y-1.5 text-xs text-muted-foreground">
-                        <p className="font-semibold text-foreground text-[11px]">Authorized Google & Portal Scopes:</p>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">https://www.googleapis.com/auth/drive</span>
-                            <span className="px-2 py-0.5 rounded bg-surface-1 border border-border text-[11px]">https://www.googleapis.com/auth/admin.directory.user</span>
-                        </div>
-                        <p className="text-[11px] pt-1">
-                            Rate limit: Standard (120 req/min), Enterprise (600 req/min). Mandates valid subscriber status.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Plan-Level Authorization Matrix */}
-            <div className="bg-surface-1 border border-border rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h3 className="text-sm font-semibold text-foreground">Plan Authorization Attachment Matrix</h3>
-                        <p className="text-xs text-muted-foreground">Toggle which subscription tiers include API Access and MCP Server Authorization</p>
-                    </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className="border-b border-border bg-surface-2/40 text-left text-xs font-semibold text-muted-foreground">
-                                <th className="px-4 py-3">Plan Name</th>
-                                <th className="px-4 py-3">Storage Tier</th>
-                                <th className="px-4 py-3">Pricing (INR)</th>
-                                <th className="px-4 py-3 text-center">API Access Authorization</th>
-                                <th className="px-4 py-3 text-center">MCP Server Access</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/30">
-                            {plans.map(plan => {
-                                const hasApi = (plan.features || "").toLowerCase().includes("api access");
-                                const hasMcp = (plan.features || "").toLowerCase().includes("mcp");
-                                const isBusy = togglingPlanId === plan.id;
-
-                                return (
-                                    <tr key={plan.id} className="hover:bg-surface-2/30 transition-colors">
-                                        <td className="px-4 py-3 font-semibold text-foreground">{plan.name}</td>
-                                        <td className="px-4 py-3 text-xs text-muted-foreground">{plan.storageGB ? `${plan.storageGB} GB` : "Unlimited"}</td>
-                                        <td className="px-4 py-3 text-xs font-mono">₹{plan.priceMonthlyINR ?? plan.price}/mo</td>
-                                        <td className="px-4 py-3 text-center">
-                                            <button
-                                                type="button"
-                                                disabled={isBusy}
-                                                onClick={() => toggleFeature(plan, "API Access Authorization")}
-                                                className={cn(
-                                                    "px-3 py-1 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1.5",
-                                                    hasApi
-                                                        ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30"
-                                                        : "bg-surface-2 text-muted-foreground border-border hover:text-foreground hover:bg-surface-3"
-                                                )}
-                                            >
-                                                {hasApi ? <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
-                                                {hasApi ? "Authorized" : "Not Attached"}
-                                            </button>
-                                        </td>
-                                        <td className="px-4 py-3 text-center">
-                                            <button
-                                                type="button"
-                                                disabled={isBusy}
-                                                onClick={() => toggleFeature(plan, "MCP Server Access")}
-                                                className={cn(
-                                                    "px-3 py-1 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1.5",
-                                                    hasMcp
-                                                        ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30"
-                                                        : "bg-surface-2 text-muted-foreground border-border hover:text-foreground hover:bg-surface-3"
-                                                )}
-                                            >
-                                                {hasMcp ? <Sparkles className="w-3.5 h-3.5 text-purple-500" /> : <XCircle className="w-3.5 h-3.5 text-muted-foreground" />}
-                                                {hasMcp ? "Enabled" : "Not Attached"}
-                                            </button>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    );
-}
-
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function Plans() {
     const { can } = usePermissions();
-    const [activeTab, setActiveTab] = useState<"plans" | "promo" | "api-mcp">("plans");
+    const [activeTab, setActiveTab] = useState<"plans" | "promo">("plans");
     const [plans, setPlans] = useState<Plan[]>([]);
     const [globalFeatures, setGlobalFeatures] = useState<GlobalFeature[]>(DEFAULT_GLOBAL_FEATURES);
     const [loading, setLoading] = useState(true);
@@ -1716,12 +1474,6 @@ export default function Plans() {
                 >
                     <Tag className="w-3.5 h-3.5" /> Promo Codes
                 </button>
-                <button
-                    onClick={() => setActiveTab("api-mcp")}
-                    className={`flex items-center gap-1.5 px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === "api-mcp" ? "bg-surface-1 text-foreground shadow-sm border border-border/60" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                    <Bot className="w-3.5 h-3.5 text-purple-500" /> API & MCP Access
-                </button>
             </div>
 
             {activeTab === "plans" && (
@@ -1799,9 +1551,6 @@ export default function Plans() {
                 <PromoCodesTab plans={plans} />
             )}
 
-            {activeTab === "api-mcp" && (
-                <ApiMcpTab plans={plans} onUpdatePlan={handleSaved} />
-            )}
         </div>
     );
 }

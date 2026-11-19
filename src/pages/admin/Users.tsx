@@ -32,7 +32,6 @@ import EditUserModal from "@/components/admin/EditUserModal";
 import RenameIdModal from "@/components/admin/RenameIdModal";
 import ChangePasswordModal from "@/components/admin/ChangePasswordModal";
 import UserAliasesModal from "@/components/admin/UserAliasesModal";
-import ProductPresentationModal from "@/components/presentation/ProductPresentationModal";
 import AdminBackupCodesModal from "@/components/admin/AdminBackupCodesModal";
 import AdminDriveTrashModal from "@/components/admin/AdminDriveTrashModal";
 import AdminSendAsModal from "@/components/admin/AdminSendAsModal";
@@ -307,7 +306,6 @@ export default function UsersPage() {
   const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
   const [markRenewedUser, setMarkRenewedUser] = useState<User | null>(null);
   const [manageAdminRightsModal, setManageAdminRightsModal] = useState<User | null>(null);
-  const [showProductPresentation, setShowProductPresentation] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
   const handleToggleManagement = async (targetUser: User) => {
@@ -581,14 +579,6 @@ export default function UsersPage() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
             <span>Sync Directory</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowProductPresentation(true)}
-            className="border-primary/30 text-primary hover:bg-primary/10 gap-1.5 text-xs h-9"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Product Presentation
           </Button>
           {can("users", "create") && (
             <Button
@@ -1134,11 +1124,6 @@ export default function UsersPage() {
         open={!!userAliasesModal}
         user={userAliasesModal}
         onClose={() => setUserAliasesModal(null)}
-      />
-
-      <ProductPresentationModal
-        open={showProductPresentation}
-        onClose={() => setShowProductPresentation(false)}
       />
 
       <AdminBackupCodesModal
