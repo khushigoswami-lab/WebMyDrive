@@ -1,7 +1,7 @@
-import { Mail, MapPin, Phone, MessageSquare, Clock, ArrowRight, Sparkles } from "lucide-react";
+import { Mail, MapPin, Phone, MessageSquare, ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COMPANY_CONFIG } from "@/lib/api-config";
-import { StaggerContainer, StaggerItem, ParallaxElement, FadeUp, ScaleReveal } from "@/components/animations";
+import { StaggerContainer, StaggerItem, ParallaxElement, FadeUp } from "@/components/animations";
 
 export function Contact() {
   return (
@@ -71,7 +71,7 @@ export function Contact() {
         <StaggerContainer
           stagger={0.1}
           threshold="top 85%"
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12"
+          className="grid grid-cols-1 md:grid-cols-3 gap-6"
         >
           {/* Email Support Card */}
           <StaggerItem className="rounded-3xl bg-white/95 backdrop-blur-sm border border-slate-200/90 p-7 sm:p-8 shadow-[0_8px_30px_rgba(16,27,73,0.06)] hover:shadow-[0_14px_36px_rgba(242,11,120,0.12)] hover:border-[#F20B78]/35 hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between group">
@@ -172,41 +172,6 @@ export function Contact() {
             </div>
           </StaggerItem>
         </StaggerContainer>
-
-        {/* Enterprise Operations & SLA Panel with Smooth Reveal */}
-        <ScaleReveal threshold="top 90%" className="rounded-3xl bg-gradient-to-r from-[#FFF0F6]/90 via-[#F5F3FF]/80 to-[#F0F9FF]/90 text-[#101B49] p-8 sm:p-10 border border-[#F20B78]/20 shadow-[0_12px_40px_rgba(16,27,73,0.06)] relative overflow-hidden">
-          <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-            <div className="max-w-xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F20B78] animate-ping" />
-                <span className="text-xs font-bold uppercase tracking-wider text-[#C80D62]">
-                  Support Desk Live & Operational
-                </span>
-              </div>
-              <h3 className="text-2xl font-extrabold tracking-tight text-[#101B49] mb-2">
-                Business & High-Capacity Workflows
-              </h3>
-              <p className="text-[#334155] text-sm leading-relaxed mb-4">
-                Need customized multi-terabyte plans, automated WebMyDrive Workspace tenant migration, or distributor white-labeling? Our specialists provide dedicated engineering guidance.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-[#101B49]">
-                <span className="flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-[#F20B78]" />
-                  Mon–Fri: 9:30 AM – 6:30 PM IST
-                </span>
-              </div>
-            </div>
-
-            <div className="shrink-0 flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
-              <Button
-                className="w-full sm:w-auto h-12 px-8 rounded-full bg-gradient-to-r from-[#F20B78] via-[#9B2DEF] to-[#0EA5E9] text-white font-bold text-sm shadow-[0_10px_26px_-4px_rgba(242,11,120,0.45)] hover:shadow-[0_14px_32px_-4px_rgba(242,11,120,0.58)] hover:scale-[1.02] transition-all border-0 cursor-pointer"
-                onClick={() => (window.location.href = `mailto:${COMPANY_CONFIG.supportEmail}?subject=Enterprise%20Storage%20Inquiry`)}
-              >
-                Inquire for Enterprise Plan
-              </Button>
-            </div>
-          </div>
-        </ScaleReveal>
       </div>
     </section>
   );

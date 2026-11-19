@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   ReceiptText,
   Download,
@@ -22,6 +24,9 @@ import {
   FileText,
   AlertCircle,
   RefreshCw,
+  Plus,
+  Upload,
+  FileSpreadsheet,
 } from "lucide-react";
 import { api, getApiUrl } from "@/lib/api";
 import { toast } from "sonner";
@@ -97,6 +102,129 @@ export default function UserTransactionsModal({
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "PENDING">("ALL");
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
+
+  // Manual Add Invoice Modal State
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [submittingInvoice, setSubmittingInvoice] = useState(false);
+  const [newInvoice, setNewInvoice] = useState({
+    invoiceNumber: "",
+    invoiceDate: new Date().toISOString().slice(0, 10),
+    planName: "",
+    totalAmount: "",
+    status: "PAID",
+    notes: "",
+  });
+
+  // CSV Import State
+  const csvFileRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingCsv, setUploadingCsv] = useState(false);
+
+  const openAddModal = () => {
+    const year = new Date().getFullYear();
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    setNewInvoice({
+      invoiceNumber: `INV-${year}-${rand}`,
+      invoiceDate: new Date().toISOString().slice(0, 10),
+      planName: user?.planName || "Cloud Storage - 5 TB",
+      totalAmount: "",
+      status: "PAID",
+      notes: "",
+    });
+    setShowAddModal(true);
+  };
+
+  const handleAddInvoiceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.id) return;
+
+    const total = parseFloat(newInvoice.totalAmount);
+    if (isNaN(total) || total <= 0) {
+      toast.error("Please enter a valid total amount in INR.");
+      return;
+    }
+
+    setSubmittingInvoice(true);
+    try {
+      const res = await api.post("/admin/invoices", {
+        userId: user.id,
+        invoiceNumber: newInvoice.invoiceNumber.trim() || undefined,
+        invoiceDate: newInvoice.invoiceDate,
+        planName: newInvoice.planName.trim() || "Cloud Storage",
+        totalAmount: total,
+        status: newInvoice.status,
+        notes: newInvoice.notes.trim() || undefined,
+      });
+
+      if (res && res.success) {
+        toast.success(`Invoice ${res.invoice?.invoiceNumber || "created"} added successfully!`);
+        setShowAddModal(false);
+        fetchInvoices();
+      } else {
+        toast.error(res?.error || "Failed to create invoice");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to create invoice");
+    } finally {
+      setSubmittingInvoice(false);
+    }
+  };
+
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user?.id) return;
+
+    const formData = new FormData();
+    formData.append("csvFile", file);
+    formData.append("userId", String(user.id));
+
+    setUploadingCsv(true);
+    try {
+      const token = localStorage.getItem("token") || localStorage.getItem("wmd_auth_token");
+      const res = await fetch(getApiUrl("/admin/invoices/import-csv"), {
+        method: "POST",
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(
+          `Successfully imported ${data.imported} invoice(s)!${
+            data.skipped ? ` (${data.skipped} skipped/duplicate)` : ""
+          }`
+        );
+        fetchInvoices();
+      } else {
+        toast.error(data.error || "Failed to import CSV invoices");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Network error while uploading CSV");
+    } finally {
+      setUploadingCsv(false);
+      if (csvFileRef.current) {
+        csvFileRef.current.value = "";
+      }
+    }
+  };
+
+  const downloadSampleCsv = () => {
+    const csvContent =
+      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes\n" +
+      `INV-${new Date().getFullYear()}-001,${new Date().toISOString().slice(0, 10)},Cloud Storage - 5 TB,4956,PAID,Annual subscription\n` +
+      `INV-${new Date().getFullYear()}-002,${new Date().toISOString().slice(0, 10)},Cloud Storage - 50 TB,8850,PAID,Renewal payment\n`;
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", "webmydrive_invoices_sample.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success("Sample CSV template downloaded");
+  };
 
   const fetchInvoices = async () => {
     if (!user?.id) return;
@@ -294,40 +422,92 @@ export default function UserTransactionsModal({
           </div>
         </DialogHeader>
 
-        {/* Toolbar: Search + Filter Tabs */}
-        <div className="p-4 px-6 border-b border-border bg-surface-1/40 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search invoice #, plan..."
-              className="h-8 pl-8 text-xs bg-surface-2/60 border-border"
-            />
+        {/* Toolbar: Search + Filter Tabs + Action Buttons */}
+        <div className="p-4 px-6 border-b border-border bg-surface-1/40 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search invoice #, plan..."
+                className="h-8 pl-8 text-xs bg-surface-2/60 border-border"
+              />
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1 p-0.5 bg-surface-2 rounded-lg border border-border/70 shrink-0">
+              {(
+                [
+                  { id: "ALL", label: "All" },
+                  { id: "PAID", label: "Paid" },
+                  { id: "PENDING", label: "Pending" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={cn(
+                    "px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                    statusFilter === tab.id
+                      ? "bg-card text-foreground shadow-xs border border-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 p-0.5 bg-surface-2 rounded-lg border border-border/70 self-stretch sm:self-auto">
-            {(
-              [
-                { id: "ALL", label: "All" },
-                { id: "PAID", label: "Paid" },
-                { id: "PENDING", label: "Pending" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={cn(
-                  "px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
-                  statusFilter === tab.id
-                    ? "bg-card text-foreground shadow-xs border border-border/60"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
+          {/* Action Buttons: Add Manual Invoice + Upload CSV + Sample CSV */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <input
+              type="file"
+              ref={csvFileRef}
+              accept=".csv"
+              className="hidden"
+              onChange={handleCsvUpload}
+            />
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={downloadSampleCsv}
+              className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-muted-foreground hover:text-foreground"
+              title="Download CSV Template with sample format"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden sm:inline">Sample CSV</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploadingCsv}
+              onClick={() => csvFileRef.current?.click()}
+              className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-foreground"
+              title="Upload CSV of invoices for this user"
+            >
+              {uploadingCsv ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+              ) : (
+                <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              )}
+              <span>Upload CSV</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={openAddModal}
+              className="h-8 px-3 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 shadow-2xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Invoice</span>
+            </Button>
           </div>
         </div>
 
@@ -493,6 +673,144 @@ export default function UserTransactionsModal({
           </Button>
         </div>
       </DialogContent>
+
+      {/* Manual Add Invoice Dialog */}
+      <Dialog open={showAddModal} onOpenChange={(v) => !v && !submittingInvoice && setShowAddModal(false)}>
+        <DialogContent className="max-w-md bg-card border-border shadow-2xl p-0 overflow-hidden">
+          <DialogHeader className="p-5 pb-4 border-b border-border bg-surface-2/40">
+            <DialogTitle className="text-base font-bold flex items-center gap-2 text-foreground">
+              <Plus className="w-4 h-4 text-primary" />
+              <span>Add Transaction / Invoice</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Create a record for <span className="font-semibold text-foreground">{user?.email}</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleAddInvoiceSubmit} className="p-5 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Invoice Number</Label>
+                <Input
+                  value={newInvoice.invoiceNumber}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, invoiceNumber: e.target.value })}
+                  placeholder="e.g. INV-2026-1001"
+                  className="h-8 text-xs font-mono mt-1"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Invoice Date</Label>
+                <Input
+                  type="date"
+                  value={newInvoice.invoiceDate}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, invoiceDate: e.target.value })}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold text-foreground">Plan / Description</Label>
+              <Input
+                value={newInvoice.planName}
+                onChange={(e) => setNewInvoice({ ...newInvoice, planName: e.target.value })}
+                placeholder="e.g. Cloud Storage - 5 TB"
+                className="h-8 text-xs mt-1"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Total Amount (₹ INR) *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={newInvoice.totalAmount}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, totalAmount: e.target.value })}
+                  placeholder="e.g. 4956"
+                  required
+                  className="h-8 text-xs font-mono mt-1 font-bold"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Status</Label>
+                <select
+                  value={newInvoice.status}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, status: e.target.value })}
+                  className="w-full h-8 px-2 rounded-md border border-input bg-background text-xs font-semibold mt-1 focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  <option value="PAID">PAID</option>
+                  <option value="PENDING">PENDING</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </div>
+            </div>
+
+            {/* GST Auto Split Preview */}
+            {parseFloat(newInvoice.totalAmount) > 0 && (
+              <div className="p-2.5 rounded-lg bg-surface-2 border border-border/80 text-[11px] space-y-1">
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Taxable Base:</span>
+                  <span className="font-mono">
+                    ₹{(parseFloat(newInvoice.totalAmount) / 1.18).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>GST (18%):</span>
+                  <span className="font-mono">
+                    ₹{(parseFloat(newInvoice.totalAmount) - parseFloat(newInvoice.totalAmount) / 1.18).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border/60">
+                  <span>Total Amount:</span>
+                  <span className="font-mono text-primary">₹{parseFloat(newInvoice.totalAmount).toFixed(2)}</span>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <Label className="text-xs font-semibold text-foreground">Notes / Reference (Optional)</Label>
+              <Input
+                value={newInvoice.notes}
+                onChange={(e) => setNewInvoice({ ...newInvoice, notes: e.target.value })}
+                placeholder="e.g. Manual payment via NEFT / UTR ref"
+                className="h-8 text-xs mt-1"
+              />
+            </div>
+
+            <DialogFooter className="pt-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submittingInvoice}
+                onClick={() => setShowAddModal(false)}
+                className="h-8 text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={submittingInvoice}
+                className="h-8 text-xs gap-1.5 bg-primary text-white font-semibold"
+              >
+                {submittingInvoice ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving…</span>
+                  </>
+                ) : (
+                  <span>Create Invoice</span>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

@@ -220,7 +220,7 @@ class InvoiceController
     public function adminCreate(Request $req): void
     {
         $adminId = (int) ($req->user['userId'] ?? 0);
-        $body    = $_POST; // multipart/form-data
+        $body    = !empty($_POST) ? $_POST : (is_array($req->body) ? $req->body : []);
 
         $userId        = (int) ($body['userId'] ?? 0);
         $invoiceNumber = trim((string) ($body['invoiceNumber'] ?? ''));
@@ -267,6 +267,151 @@ class InvoiceController
 
         $invoice = Database::queryOne('SELECT * FROM `invoices` WHERE id = :id', [':id' => $id]);
         Response::json(['success' => true, 'invoice' => $invoice], 201);
+    }
+
+    public function adminImportCsv(Request $req): void
+    {
+        $adminId = (int) ($req->user['userId'] ?? 0);
+        $targetUserId = (int) ($_POST['userId'] ?? ($req->body['userId'] ?? 0));
+
+        $csvContent = '';
+        if (!empty($_FILES['csvFile']) && $_FILES['csvFile']['error'] === UPLOAD_ERR_OK) {
+            $csvContent = file_get_contents($_FILES['csvFile']['tmp_name']);
+        } elseif (!empty($_POST['csvData'])) {
+            $csvContent = (string) $_POST['csvData'];
+        } elseif (!empty($req->body['csvData'])) {
+            $csvContent = (string) $req->body['csvData'];
+        }
+
+        if (empty(trim($csvContent))) {
+            Response::error('No CSV file or data provided', 400);
+        }
+
+        $lines = preg_split("/\r\n|\n|\r/", trim($csvContent));
+        if (count($lines) < 2) {
+            Response::error('CSV file is empty or missing data rows', 400);
+        }
+
+        // Parse header
+        $header = str_getcsv(array_shift($lines));
+        $headerMap = [];
+        foreach ($header as $idx => $col) {
+            $key = strtolower(trim(preg_replace('/[^a-zA-Z0-9]/', '', (string)$col)));
+            $headerMap[$key] = $idx;
+        }
+
+        $imported = 0;
+        $skipped = 0;
+        $errors = [];
+
+        foreach ($lines as $lineIndex => $line) {
+            $line = trim($line);
+            if ($line === '') continue;
+
+            $row = str_getcsv($line);
+            $getVal = function(array $aliases) use ($row, $headerMap): string {
+                foreach ($aliases as $alias) {
+                    if (isset($headerMap[$alias]) && isset($row[$headerMap[$alias]])) {
+                        return trim((string) $row[$headerMap[$alias]]);
+                    }
+                }
+                return '';
+            };
+
+            $invNum   = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number']);
+            $invDate  = $getVal(['invoicedate', 'date', 'createdat']);
+            $planName = $getVal(['planname', 'plan', 'item', 'itemdetails', 'description']);
+            $totalStr = $getVal(['totalamount', 'total', 'amount', 'price']);
+            $baseStr  = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
+            $gstStr   = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
+            $status   = strtoupper($getVal(['status', 'paymentstatus', 'state'])) ?: 'PAID';
+            $notes    = $getVal(['notes', 'note', 'remarks', 'comment']);
+            $userEmail= $getVal(['email', 'useremail', 'customeremail']);
+            $rowUid   = $getVal(['userid', 'uid', 'customerid']);
+
+            // Determine user
+            $uid = $targetUserId;
+            if (!$uid && $rowUid) {
+                $uid = (int) $rowUid;
+            }
+            if (!$uid && $userEmail) {
+                $foundUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $userEmail]);
+                if ($foundUser) $uid = (int) $foundUser['id'];
+            }
+
+            if (!$uid) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . ": User not found (please provide user or email)";
+                continue;
+            }
+
+            if (!$invNum) {
+                $invNum = 'INV-MANUAL-' . strtoupper(bin2hex(random_bytes(4)));
+            }
+
+            if (!$invDate) {
+                $invDate = date('Y-m-d');
+            } else {
+                $parsedDate = strtotime($invDate);
+                $invDate = $parsedDate ? date('Y-m-d', $parsedDate) : date('Y-m-d');
+            }
+
+            $total = (float) preg_replace('/[^\d.]/', '', $totalStr);
+            $base  = $baseStr !== '' ? (float) preg_replace('/[^\d.]/', '', $baseStr) : 0;
+            $gst   = $gstStr !== ''  ? (float) preg_replace('/[^\d.]/', '', $gstStr) : 0;
+
+            if ($total <= 0 && $base > 0) {
+                $total = round($base * 1.18, 2);
+                $gst   = round($total - $base, 2);
+            } elseif ($total > 0 && $base <= 0) {
+                $base = round($total / 1.18, 2);
+                $gst  = round($total - $base, 2);
+            }
+
+            // Check duplicate invoice number
+            $exists = Database::queryOne('SELECT id FROM `invoices` WHERE invoiceNumber = :num', [':num' => $invNum]);
+            if ($exists) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . ": Invoice $invNum already exists";
+                continue;
+            }
+
+            try {
+                Database::insert(
+                    'INSERT INTO `invoices`
+                     (userId, invoiceNumber, invoiceDate, paymentDate, planName, itemDetails,
+                      baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
+                     VALUES
+                     (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :planName, :itemDetails,
+                      :baseAmount, :gstAmount, :totalAmount, \'INR\', :status, \'MANUAL\', :notes, :createdBy)',
+                    [
+                        ':userId'        => $uid,
+                        ':invoiceNumber' => $invNum,
+                        ':invoiceDate'   => $invDate,
+                        ':paymentDate'   => ($status === 'PAID') ? $invDate : null,
+                        ':planName'      => $planName ?: 'Cloud Storage',
+                        ':itemDetails'   => $planName ?: 'Manual Imported Transaction',
+                        ':baseAmount'    => $base,
+                        ':gstAmount'     => $gst,
+                        ':totalAmount'   => $total,
+                        ':status'        => $status,
+                        ':notes'         => $notes ?: 'Imported via CSV',
+                        ':createdBy'     => $adminId,
+                    ]
+                );
+                $imported++;
+            } catch (Exception $e) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . ": " . $e->getMessage();
+            }
+        }
+
+        Response::json([
+            'success'  => true,
+            'imported' => $imported,
+            'skipped'  => $skipped,
+            'errors'   => $errors,
+        ]);
     }
 
     public function adminUpdate(Request $req): void
