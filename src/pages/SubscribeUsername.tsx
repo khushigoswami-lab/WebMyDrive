@@ -388,22 +388,25 @@ export default function SubscribeUsernamePage() {
   return (
     <div
       className={cn(
-        "min-h-screen relative font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] text-slate-900 bg-white dark:bg-slate-950 dark:text-slate-100 pb-36 lg:pb-16",
+        "min-h-screen relative font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] text-slate-900 bg-slate-50/50 dark:bg-slate-950 dark:text-slate-100 pb-36 lg:pb-16 overflow-x-hidden",
         isDark && "dark"
       )}
     >
-      {/* ── Brand Hero Background Image ── */}
-      <img
-        src="/hero_background.png"
-        alt=""
-        aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-15"
-        loading="eager"
-      />
-      {/* Ambient Lighting Meshes for Depth */}
-      <div className="absolute -top-32 left-1/4 w-[600px] h-[400px] bg-gradient-to-tr from-blue-500/10 via-sky-400/10 to-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] bg-indigo-500/10 via-purple-500/5 to-cyan-400/10 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+      {/* ── Brand Hero Background Image Layer ── */}
+      <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-bottom opacity-85 dark:opacity-15"
+          loading="eager"
+        />
+        {/* Ambient Lighting Meshes for Depth */}
+        <div className="absolute -top-32 left-1/4 w-[600px] h-[400px] bg-gradient-to-tr from-blue-500/15 via-sky-400/15 to-indigo-500/15 rounded-full blur-3xl" />
+        <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] bg-indigo-500/15 via-purple-500/10 to-cyan-400/15 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 left-10 w-96 h-96 bg-rose-400/15 rounded-full blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f015_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f015_1px,transparent_1px)] bg-[size:4rem_4rem]" />
+      </div>
 
       {/* Modern Frosted Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-xs">

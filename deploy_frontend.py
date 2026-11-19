@@ -16,7 +16,7 @@ def run():
     print("deploy2.zip created.")
 
     print("Connecting to FTP...")
-    ftp = ftplib.FTP('test.webmydrive.com', timeout=30)
+    ftp = ftplib.FTP('webmydrive.com', timeout=30)
     ftp.login('wmdtest', 'Support_1123')
     ftp.cwd('/public_html')
 
@@ -31,16 +31,19 @@ def run():
     ftp.quit()
     print("FTP upload done.")
 
-    print("Triggering unzip2.php...")
-    req = urllib.request.Request(
-        "https://test.webmydrive.com/unzip2.php",
-        headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        }
-    )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        print("Response:", response.read().decode('utf-8'))
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    }
+
+    for domain in ["https://webmydrive.com/unzip2.php", "https://test.webmydrive.com/unzip2.php"]:
+        try:
+            print(f"Triggering {domain}...")
+            req = urllib.request.Request(domain, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as response:
+                print(f"Response from {domain}:", response.read().decode('utf-8'))
+        except Exception as e:
+            print(f"Error triggering {domain}: {e}")
 
 if __name__ == '__main__':
     run()

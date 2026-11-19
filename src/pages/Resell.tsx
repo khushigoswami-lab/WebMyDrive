@@ -157,25 +157,29 @@ export default function ResellPage() {
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] bg-white overflow-hidden">
-      {/* ── Brand Hero Background Image ── */}
-      <img
-        src="/hero_background.png"
-        alt=""
-        aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10"
-        loading="eager"
-      />
-      {/* Background Lighting Meshes */}
-      <div className="fixed -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/15 via-sky-400/20 to-indigo-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="fixed top-1/4 -left-48 w-96 h-96 bg-cyan-400/15 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="fixed top-1/3 -right-48 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none -z-10" />
-      {/* Tech grid pattern overlay */}
-      <div className="fixed inset-0 bg-[linear-gradient(to_right,#e2e8f020_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f020_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+    <div className="relative min-h-screen flex flex-col font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] bg-transparent overflow-x-hidden">
+      {/* ── Brand Hero Background Image Layer ── */}
+      <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-bottom"
+          loading="eager"
+        />
+        {/* Vibrant Ambient Glow Meshes matching theme */}
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1100px] h-[500px] bg-gradient-to-tr from-blue-400/25 via-sky-300/30 to-indigo-400/25 rounded-full blur-3xl" />
+        <div className="absolute top-1/4 -left-32 w-96 h-96 bg-pink-400/25 rounded-full blur-3xl" />
+        <div className="absolute top-1/3 -right-32 w-96 h-96 bg-cyan-400/25 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 left-0 w-96 h-96 bg-rose-400/25 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 right-0 w-96 h-96 bg-blue-500/25 rounded-full blur-3xl" />
+        {/* Tech grid pattern overlay */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f030_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f030_1px,transparent_1px)] bg-[size:4rem_4rem]" />
+      </div>
 
       <Navbar />
 
-      <main className="flex-1 pt-28 sm:pt-32 pb-24">
+      <main className="relative z-10 flex-1 pt-28 sm:pt-32 pb-24">
         {/* Form Container or Success View */}
         <section className="max-w-3xl mx-auto px-4 sm:px-6">
           {submitted ? (

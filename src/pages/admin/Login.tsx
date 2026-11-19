@@ -59,21 +59,24 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-white dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]">
-      {/* ── Brand Hero Background Image ── */}
-      <img
-        src="/hero_background.png"
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 dark:opacity-20"
-        loading="eager"
-      />
-      {/* Background Lighting Meshes */}
-      <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/20 via-sky-400/25 to-indigo-500/20 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute top-1/4 -left-48 w-96 h-96 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute top-1/3 -right-48 w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none -z-10" />
-      {/* Tech grid pattern overlay */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f025_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f025_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
+    <div className="relative min-h-screen flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-slate-50/50 dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]">
+      {/* ── Brand Hero Background Image Layer ── */}
+      <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-bottom opacity-90 dark:opacity-20"
+          loading="eager"
+        />
+        {/* Background Lighting Meshes */}
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/20 via-sky-400/25 to-indigo-500/20 rounded-full blur-3xl" />
+        <div className="absolute top-1/4 -left-48 w-96 h-96 bg-pink-400/20 rounded-full blur-3xl" />
+        <div className="absolute top-1/3 -right-48 w-96 h-96 bg-cyan-400/20 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 left-10 w-96 h-96 bg-rose-400/20 rounded-full blur-3xl" />
+        {/* Tech grid pattern overlay */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f025_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f025_1px,transparent_1px)] bg-[size:4rem_4rem]" />
+      </div>
 
       {/* Theme toggle */}
       <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">

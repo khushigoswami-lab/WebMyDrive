@@ -86,18 +86,21 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-center p-4 bg-white dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-hidden">
-      {/* ── Brand Hero Background Image ── */}
-      <img
-        src="/hero_background.png"
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-20"
-        loading="eager"
-      />
-      {/* Background glowing orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
+    <div className="relative min-h-screen flex flex-col items-center justify-center p-4 bg-slate-50/50 dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-hidden">
+      {/* ── Brand Hero Background Image Layer ── */}
+      <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-bottom opacity-85 dark:opacity-20"
+          loading="eager"
+        />
+        {/* Background glowing orbs */}
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/15 via-sky-400/20 to-indigo-500/15 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 left-10 w-96 h-96 bg-rose-400/15 rounded-full blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f020_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f020_1px,transparent_1px)] bg-[size:4rem_4rem]" />
+      </div>
 
       {/* Top right theme toggle */}
       <div className="absolute top-6 right-6 z-10">

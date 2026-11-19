@@ -326,18 +326,21 @@ export default function AdminLayout() {
   const sidebarBg = "brand-accent-top bg-gradient-to-b from-card to-surface-2 border-r border-border";
 
   return (
-    <div className="flex h-screen bg-surface-2 overflow-hidden relative">
-      {/* ── Brand Hero Background Image ── */}
-      <img
-        src="/hero_background.png"
-        alt=""
-        aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none -z-10 opacity-70 dark:opacity-15"
-        loading="eager"
-      />
-      {/* Ambient Lighting Meshes */}
-      <div className="fixed -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/10 via-sky-400/10 to-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="fixed top-1/3 -right-48 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
+    <div className="flex h-screen bg-slate-50/50 dark:bg-slate-950 overflow-hidden relative">
+      {/* ── Brand Hero Background Image Layer ── */}
+      <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
+        <img
+          src="/hero_background.png"
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-bottom opacity-85 dark:opacity-15"
+          loading="eager"
+        />
+        {/* Ambient Lighting Meshes */}
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/15 via-sky-400/15 to-indigo-500/15 rounded-full blur-3xl" />
+        <div className="absolute top-1/3 -right-48 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl" />
+        <div className="absolute bottom-0 left-10 w-96 h-96 bg-rose-400/15 rounded-full blur-3xl" />
+      </div>
 
       {/* ══ Desktop Sidebar ══════════════════════════════════════════════════ */}
       <motion.aside
@@ -453,7 +456,7 @@ export default function AdminLayout() {
       </AnimatePresence>
 
       {/* ══ Main content ═════════════════════════════════════════════════════ */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative z-10">
 
         {/* ── Top bar ──────────────────────────────────────────────────────── */}
         <header className="h-14 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 flex items-center justify-between px-4 md:px-6 shrink-0 gap-4">
