@@ -259,11 +259,21 @@ export default function Login() {
 
     // ── Render ─────────────────────────────────────────────────────────────────
     return (
-        <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-slate-50 dark:bg-slate-950 font-sans">
+        <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 overflow-hidden bg-white dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]">
+            {/* ── Brand Hero Background Image ── */}
+            <img
+                src="/hero_background.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none -z-10 dark:opacity-20"
+                loading="eager"
+            />
+            {/* Background Lighting Meshes */}
+            <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-gradient-to-tr from-blue-500/20 via-sky-400/25 to-indigo-500/20 rounded-full blur-3xl pointer-events-none -z-10" />
+            <div className="absolute top-1/4 -left-48 w-96 h-96 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none -z-10" />
+            <div className="absolute top-1/3 -right-48 w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none -z-10" />
             {/* Tech grid pattern & subtle ambient glow */}
-            <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f00d_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f00d_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
-            <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-500/10 dark:bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-indigo-500/10 dark:bg-indigo-600/15 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f025_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f025_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
 
             {/* Top theme switch */}
             <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-2xs">
@@ -277,7 +287,7 @@ export default function Login() {
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                 className={`relative z-10 w-full max-w-md ${shake ? "animate-shake" : ""}`}
             >
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-slate-200/50 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800">
+                <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl shadow-blue-950/10 border border-slate-200/80 dark:border-slate-800">
 
                     {/* Referral banner */}
                     {mode === "login" && pendingRef && (
