@@ -228,6 +228,7 @@ $router->get('/api/admin/users/:id/followups',              [AdminController::cl
 $router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
 $router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);
 $router->post('/api/admin/users/:id/mark-renewed',          [AdminController::class, 'markUserRenewed'],         $adminOnly);
+$router->post('/api/admin/users/sync-all-storage',          [AdminController::class, 'syncAllUsersStorage'],     $adminOnly);
 $router->post('/api/admin/users/:id/sync-storage',          [AdminController::class, 'syncUserStorage'],         $adminOnly);
 $router->get('/api/admin/google-connection',                [AdminController::class, 'getGoogleConnection'],     $adminOnly);
 $router->post('/api/admin/google-connection',               [AdminController::class, 'saveGoogleConnection'],    $adminOnly);

@@ -303,7 +303,9 @@ class AdminController
 
             $planGb = (int) ($u['planStorageGB'] ?? 0);
             $storageLimitBytes = (int) ($u['storageLimit'] ?: ($planGb > 0 ? $planGb * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
-            $storageUsedBytes  = (int) ($u['storageUsed'] ?? 0);
+            $rawStorageUsed   = (int) ($u['storageUsed'] ?? 0);
+            $sharedDriveBytes = (int) ($u['sharedDrivesStorage'] ?? 0);
+            $storageUsedBytes = max($rawStorageUsed, $rawStorageUsed + $sharedDriveBytes);
             $storagePct = $storageLimitBytes > 0 ? round(($storageUsedBytes / $storageLimitBytes) * 100, 2) : 0;
 
             $daysUntil = null;
@@ -6962,10 +6964,12 @@ class AdminController
             }
         }
 
+        $totalCombinedStorage = $usedBytes + $driveStorage;
+
         Database::execute(
             'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds WHERE id = :id',
             [
-                ':used' => $usedBytes,
+                ':used' => $totalCombinedStorage,
                 ':sdc'  => $driveCount,
                 ':sds'  => $driveStorage,
                 ':id'   => $userId,
@@ -6974,15 +6978,83 @@ class AdminController
 
         Response::json([
             'success'             => true,
-            'storageUsed'         => $usedBytes,
+            'storageUsed'         => $totalCombinedStorage,
+            'personalUsed'        => $usedBytes,
             'sharedDrivesCount'   => $driveCount,
             'sharedDrivesStorage' => $driveStorage,
             'breakdown'           => $storageInfo ? [
-                'drive'      => $storageInfo['drive'],
-                'driveTrash' => $storageInfo['driveTrash'],
-                'mail'       => $storageInfo['mail'],
+                'drive'        => $storageInfo['drive'],
+                'driveTrash'   => $storageInfo['driveTrash'],
+                'mail'         => $storageInfo['mail'],
+                'sharedDrives' => $driveStorage,
             ] : null,
             'drives'              => $drives ?? [],
+        ]);
+    }
+
+    public function syncAllUsersStorage(Request $req): void
+    {
+        $caller = $req->user;
+        $callerRole = strtoupper($caller['role'] ?? '');
+        $adminId = (int) ($caller['userId'] ?? 0);
+        if ($callerRole !== 'SUPERADMIN') {
+            $callerPerms = ConfigService::getEffectiveRolePermissions($adminId, $callerRole);
+            if (empty($callerPerms['users']) || !in_array($callerPerms['users'], ['edit', 'full'], true)) {
+                Response::error('Forbidden: You do not have permission to sync storage', 403);
+            }
+        }
+
+        $limit = min(50, max(1, (int) ($req->query['limit'] ?? 25)));
+        $users = Database::query(
+            "SELECT id, email FROM `User` 
+             WHERE role NOT IN ('SUPERADMIN', 'ADMIN') AND deletedAt IS NULL AND isDisabled = 0
+             ORDER BY updatedAt ASC
+             LIMIT :lim",
+            [':lim' => $limit]
+        );
+
+        $synced = 0;
+        $errors = [];
+
+        foreach ($users as $u) {
+            $wsEmail = $this->resolveWorkspaceEmailForUser((int) $u['id']);
+            if (!$wsEmail) continue;
+
+            try {
+                $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
+                $usedBytes = $storageInfo ? (int) $storageInfo['used'] : 0;
+
+                $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
+                $driveCount = is_array($drives) ? count($drives) : 0;
+                $driveStorage = 0;
+                if (is_array($drives)) {
+                    foreach ($drives as $d) {
+                        $driveStorage += (int) ($d['storageUsed'] ?? 0);
+                    }
+                }
+
+                $totalCombined = $usedBytes + $driveStorage;
+
+                Database::execute(
+                    'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds, updatedAt = NOW() WHERE id = :id',
+                    [
+                        ':used' => $totalCombined,
+                        ':sdc'  => $driveCount,
+                        ':sds'  => $driveStorage,
+                        ':id'   => $u['id'],
+                    ]
+                );
+                $synced++;
+            } catch (Throwable $e) {
+                $errors[] = $u['email'] . ': ' . $e->getMessage();
+            }
+        }
+
+        Response::json([
+            'success' => true,
+            'synced'  => $synced,
+            'total'   => count($users),
+            'errors'  => $errors,
         ]);
     }
 

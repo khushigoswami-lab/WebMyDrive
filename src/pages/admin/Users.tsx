@@ -351,6 +351,53 @@ export default function UsersPage() {
   };
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
+  const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
+  const [syncingAllStorage, setSyncingAllStorage] = useState(false);
+
+  const handleSyncStorage = async (targetUser: User) => {
+    setSyncingStorageId(targetUser.id);
+    try {
+      const res: any = await api.post(`/admin/users/${targetUser.id}/sync-storage`);
+      if (res && res.success) {
+        setUsers(prev =>
+          prev.map(u =>
+            u.id === targetUser.id
+              ? {
+                  ...u,
+                  storageUsed: res.storageUsed,
+                  sharedDrivesCount: res.sharedDrivesCount,
+                  sharedDrivesStorage: res.sharedDrivesStorage,
+                }
+              : u
+          )
+        );
+        toast.success(`Live storage synced for ${targetUser.email}: ${formatBytes(res.storageUsed)}`);
+      } else {
+        toast.error(res?.error || "Failed to sync storage");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to sync live storage");
+    } finally {
+      setSyncingStorageId(null);
+    }
+  };
+
+  const handleSyncAllStorage = async () => {
+    setSyncingAllStorage(true);
+    try {
+      const res: any = await api.post("/admin/users/sync-all-storage?limit=30");
+      if (res && res.success) {
+        toast.success(`Live storage refreshed for ${res.synced} account(s)`);
+        fetchUsers();
+      } else {
+        toast.error(res?.error || "Failed to batch sync storage");
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to batch sync live storage");
+    } finally {
+      setSyncingAllStorage(false);
+    }
+  };
 
   const fetchUsers = () => {
     setLoading(true);
@@ -582,6 +629,17 @@ export default function UsersPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
             <span>Sync Directory</span>
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleSyncAllStorage}
+            disabled={syncingAllStorage || loading}
+            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+            title="Fetch real-time storage quotas from Google Workspace"
+          >
+            <HardDrive className={`w-3.5 h-3.5 ${syncingAllStorage ? "animate-spin text-primary" : "text-indigo-500"}`} />
+            <span>{syncingAllStorage ? "Syncing Storage..." : "Sync Live Storage"}</span>
+          </Button>
           {can("users", "create") && (
             <Button
               size="sm"
@@ -688,13 +746,27 @@ export default function UsersPage() {
                       </td>
 
                       {/* 2. Storage Usage */}
-                      <td className="px-4 py-3.5 min-w-[170px]">
+                      <td className="px-4 py-3.5 min-w-[185px]">
                         <div className="space-y-1">
                           <div className="flex items-baseline justify-between text-xs">
-                            <span className="font-bold text-foreground">
-                              {formatBytes(user.storageUsed || 0)}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground font-medium">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-bold text-foreground">
+                                {formatBytes(user.storageUsed || 0)}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={syncingStorageId === user.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSyncStorage(user);
+                                }}
+                                className="p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer rounded hover:bg-surface-3 shrink-0"
+                                title="Sync live storage quota from Google Workspace"
+                              >
+                                <RefreshCw className={cn("w-3 h-3", syncingStorageId === user.id && "animate-spin text-primary")} />
+                              </button>
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-medium shrink-0">
                               {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
                             </span>
                           </div>
@@ -706,6 +778,11 @@ export default function UsersPage() {
                               style={{ width: `${Math.max(2, storagePct)}%` }}
                             />
                           </div>
+                          {(user.sharedDrivesStorage || 0) > 0 && (
+                            <span className="text-[10px] text-muted-foreground font-medium block">
+                              Shared: {formatBytes(user.sharedDrivesStorage || 0)} ({user.sharedDrivesCount || 0} drives)
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -930,6 +1007,14 @@ export default function UsersPage() {
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Mark as Renewed
                                 </DropdownMenuItem>
                               )}
+                              <DropdownMenuItem
+                                className="gap-2 text-xs cursor-pointer font-semibold text-indigo-600 focus:text-indigo-600"
+                                onClick={() => handleSyncStorage(user)}
+                                disabled={syncingStorageId === user.id}
+                              >
+                                <RefreshCw className={cn("w-3.5 h-3.5 text-indigo-600", syncingStorageId === user.id && "animate-spin")} />
+                                Sync Live Storage
+                              </DropdownMenuItem>
                               {userRights?.canManageSharedDrives !== false && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
                                   <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives

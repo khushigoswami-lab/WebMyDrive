@@ -265,28 +265,45 @@ class UserController
         $wsEmail = $this->resolveWorkspaceEmailForUser((int)$userId);
         if ($wsEmail && GoogleWorkspaceService::isProvisioned($wsEmail)) {
             $info = GoogleWorkspaceService::getStorageInfo($wsEmail);
-            if ($info) {
-                Database::execute(
-                    'UPDATE `User` SET storageUsed = :used WHERE id = :id',
-                    [':used' => $info['used'], ':id' => $userId]
-                );
-
-                    Response::json([
-                        'used'          => $info['used'],
-                        'limit'         => $planLimitBytes,
-                        'planLimit'     => $planLimitBytes,
-                        'planStorageGB' => $planGb ?: 500,
-                        'planName'      => $planRow['planName'] ?? '500GB Cloud Storage',
-                        'breakdown'     => [
-                            'drive'      => $info['drive'],
-                            'driveTrash' => $info['driveTrash'],
-                            'mail'       => $info['mail'],
-                        ],
-                        'source'        => 'google',
-                    ]);
-                    return;
+            $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
+            $sharedStorage = 0;
+            if (is_array($drives)) {
+                foreach ($drives as $d) {
+                    $sharedStorage += (int) ($d['storageUsed'] ?? 0);
                 }
             }
+            if ($info) {
+                $totalUsed = (int) $info['used'] + $sharedStorage;
+                Database::execute(
+                    'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds WHERE id = :id',
+                    [
+                        ':used' => $totalUsed,
+                        ':sdc'  => is_array($drives) ? count($drives) : 0,
+                        ':sds'  => $sharedStorage,
+                        ':id'   => $userId,
+                    ]
+                );
+
+                Response::json([
+                    'used'                => $totalUsed,
+                    'personalUsed'        => $info['used'],
+                    'sharedDrivesStorage' => $sharedStorage,
+                    'sharedDrivesCount'   => is_array($drives) ? count($drives) : 0,
+                    'limit'               => $planLimitBytes,
+                    'planLimit'           => $planLimitBytes,
+                    'planStorageGB'       => $planGb ?: 500,
+                    'planName'            => $planRow['planName'] ?? '500GB Cloud Storage',
+                    'breakdown'           => [
+                        'drive'        => $info['drive'],
+                        'driveTrash'   => $info['driveTrash'],
+                        'mail'         => $info['mail'],
+                        'sharedDrives' => $sharedStorage,
+                    ],
+                    'source'              => 'google',
+                ]);
+                return;
+            }
+        }
 
         // Fallback: DB-stored values
         Response::json([
