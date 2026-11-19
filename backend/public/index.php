@@ -221,6 +221,8 @@ $router->get('/api/admin/users/:id/send-as',              [AdminController::clas
 $router->post('/api/admin/users/:id/send-as',             [AdminController::class, 'addUserSendAs'],            $adminOnly);
 $router->delete('/api/admin/users/:id/send-as',           [AdminController::class, 'deleteUserSendAs'],         $adminOnly);
 $router->get('/api/admin/users/:id/storage',              [AdminController::class, 'getUserStorage'],           $adminOnly);
+$router->get('/api/admin/users/:id/portal',               [AdminController::class, 'getUserPortal'],            $adminOnly);
+$router->post('/api/admin/users/:id/impersonate',         [AdminController::class, 'impersonateUser'],          $adminOnly);
 $router->get('/api/admin/users/:id/shared-drives',        [AdminController::class, 'getUserSharedDrives'],      $adminOnly);
 $router->post('/api/admin/users/:id/shared-drives',       [AdminController::class, 'createUserSharedDrive'],     $adminOnly);
 $router->get('/api/admin/shared-drives',                  [AdminController::class, 'getAllSharedDrives'],        $adminOnly);

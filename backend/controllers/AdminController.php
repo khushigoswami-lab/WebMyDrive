@@ -5940,6 +5940,141 @@ class AdminController
         ]);
     }
 
+    public function getUserPortal(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        $page   = strtolower((string) ($req->query['page'] ?? 'dashboard'));
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $ws = Database::queryOne(
+            'SELECT w.*, p.name AS planName, p.storageGB AS planStorageGB, p.price AS planPrice
+             FROM `Workspace` w
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE w.userId = :uid
+             ORDER BY w.createdAt DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+
+        $wsEmail = $ws['workspaceEmail'] ?? $user['email'];
+
+        switch ($page) {
+            case 'dashboard':
+                $storage = GoogleWorkspaceService::getStorageInfo($wsEmail);
+                $drives  = GoogleWorkspaceService::getSharedDrives($wsEmail);
+                $orders  = Database::query(
+                    'SELECT id, amount, status, createdAt FROM `Order` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 5',
+                    [':uid' => $userId]
+                );
+                Response::json([
+                    'user' => [
+                        'id'            => (int) $user['id'],
+                        'name'          => $user['name'],
+                        'email'         => $user['email'],
+                        'role'          => $user['role'],
+                        'status'        => $ws['status'] ?? 'ACTIVE',
+                        'walletBalance' => (float) $user['walletBalance'],
+                        'referralCode'  => $user['referralCode'],
+                        'plan'          => $ws['planName'] ?? 'Standard',
+                        'planStorageGB' => (int) ($ws['planStorageGB'] ?? 500),
+                        'renewalDate'   => $ws['renewalDate'] ?? null,
+                    ],
+                    'storage' => [
+                        'totalUsed'    => (int) ($user['storageUsed'] ?? 0),
+                        'limit'        => (int) ($user['storageLimit'] ?: 500 * 1024 * 1024 * 1024),
+                        'drive'        => (int) ($storage['drive'] ?? 0),
+                        'mail'         => (int) ($storage['mail'] ?? 0),
+                        'sharedDrives' => (int) ($user['sharedDrivesStorage'] ?? 0),
+                    ],
+                    'sharedDrives' => $drives ?? [],
+                    'recentOrders' => $orders ?? [],
+                ]);
+                break;
+
+            case 'drives':
+                $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
+                Response::json(['drives' => $drives ?? []]);
+                break;
+
+            case 'billing':
+                $orders = Database::query(
+                    'SELECT o.*, p.name AS planName FROM `Order` o
+                     LEFT JOIN `Plan` p ON p.id = o.planId
+                     WHERE o.userId = :uid ORDER BY o.createdAt DESC',
+                    [':uid' => $userId]
+                );
+                $invoices = Database::query(
+                    'SELECT * FROM `invoices` WHERE user_id = :uid ORDER BY created_at DESC',
+                    [':uid' => $userId]
+                );
+                $walletTxs = Database::query(
+                    'SELECT * FROM `WalletTransaction` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 50',
+                    [':uid' => $userId]
+                );
+                Response::json([
+                    'orders'    => $orders ?? [],
+                    'invoices'  => $invoices ?? [],
+                    'walletTxs' => $walletTxs ?? [],
+                    'workspace' => $ws,
+                ]);
+                break;
+
+            case 'security':
+                $aliases = GoogleWorkspaceService::listUserAliases($wsEmail);
+                $twoFactor = GoogleWorkspaceService::get2FAStatus($wsEmail);
+                $backupCodes = GoogleWorkspaceService::listBackupCodes($wsEmail);
+                Response::json([
+                    'twoFactor'     => $twoFactor,
+                    'backupCodes'   => $backupCodes ?? [],
+                    'aliases'       => $aliases ?? [],
+                    'recoveryEmail' => $user['recoveryEmail'] ?? null,
+                    'recoveryPhone' => $user['recoveryPhone'] ?? null,
+                ]);
+                break;
+
+            case 'referrals':
+                $referees = Database::query(
+                    'SELECT id, name, email, createdAt FROM `User` WHERE id IN (SELECT refereeId FROM `ReferralLog` WHERE referrerId = :uid)',
+                    [':uid' => $userId]
+                );
+                Response::json([
+                    'referralCode' => $user['referralCode'],
+                    'walletBalance'=> (float) $user['walletBalance'],
+                    'referees'     => $referees ?? [],
+                ]);
+                break;
+
+            default:
+                Response::error('Invalid portal page', 400);
+        }
+    }
+
+    public function impersonateUser(Request $req): void
+    {
+        $userId = (int) ($req->params['id'] ?? 0);
+        $user = Database::queryOne('SELECT id, name, email, role FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $token = JwtHelper::encode([
+            'userId' => (int) $user['id'],
+            'role'   => $user['role'] ?? 'USER',
+            'email'  => $user['email'],
+            'impersonatedBy' => $req->user['userId'] ?? 0,
+        ]);
+
+        AuditService::log('ADMIN_IMPERSONATE_USER', $req->user['userId'] ?? 0, $req->ip, [
+            'targetUserId' => $userId,
+            'targetEmail'  => $user['email'],
+        ]);
+
+        Response::json([
+            'success' => true,
+            'token'   => $token,
+            'user'    => $user,
+        ]);
+    }
+
     public function getUserSharedDrives(Request $req): void
     {
         $userId = (int)($req->params['id'] ?? 0);

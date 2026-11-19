@@ -6,7 +6,7 @@ import {
   LogOut, Trash2, MoreHorizontal, UserCircle2, ChevronLeft,
   ChevronRight, Filter, UserPlus, X, Loader2, Download, Mail, Phone,
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
-  Users as UsersIcon, KeyRound,
+  Users as UsersIcon, KeyRound, Eye,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
   ChevronDown, Check, ReceiptText,
 } from "lucide-react";
@@ -42,6 +42,7 @@ import AdminRightsModal from "@/components/admin/AdminRightsModal";
 import { RenewalFollowupModal } from "@/components/admin/RenewalFollowupModal";
 import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
+import UserPortalDrawer from "@/components/admin/UserPortalDrawer";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -306,6 +307,7 @@ export default function UsersPage() {
   const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
   const [userTransactionsModal, setUserTransactionsModal] = useState<User | null>(null);
   const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
+  const [viewUserPortal, setViewUserPortal] = useState<User | null>(null);
   const [markRenewedUser, setMarkRenewedUser] = useState<User | null>(null);
   const [manageAdminRightsModal, setManageAdminRightsModal] = useState<User | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);
@@ -997,6 +999,13 @@ export default function UsersPage() {
                           )}
                           {user.role !== "DISTRIBUTOR" && (
                             <>
+                              <DropdownMenuItem
+                                className="gap-2 text-xs cursor-pointer font-bold text-blue-600 focus:text-blue-600 focus:bg-blue-50 dark:focus:bg-blue-950/40"
+                                onClick={() => setViewUserPortal(user)}
+                              >
+                                <Eye className="w-3.5 h-3.5 text-blue-600" /> View User Portal
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
                               {can("renewals", "view") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
                                   <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up
@@ -1292,6 +1301,13 @@ export default function UsersPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* User Portal Impersonation Drawer */}
+      <AnimatePresence>
+        {viewUserPortal && (
+          <UserPortalDrawer user={viewUserPortal} onClose={() => setViewUserPortal(null)} />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
