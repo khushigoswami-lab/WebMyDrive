@@ -371,20 +371,46 @@ class AdminController
                     : ($u['wasReferred'] ? 'User Referral' : 'Direct'),
             ];
         }
+        // Build lookup of user storage by lowercase email for distributors sharing the same mailbox
+        $userStorageByEmail = [];
+        foreach ($users as $u) {
+            $e = strtolower(trim((string)$u['email']));
+            if ($e !== '') {
+                $rawUStorage   = (int) ($u['storageUsed'] ?? 0);
+                $sharedDBytes  = (int) ($u['calculatedSharedDrivesStorage'] ?? $u['sharedDrivesStorage'] ?? 0);
+                $sharedDCount  = (int) ($u['calculatedSharedDrivesCount'] ?? $u['sharedDrivesCount'] ?? 0);
+                $planGbVal     = (int) ($u['planStorageGB'] ?? 0);
+                $uLimit        = (int) ($u['storageLimit'] ?: ($planGbVal > 0 ? $planGbVal * 1024 * 1024 * 1024 : 500 * 1024 * 1024 * 1024));
+                $userStorageByEmail[$e] = [
+                    'storageUsed'         => max($rawUStorage, $rawUStorage + $sharedDBytes),
+                    'storageLimit'        => $uLimit,
+                    'sharedDrivesCount'   => $sharedDCount,
+                    'sharedDrivesStorage' => $sharedDBytes,
+                ];
+            }
+        }
+
         foreach ($distributors as $d) {
+            $dEmail = strtolower(trim((string)($d['email'] ?? '')));
+            $dStorage = $userStorageByEmail[$dEmail] ?? null;
             $combined[] = [
-                'id'           => (int) $d['id'] + 1000000,
-                'name'         => $d['name'],
-                'email'        => $d['email'],
-                'role'         => 'DISTRIBUTOR',
-                'walletBalance'=> (float) $d['walletBalance'],
-                'referralCode' => $d['referralCode'],
-                'plan'         => $d['tier'],
-                'planMismatch' => false,
-                'status'       => $d['status'],
-                'createdAt'    => $d['createdAt'],
-                'distributorId'=> (int) $d['id'],
-                'source'       => 'Distributor',
+                'id'                  => (int) $d['id'] + 1000000,
+                'name'                => $d['name'],
+                'email'               => $d['email'],
+                'role'                => 'DISTRIBUTOR',
+                'walletBalance'       => (float) $d['walletBalance'],
+                'referralCode'        => $d['referralCode'],
+                'plan'                => $d['tier'],
+                'planMismatch'        => false,
+                'storageUsed'         => $dStorage['storageUsed'] ?? 0,
+                'storageLimit'        => $dStorage['storageLimit'] ?? (500 * 1024 * 1024 * 1024),
+                'storagePercent'      => !empty($dStorage['storageLimit']) ? round(($dStorage['storageUsed'] / $dStorage['storageLimit']) * 100, 2) : 0,
+                'sharedDrivesCount'   => $dStorage['sharedDrivesCount'] ?? 0,
+                'sharedDrivesStorage' => $dStorage['sharedDrivesStorage'] ?? 0,
+                'status'              => $d['status'],
+                'createdAt'           => $d['createdAt'],
+                'distributorId'       => (int) $d['id'],
+                'source'              => 'Distributor',
             ];
         }
 
