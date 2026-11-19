@@ -31,6 +31,7 @@ import {
     Headset,
     Phone,
     ArrowRight,
+    ReceiptText,
 } from "lucide-react";
 import {
     Dialog,
@@ -450,7 +451,7 @@ export default function UserDashboard() {
                     )}
 
                     {/* Quick Stats */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                         {/* Storage Used — real data */}
                         <Card className="border-border shadow-sm hover:shadow-md transition-shadow h-full">
                             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -479,6 +480,24 @@ export default function UserDashboard() {
                                 )}
                             </CardContent>
                         </Card>
+
+                        {/* Transaction History & Billing */}
+                        <Link to="/user/billing" className="block group h-full">
+                            <Card className="border-border shadow-sm hover:shadow-md transition-all h-full cursor-pointer group-hover:border-primary/60">
+                                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                                    <CardTitle className="text-sm font-medium text-muted-foreground">Plan & Billing</CardTitle>
+                                    <ReceiptText className="h-4 w-4 text-emerald-500" />
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="text-base font-bold text-foreground group-hover:text-primary transition-colors flex items-center gap-1 truncate">
+                                        {currentPlanName || "Active Plan"}
+                                    </p>
+                                    <p className="text-xs text-primary font-semibold mt-2 flex items-center gap-1 group-hover:underline">
+                                        Transaction History <ArrowRight className="w-3 h-3" />
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        </Link>
 
                         {/* 2FA Security card — always rendered so the 3-card grid stays fixed */}
                         <div onClick={() => twoFAProvisioned && setShow2FAModal(true)} className="block group cursor-pointer h-full select-none">

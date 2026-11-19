@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Loader2, Zap, AlertCircle, CalendarClock, ShieldCheck, CheckCircle2, Clock, Wallet, Tag, TrendingUp, TrendingDown, ArrowRightLeft, FileText, Download, Sparkles, Check } from "lucide-react";
+import { Loader2, Zap, AlertCircle, CalendarClock, ShieldCheck, CheckCircle2, Clock, Wallet, Tag, TrendingUp, TrendingDown, ArrowRightLeft, FileText, Download, Sparkles, Check, ReceiptText } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import UserLayout from "@/components/user/UserLayout";
@@ -659,13 +659,13 @@ export default function UserBilling() {
                 </Card>
 
                 {/* Invoices (Merged Unified Card) */}
-                <Card className="border-border shadow-sm">
+                <Card className="border-border shadow-sm" id="transactions">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2">
-                            <FileText className="w-5 h-5 text-primary" />
-                            Invoices
+                            <ReceiptText className="w-5 h-5 text-primary" />
+                            Transaction History & Invoices
                         </CardTitle>
-                        <CardDescription>Download your GST invoices and view payment records</CardDescription>
+                        <CardDescription>View your complete billing records, transaction status, and download official GST tax invoices</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {pageLoading ? (

@@ -1,0 +1,498 @@
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  ReceiptText,
+  Download,
+  Loader2,
+  Copy,
+  Check,
+  Search,
+  ExternalLink,
+  Calendar,
+  CreditCard,
+  Building2,
+  FileText,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
+import { api, getApiUrl } from "@/lib/api";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+interface InvoiceRecord {
+  id: number;
+  orderId?: number | string | null;
+  invoiceNumber: string;
+  invoiceDate: string;
+  dueDate?: string | null;
+  paymentDate?: string | null;
+  expiryDate?: string | null;
+  renewalDate?: string | null;
+  planName?: string | null;
+  itemDetails?: string | null;
+  baseAmount?: number | string | null;
+  gstAmount?: number | string | null;
+  totalAmount: number | string;
+  currency?: string | null;
+  status: "PAID" | "PENDING" | "CANCELLED" | "VOID" | string;
+  source?: string | null;
+  notes?: string | null;
+  createdAt?: string | null;
+  hasPdf?: number | boolean;
+}
+
+interface UserTransactionsModalProps {
+  open: boolean;
+  user: {
+    id: number;
+    name?: string | null;
+    email: string;
+    organizationUnit?: string | null;
+    planName?: string | null;
+  } | null;
+  onClose: () => void;
+}
+
+function formatMoney(amount: number | string | null | undefined): string {
+  const num = Number(amount) || 0;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num);
+}
+
+function formatDate(dateStr?: string | null): string {
+  if (!dateStr) return "—";
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+export default function UserTransactionsModal({
+  open,
+  user,
+  onClose,
+}: UserTransactionsModalProps) {
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "PENDING">("ALL");
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
+
+  const fetchInvoices = async () => {
+    if (!user?.id) return;
+    setLoading(true);
+    try {
+      const res = await api.get(`/admin/invoices/user/${user.id}`);
+      if (res && Array.isArray(res.invoices)) {
+        setInvoices(res.invoices);
+      } else {
+        setInvoices([]);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to load user transactions");
+      setInvoices([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open && user?.id) {
+      setSearch("");
+      setStatusFilter("ALL");
+      fetchInvoices();
+    } else {
+      setInvoices([]);
+    }
+  }, [open, user?.id]);
+
+  const handleCopy = (text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedNumber(text);
+    toast.success(`Copied: ${text}`);
+    setTimeout(() => setCopiedNumber(null), 2000);
+  };
+
+  const handleDownloadPdf = async (inv: InvoiceRecord) => {
+    setDownloadingId(inv.id);
+    try {
+      const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+      const url = getApiUrl(`/invoices/download/${inv.id}`);
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || "Failed to download PDF invoice");
+      }
+
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      const cleanInvNum = (inv.invoiceNumber || `invoice_${inv.id}`).replace(/[^A-Za-z0-9_\-]/g, "_");
+      a.download = `${cleanInvNum}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      toast.success(`Downloaded ${inv.invoiceNumber || "Invoice"}`);
+    } catch (err: any) {
+      toast.error(err.message || "Could not download invoice PDF");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  // KPI Calculations
+  const stats = useMemo(() => {
+    const totalCount = invoices.length;
+    let totalBilled = 0;
+    let totalPaid = 0;
+    let pendingCount = 0;
+
+    invoices.forEach((inv) => {
+      const amt = Number(inv.totalAmount) || 0;
+      totalBilled += amt;
+      const st = (inv.status || "").toUpperCase();
+      if (st === "PAID") {
+        totalPaid += amt;
+      } else if (st === "PENDING" || st === "UNPAID") {
+        pendingCount++;
+      }
+    });
+
+    return { totalCount, totalBilled, totalPaid, pendingCount };
+  }, [invoices]);
+
+  // Filtered List
+  const filteredInvoices = useMemo(() => {
+    return invoices.filter((inv) => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        (inv.invoiceNumber && inv.invoiceNumber.toLowerCase().includes(q)) ||
+        (inv.planName && inv.planName.toLowerCase().includes(q)) ||
+        (inv.itemDetails && inv.itemDetails.toLowerCase().includes(q)) ||
+        (inv.notes && inv.notes.toLowerCase().includes(q));
+
+      const st = (inv.status || "").toUpperCase();
+      let matchesStatus = true;
+      if (statusFilter === "PAID") {
+        matchesStatus = st === "PAID";
+      } else if (statusFilter === "PENDING") {
+        matchesStatus = st === "PENDING" || st === "UNPAID";
+      }
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [invoices, search, statusFilter]);
+
+  if (!user) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
+        {/* Header */}
+        <DialogHeader className="p-6 pb-4 border-b border-border bg-surface-2/30 shrink-0">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <DialogTitle className="text-xl font-bold flex items-center gap-2.5 text-foreground font-display">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <ReceiptText className="w-5 h-5" />
+                </div>
+                <span>Transaction & Invoice History</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
+                <span className="font-semibold text-foreground">{user.name || "User"}</span>
+                <span>•</span>
+                <span className="font-mono text-primary">{user.email}</span>
+                {user.planName && (
+                  <>
+                    <span>•</span>
+                    <span className="px-2 py-0.5 rounded-full bg-surface-3 text-[11px] font-medium text-foreground">
+                      {user.planName}
+                    </span>
+                  </>
+                )}
+              </DialogDescription>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchInvoices}
+              disabled={loading}
+              className="gap-1.5 text-xs h-8 shrink-0"
+              title="Refresh transaction history"
+            >
+              <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin text-primary")} />
+              <span>Refresh</span>
+            </Button>
+          </div>
+
+          {/* Quick KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                Total Invoices
+              </span>
+              <p className="text-lg font-black text-foreground font-display mt-0.5">
+                {stats.totalCount}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                Total Billed
+              </span>
+              <p className="text-lg font-black text-foreground font-display mt-0.5">
+                {formatMoney(stats.totalBilled)}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 shadow-2xs">
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
+                Total Paid
+              </span>
+              <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-display mt-0.5">
+                {formatMoney(stats.totalPaid)}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                Pending Payments
+              </span>
+              <p
+                className={cn(
+                  "text-lg font-black font-display mt-0.5",
+                  stats.pendingCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"
+                )}
+              >
+                {stats.pendingCount}
+              </p>
+            </div>
+          </div>
+        </DialogHeader>
+
+        {/* Toolbar: Search + Filter Tabs */}
+        <div className="p-4 px-6 border-b border-border bg-surface-1/40 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search invoice #, plan..."
+              className="h-8 pl-8 text-xs bg-surface-2/60 border-border"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 p-0.5 bg-surface-2 rounded-lg border border-border/70 self-stretch sm:self-auto">
+            {(
+              [
+                { id: "ALL", label: "All" },
+                { id: "PAID", label: "Paid" },
+                { id: "PENDING", label: "Pending" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={cn(
+                  "px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                  statusFilter === tab.id
+                    ? "bg-card text-foreground shadow-xs border border-border/60"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Table Content */}
+        <div className="flex-1 overflow-y-auto p-6 min-h-[260px]">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground">
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <p className="text-xs font-medium">Fetching transaction ledger & invoices…</p>
+            </div>
+          ) : filteredInvoices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 text-center p-6 rounded-2xl border border-dashed border-border bg-surface-2/30">
+              <div className="w-12 h-12 rounded-2xl bg-surface-3 flex items-center justify-center text-muted-foreground mb-3">
+                <FileText className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-bold text-foreground">No Transactions Found</h4>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                {search || statusFilter !== "ALL"
+                  ? "No invoices match your current search or status filter."
+                  : "No billing transactions or invoices have been recorded for this user yet."}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border overflow-hidden bg-surface-1 shadow-2xs">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border bg-surface-2/70 text-muted-foreground font-semibold">
+                    <th className="py-2.5 px-3.5">Invoice #</th>
+                    <th className="py-2.5 px-3.5">Date</th>
+                    <th className="py-2.5 px-3.5">Plan / Description</th>
+                    <th className="py-2.5 px-3.5 text-right">Taxable</th>
+                    <th className="py-2.5 px-3.5 text-right">GST (18%)</th>
+                    <th className="py-2.5 px-3.5 text-right font-bold text-foreground">Total Paid</th>
+                    <th className="py-2.5 px-3.5 text-center">Status</th>
+                    <th className="py-2.5 px-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {filteredInvoices.map((inv) => {
+                    const st = (inv.status || "").toUpperCase();
+                    const isPaid = st === "PAID";
+                    const isPending = st === "PENDING" || st === "UNPAID";
+                    const isVoid = st === "CANCELLED" || st === "VOID";
+
+                    return (
+                      <tr
+                        key={inv.id}
+                        className="hover:bg-surface-2/40 transition-colors group"
+                      >
+                        {/* Invoice # */}
+                        <td className="py-3 px-3.5 font-mono font-bold text-foreground">
+                          <div className="flex items-center gap-1.5">
+                            <span>{inv.invoiceNumber || `#${inv.id}`}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(inv.invoiceNumber || String(inv.id))}
+                              className="text-muted-foreground hover:text-foreground transition-colors p-1"
+                              title="Copy Invoice Number"
+                            >
+                              {copiedNumber === (inv.invoiceNumber || String(inv.id)) ? (
+                                <Check className="w-3 h-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                              )}
+                            </button>
+                          </div>
+                          {inv.source && (
+                            <span className="text-[10px] uppercase font-mono font-normal text-muted-foreground">
+                              {inv.source}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Date */}
+                        <td className="py-3 px-3.5 text-muted-foreground whitespace-nowrap">
+                          <div>{formatDate(inv.invoiceDate || inv.createdAt)}</div>
+                          {inv.paymentDate && inv.paymentDate !== inv.invoiceDate && (
+                            <span className="text-[10px] text-muted-foreground/80 block">
+                              Paid {formatDate(inv.paymentDate)}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Plan Name */}
+                        <td className="py-3 px-3.5 max-w-[200px]">
+                          <p className="font-semibold text-foreground truncate">
+                            {inv.planName || "Cloud Storage"}
+                          </p>
+                          {inv.itemDetails && inv.itemDetails !== inv.planName && (
+                            <p className="text-[11px] text-muted-foreground truncate" title={inv.itemDetails}>
+                              {inv.itemDetails}
+                            </p>
+                          )}
+                        </td>
+
+                        {/* Base Amount */}
+                        <td className="py-3 px-3.5 text-right font-mono text-muted-foreground">
+                          {inv.baseAmount ? formatMoney(inv.baseAmount) : "—"}
+                        </td>
+
+                        {/* GST Amount */}
+                        <td className="py-3 px-3.5 text-right font-mono text-muted-foreground">
+                          {inv.gstAmount ? formatMoney(inv.gstAmount) : "—"}
+                        </td>
+
+                        {/* Total Amount */}
+                        <td className="py-3 px-3.5 text-right font-mono font-bold text-foreground text-sm">
+                          {formatMoney(inv.totalAmount)}
+                        </td>
+
+                        {/* Status Badge */}
+                        <td className="py-3 px-3.5 text-center whitespace-nowrap">
+                          <span
+                            className={cn(
+                              "inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider border",
+                              isPaid
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                                : isPending
+                                ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                                : isVoid
+                                ? "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25"
+                                : "bg-surface-3 text-muted-foreground border-border"
+                            )}
+                          >
+                            {inv.status || "UNKNOWN"}
+                          </span>
+                        </td>
+
+                        {/* Download PDF Action */}
+                        <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadPdf(inv)}
+                            disabled={downloadingId === inv.id}
+                            className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                            title="Download official GST tax invoice PDF"
+                          >
+                            {downloadingId === inv.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                            <span className="hidden sm:inline">PDF</span>
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 px-6 border-t border-border bg-surface-2/40 flex items-center justify-between shrink-0">
+          <p className="text-xs text-muted-foreground">
+            Official GST tax invoices aligned with Zoho Books.
+          </p>
+          <Button variant="default" size="sm" onClick={onClose} className="px-5 text-xs h-8">
+            Close
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

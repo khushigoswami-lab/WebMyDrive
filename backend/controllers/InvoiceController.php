@@ -204,13 +204,13 @@ class InvoiceController
         $user['lastName']  = $parts[1] ?? '';
 
         $rows = Database::query(
-            'SELECT id, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
+            'SELECT id, orderId, invoiceNumber, invoiceDate, dueDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, notes, createdAt,
                     CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf
              FROM `invoices`
              WHERE userId = :uid
-             ORDER BY invoiceDate DESC',
+             ORDER BY invoiceDate DESC, id DESC',
             [':uid' => $targetUserId]
         );
 

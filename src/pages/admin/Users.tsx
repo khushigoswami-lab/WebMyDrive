@@ -8,7 +8,7 @@ import {
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
   Users as UsersIcon, KeyRound,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
-  ChevronDown, Check,
+  ChevronDown, Check, ReceiptText,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ import AdminEmailForwardingModal from "@/components/admin/AdminEmailForwardingMo
 import AdminRightsModal from "@/components/admin/AdminRightsModal";
 import { RenewalFollowupModal } from "@/components/admin/RenewalFollowupModal";
 import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
+import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
 import { APP_DOMAIN } from "@/lib/api-config";
 
 interface User {
@@ -303,6 +304,7 @@ export default function UsersPage() {
   const [emailForwardingModal, setEmailForwardingModal] = useState<User | null>(null);
   const [userSharedDrivesModal, setUserSharedDrivesModal] = useState<User | null>(null);
   const [userAuditLogsModal, setUserAuditLogsModal] = useState<User | null>(null);
+  const [userTransactionsModal, setUserTransactionsModal] = useState<User | null>(null);
   const [renewalUserModal, setRenewalUserModal] = useState<User | null>(null);
   const [markRenewedUser, setMarkRenewedUser] = useState<User | null>(null);
   const [manageAdminRightsModal, setManageAdminRightsModal] = useState<User | null>(null);
@@ -1003,6 +1005,10 @@ export default function UsersPage() {
                             <History className="w-3.5 h-3.5" /> User Audit Logs
                           </DropdownMenuItem>
 
+                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-medium" onClick={() => setUserTransactionsModal(user)}>
+                            <ReceiptText className="w-3.5 h-3.5" /> View Transactions & Invoices
+                          </DropdownMenuItem>
+
                           {isSuperAdmin && user.role !== "ADMIN" && user.role !== "SUPERADMIN" && (
                             <DropdownMenuItem
                               className="gap-2 text-xs cursor-pointer text-violet-600 focus:text-violet-600 font-medium"
@@ -1160,6 +1166,12 @@ export default function UsersPage() {
         open={!!userAuditLogsModal}
         user={userAuditLogsModal}
         onClose={() => setUserAuditLogsModal(null)}
+      />
+
+      <UserTransactionsModal
+        open={!!userTransactionsModal}
+        user={userTransactionsModal}
+        onClose={() => setUserTransactionsModal(null)}
       />
 
       <RenewalFollowupModal
