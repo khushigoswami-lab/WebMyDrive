@@ -985,6 +985,15 @@ export default function UsersPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="bg-card border-border w-56">
+                          {/* View Portal for all accounts */}
+                          <DropdownMenuItem
+                            className="gap-2 text-xs cursor-pointer font-bold text-blue-600 focus:text-blue-600 focus:bg-blue-50 dark:focus:bg-blue-950/40"
+                            onClick={() => setViewUserPortal(user)}
+                          >
+                            <Eye className="w-3.5 h-3.5 text-blue-600" /> View Portal
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+
                           {/* Superadmin: Configure Admin Rights & Permissions */}
                           {isSuperAdmin && user.role === "ADMIN" && (
                             <>
@@ -999,13 +1008,6 @@ export default function UsersPage() {
                           )}
                           {user.role !== "DISTRIBUTOR" && (
                             <>
-                              <DropdownMenuItem
-                                className="gap-2 text-xs cursor-pointer font-bold text-blue-600 focus:text-blue-600 focus:bg-blue-50 dark:focus:bg-blue-950/40"
-                                onClick={() => setViewUserPortal(user)}
-                              >
-                                <Eye className="w-3.5 h-3.5 text-blue-600" /> View User Portal
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
                               {can("renewals", "view") && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer font-semibold text-primary" onClick={() => setRenewalUserModal(user)}>
                                   <CalendarClock className="w-3.5 h-3.5 text-primary" /> Renewal & Follow-up

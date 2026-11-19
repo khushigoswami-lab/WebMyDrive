@@ -5945,7 +5945,27 @@ class AdminController
         $userId = (int) ($req->params['id'] ?? 0);
         $page   = strtolower((string) ($req->query['page'] ?? 'dashboard'));
 
-        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        $user = null;
+        if ($userId > 1000000) {
+            $distId = $userId - 1000000;
+            $dist = Database::queryOne('SELECT * FROM `Distributor` WHERE id = :id', [':id' => $distId]);
+            if (!$dist) Response::error('Distributor not found', 404);
+            $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $dist['email']]);
+            if (!$user) {
+                $user = [
+                    'id'            => $userId,
+                    'name'          => $dist['name'],
+                    'email'         => $dist['email'],
+                    'role'          => 'DISTRIBUTOR',
+                    'walletBalance' => (float) $dist['walletBalance'],
+                    'referralCode'  => $dist['referralCode'],
+                    'storageUsed'   => 0,
+                    'storageLimit'  => 500 * 1024 * 1024 * 1024,
+                ];
+            }
+        } else {
+            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        }
         if (!$user) Response::error('User not found', 404);
 
         $ws = Database::queryOne(
@@ -5954,7 +5974,7 @@ class AdminController
              LEFT JOIN `Plan` p ON p.id = w.planId
              WHERE w.userId = :uid
              ORDER BY w.createdAt DESC LIMIT 1',
-            [':uid' => $userId]
+            [':uid' => $user['id'] ?? $userId]
         );
 
         $wsEmail = $ws['workspaceEmail'] ?? $user['email'];
@@ -5965,7 +5985,7 @@ class AdminController
                 $drives  = GoogleWorkspaceService::getSharedDrives($wsEmail);
                 $orders  = Database::query(
                     'SELECT id, amount, status, createdAt FROM `Order` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 5',
-                    [':uid' => $userId]
+                    [':uid' => $user['id'] ?? $userId]
                 );
                 Response::json([
                     'user' => [
@@ -6002,15 +6022,15 @@ class AdminController
                     'SELECT o.*, p.name AS planName FROM `Order` o
                      LEFT JOIN `Plan` p ON p.id = o.planId
                      WHERE o.userId = :uid ORDER BY o.createdAt DESC',
-                    [':uid' => $userId]
+                    [':uid' => $user['id'] ?? $userId]
                 );
                 $invoices = Database::query(
                     'SELECT * FROM `invoices` WHERE user_id = :uid ORDER BY created_at DESC',
-                    [':uid' => $userId]
+                    [':uid' => $user['id'] ?? $userId]
                 );
                 $walletTxs = Database::query(
                     'SELECT * FROM `WalletTransaction` WHERE userId = :uid ORDER BY createdAt DESC LIMIT 50',
-                    [':uid' => $userId]
+                    [':uid' => $user['id'] ?? $userId]
                 );
                 Response::json([
                     'orders'    => $orders ?? [],
@@ -6036,7 +6056,7 @@ class AdminController
             case 'referrals':
                 $referees = Database::query(
                     'SELECT id, name, email, createdAt FROM `User` WHERE id IN (SELECT refereeId FROM `ReferralLog` WHERE referrerId = :uid)',
-                    [':uid' => $userId]
+                    [':uid' => $user['id'] ?? $userId]
                 );
                 Response::json([
                     'referralCode' => $user['referralCode'],
@@ -6053,7 +6073,18 @@ class AdminController
     public function impersonateUser(Request $req): void
     {
         $userId = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT id, name, email, role FROM `User` WHERE id = :id', [':id' => $userId]);
+        $user = null;
+        if ($userId > 1000000) {
+            $distId = $userId - 1000000;
+            $dist = Database::queryOne('SELECT * FROM `Distributor` WHERE id = :id', [':id' => $distId]);
+            if (!$dist) Response::error('Distributor not found', 404);
+            $user = Database::queryOne('SELECT id, name, email, role FROM `User` WHERE email = :e', [':e' => $dist['email']]);
+            if (!$user) {
+                $user = ['id' => $userId, 'name' => $dist['name'], 'email' => $dist['email'], 'role' => 'DISTRIBUTOR'];
+            }
+        } else {
+            $user = Database::queryOne('SELECT id, name, email, role FROM `User` WHERE id = :id', [':id' => $userId]);
+        }
         if (!$user) Response::error('User not found', 404);
 
         $token = JwtHelper::encode([
