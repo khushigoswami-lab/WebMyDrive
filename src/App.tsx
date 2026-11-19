@@ -40,6 +40,7 @@ import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
+import { UserShell } from "@/components/user/UserLayout";
 import UserFiles from "./pages/user/UserFiles";
 import UserBilling from "./pages/user/UserBilling";
 import UserPlans from "./pages/user/UserPlans";
@@ -167,6 +168,7 @@ const App = () => (
 
                 {/* ── USER Portal — auth-guarded ────────────────────────────────── */}
                 <Route path="/user" element={<Navigate to="/user/dashboard" replace />} />
+                <Route element={<UserShell />}>
                 <Route path="/user/dashboard" element={
                   <AuthGuard requiredRole="user" redirectTo="/login">
                     <UserDashboard />
@@ -202,6 +204,7 @@ const App = () => (
                     <UserAuditLogs />
                   </AuthGuard>
                 } />
+                </Route>
                 <Route path="/user/management" element={<Navigate to="/user/settings" replace />} />
                 {/* Catch-all for unknown /user/* paths */}
                 <Route path="/user/*" element={<Navigate to="/login" replace />} />

@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Link, useLocation, Navigate } from "react-router-dom";
+import { createContext, useContext, useState, useEffect } from "react";
+import { Link, useLocation, Navigate, Outlet } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Cloud,
@@ -21,6 +21,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { usePanelTheme } from "@/hooks/use-panel-theme";
 import { useUser } from "@/contexts/UserContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
@@ -39,8 +40,9 @@ const navItems = [
     { label: "Settings", href: "/user/settings", icon: Settings },
 ];
 
-export default function UserLayout({ children }: UserLayoutProps) {
+function UserLayoutFrame({ children }: UserLayoutProps) {
     const [collapsed, setCollapsed] = useState(false);
+    usePanelTheme();
     const [mobileOpen, setMobileOpen] = useState(false);
     const { isDark, toggleTheme } = useTheme();  // ← single global source
     const location = useLocation();
@@ -54,9 +56,14 @@ export default function UserLayout({ children }: UserLayoutProps) {
     }
 
     const handleLogout = () => {
+        localStorage.removeItem("token");
+        sessionStorage.removeItem("token");
+        localStorage.removeItem("wmd_dist_token");
+        localStorage.removeItem("wmd_user_token");
         sessionStorage.removeItem("wmd_user_auth");
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
+        sessionStorage.removeItem("wmd_admin_auth");
         localStorage.removeItem("wmd_pending_ref");
         window.location.href = `${import.meta.env.BASE_URL}login`;
     };
@@ -70,7 +77,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
         .slice(0, 2)
         .toUpperCase() || "U";
 
-    function NavItem({ item, mobile = false }: { item: typeof navItems[0]; mobile?: boolean }) {
+    function renderNavItem(item: typeof navItems[0], mobile = false) {
         const isActive = location.pathname === item.href;
         const btn = (
             <Link
@@ -80,11 +87,11 @@ export default function UserLayout({ children }: UserLayoutProps) {
                     "relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150",
                     collapsed && !mobile ? "justify-center" : "justify-start",
                     isActive
-                        ? "bg-primary/10 text-primary before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-5 before:w-0.5 before:rounded-full before:bg-primary"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        ? "bg-gradient-to-r from-primary to-primary/80 text-white shadow-md shadow-primary/30"
+                        : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
                 )}
             >
-                <item.icon className={cn("w-5 h-5 shrink-0", isActive ? "text-primary" : "")} />
+                <item.icon className={cn("w-5 h-5 shrink-0", isActive ? "text-white" : "")} />
                 {(!collapsed || mobile) && <span className="truncate">{item.label}</span>}
             </Link>
         );
@@ -99,7 +106,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
         return btn;
     }
 
-    function SidebarContent({ mobile = false }: { mobile?: boolean }) {
+    function renderSidebarContent(mobile = false) {
         return (
             <>
                 {/* Logo header */}
@@ -108,12 +115,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
                     collapsed && !mobile ? "justify-center" : "justify-between"
                 )}>
                     <div className={cn("flex items-center gap-2 text-primary font-bold text-lg min-w-0", collapsed && !mobile && "justify-center")}>
-                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-6 h-6 object-contain shrink-0" />
-                        {(!collapsed || mobile) && (
-                            <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="truncate text-base">
-                                WebMyDrive
-                            </motion.span>
-                        )}
+                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-7 h-7 object-contain shrink-0" />
                     </div>
                     {!mobile && !collapsed && (
                         <Tooltip>
@@ -139,7 +141,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
 
                 {/* Nav */}
                 <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
-                    {navItems.map(item => <NavItem key={item.href} item={item} mobile={mobile} />)}
+                    {navItems.map(item => <div key={item.href}>{renderNavItem(item, mobile)}</div>)}
                 </nav>
 
                 {/* User footer */}
@@ -166,7 +168,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
                         {(!collapsed || mobile) && (
                             <div className="flex-1 min-w-0">
                                 <p className="text-xs font-semibold text-foreground truncate">{user?.name || user?.email || "User"}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">{user?.plan || "Standard"} Plan</p>
+                                <p className="text-[10px] text-muted-foreground truncate">{user?.workspace?.plan?.name || (user?.plan ? `${user.plan} Plan` : "Standard Plan")}</p>
                             </div>
                         )}
                     </div>
@@ -198,18 +200,27 @@ export default function UserLayout({ children }: UserLayoutProps) {
             <motion.aside
                 animate={{ width: collapsed ? 64 : 240 }}
                 transition={{ type: "spring", bounce: 0, duration: 0.3 }}
-                className="hidden lg:flex flex-col bg-card border-r border-border h-screen sticky top-0 z-30 shrink-0 overflow-hidden"
+                className="hidden lg:flex flex-col brand-accent-top bg-gradient-to-b from-card to-surface-2 border-r border-border h-screen sticky top-0 z-30 shrink-0 overflow-hidden"
             >
-                <SidebarContent />
+                {renderSidebarContent()}
             </motion.aside>
 
             {/* Main */}
             <main className="flex-1 flex flex-col min-h-screen min-w-0">
 
                 {/* Desktop Top Bar */}
-                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card sticky top-0 z-20 gap-3">
+                <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 sticky top-0 z-20 gap-3">
 
 
+
+                    {(user?.role === "admin" || user?.role === "superadmin" || sessionStorage.getItem("wmd_admin_auth") === "true") && (
+                        <Link
+                            to="/admin/dashboard"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors mr-auto"
+                        >
+                            <ChevronLeft className="w-3.5 h-3.5" /> Admin Console
+                        </Link>
+                    )}
 
                     <PanelSwitcher currentPanel="user" />
 
@@ -222,8 +233,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
                 {/* Mobile Top Bar — SINGLE theme toggle lives here */}
                 <header className="lg:hidden h-14 bg-card border-b border-border flex items-center justify-between px-4 sticky top-0 z-20">
                     <div className="flex items-center gap-2 text-primary font-bold">
-                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="WebMyDrive" className="w-5 h-5 object-contain" />
-                        <span className="text-sm">WebMyDrive</span>
+                        <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-6 h-6 object-contain" />
                     </div>
                     <div className="flex items-center gap-1">
 
@@ -234,7 +244,7 @@ export default function UserLayout({ children }: UserLayoutProps) {
                     </div>
                 </header>
 
-                <main className="flex-1 overflow-y-auto bg-surface-2 p-4 relative">
+                <main className="flex-1 overflow-y-auto app-canvas p-4 md:p-6 lg:p-8 relative">
                     {children}
                 </main>
             </main>
@@ -243,10 +253,30 @@ export default function UserLayout({ children }: UserLayoutProps) {
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
                 <SheetContent side="left" className="w-[80vw] sm:w-[300px] p-0">
                     <div className="flex flex-col h-full bg-card">
-                        <SidebarContent mobile />
+                        {renderSidebarContent(true)}
                     </div>
                 </SheetContent>
             </Sheet>
         </div>
+    );
+}
+
+// When rendered inside <UserShell>, page-level <UserLayout> wrappers become pass-through so the
+// sidebar/header persist across navigation instead of remounting (which made the logo flicker).
+const UserShellContext = createContext(false);
+
+export default function UserLayout({ children }: UserLayoutProps) {
+    const insideShell = useContext(UserShellContext);
+    if (insideShell) return <>{children}</>;
+    return <UserLayoutFrame>{children}</UserLayoutFrame>;
+}
+
+export function UserShell() {
+    return (
+        <UserLayoutFrame>
+            <UserShellContext.Provider value={true}>
+                <Outlet />
+            </UserShellContext.Provider>
+        </UserLayoutFrame>
     );
 }
