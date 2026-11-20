@@ -3801,15 +3801,31 @@ class AdminController
             if (trim($line) === '') continue;
             $row = str_getcsv($line);
 
-            $rawEmail       = strtolower(trim($getVal(['email', 'username', 'workspaceemail', 'gsuitemail', 'googlemailid'])));
-            $name           = $getVal(['name', 'fullname', 'customername']);
+            $rawEmail       = strtolower(trim($getVal(['email', 'username', 'workspaceemail', 'gsuitemail', 'googlemailid', 'invoiceemail'])));
+            $firstName      = $getVal(['firstname', 'fname', 'first']);
+            $lastName       = $getVal(['lastname', 'lname', 'last']);
+            $name           = $getVal(['name', 'fullname', 'customername', 'accountowner'])
+                              ?: trim("$firstName $lastName")
+                              ?: '';
             $recoveryEmail  = $getVal(['recoveryemail', 'personalemail', 'backupemail', 'alternativeemail']);
-            $recoveryPhone  = $getVal(['recoveryphone', 'phone', 'mobile', 'contactnumber', 'phonenumber']);
-            $planName       = $getVal(['planname', 'plan', 'storagePlan', 'subscriptionplan']);
+            $mobilePhone    = $getVal(['mobilephone', 'mobile', 'phone', 'recoveryphone', 'contactnumber', 'phonenumber']);
+            $whatsapp       = $getVal(['whatsapp', 'whatsappnumber']);
+            $companyName    = $getVal(['companyname', 'company', 'organization', 'businessname']);
+            $gstNumber      = $getVal(['gstnumber', 'gst', 'gstin', 'gstno']);
+            $planName       = $getVal(['planname', 'plan', 'storageplan', 'subscriptionplan']);
+            $billingPeriod  = strtolower($getVal(['billingperiod', 'billing', 'period', 'subscriptiontype'])) ?: 'yearly';
+            $baseAmount     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
+            $gstAmount      = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
+            $totalAmountStr = $getVal(['totalamount', 'total', 'amount', 'lastpaymentamount', 'paymentamount']);
             $activationDate = $getVal(['activationdate', 'joindate', 'startdate', 'createdate']);
             $lastPayDate    = $getVal(['lastpaymentdate', 'paymentdate', 'lastpaid', 'lastpaydate']);
-            $lastPayAmt     = $getVal(['lastpaymentamount', 'paymentamount', 'amount', 'lastamount']);
+            $lastPayAmt     = $totalAmountStr;  // alias for compatibility
             $renewalDate    = $getVal(['renewaldate', 'nextrenewal', 'renewaldue', 'nextrenewdate', 'renewal']);
+            $billingAddress = $getVal(['billingaddress', 'address', 'streetaddress']);
+            $city           = $getVal(['city', 'billingcity']);
+            $stateVal       = $getVal(['state', 'billingstate', 'province']);
+            $country        = $getVal(['country', 'billingcountry']) ?: 'India';
+            $zipCode        = $getVal(['zipcode', 'pincode', 'postalcode', 'zip']);
             $status         = strtoupper($getVal(['status', 'accountstatus'])) ?: 'ACTIVE';
             $password       = $getVal(['password', 'custompassword', 'initialpassword']);
             $notes          = $getVal(['notes', 'note', 'remarks', 'comment']);
@@ -3846,14 +3862,27 @@ class AdminController
             $payDate = $lastPayDate    ? date('Y-m-d', strtotime($lastPayDate))    : $actDate;
             $renDate = $renewalDate    ? date('Y-m-d', strtotime($renewalDate))
                                        : date('Y-m-d', strtotime($payDate . ' +1 year'));
-            $payAmt  = $lastPayAmt ? (float) preg_replace('/[^\d.]/', '', $lastPayAmt) : 0;
+            $totalRaw = (float) preg_replace('/[^\d.]/', '', $totalAmountStr ?: '0');
+            $baseRaw  = $baseAmount ? (float) preg_replace('/[^\d.]/', '', $baseAmount) : 0;
+            $gstRaw   = $gstAmount  ? (float) preg_replace('/[^\d.]/', '', $gstAmount)  : 0;
+            // Derive missing values
+            if ($totalRaw <= 0 && $baseRaw > 0) {
+                $totalRaw = round($baseRaw + $gstRaw, 2) ?: round($baseRaw * 1.18, 2);
+            }
+            if ($baseRaw <= 0 && $totalRaw > 0) {
+                $baseRaw = round($totalRaw / 1.18, 2);
+                $gstRaw  = round($totalRaw - $baseRaw, 2);
+            }
+            $payAmt  = $totalRaw;
 
             // Name / password
             $fullName  = $name ?: explode('@', $email)[0];
             $nameParts = explode(' ', $fullName, 2);
-            $firstName = $nameParts[0];
-            $lastName  = $nameParts[1] ?? '.';
-            $basePass  = preg_replace('/[^a-z0-9]/i', '', $firstName);
+            $fName = $firstName ?: ($nameParts[0] ?? $fullName);
+            $lName = $lastName  ?: ($nameParts[1] ?? '.');
+            $firstName = $fName;
+            $lastName  = $lName;
+            $basePass  = preg_replace('/[^a-z0-9]/i', '', $fName);
             $plain     = $password ?: (ucfirst(strtolower($basePass)) . date('Y') . '!');
             $hash      = password_hash($plain, PASSWORD_BCRYPT);
 
@@ -3890,7 +3919,7 @@ class AdminController
                         ':name'  => $fullName,
                         ':email' => $email,
                         ':rec'   => $recoveryEmail ?: null,
-                        ':phone' => $recoveryPhone ?: null,
+                        ':phone' => $mobilePhone ?: null,
                         ':hash'  => $hash,
                         ':code'  => $refCode,
                         ':act1'  => $actDate . ' 00:00:00',
@@ -3919,8 +3948,8 @@ class AdminController
                 // Record last payment as invoice if amount provided
                 if ($payAmt > 0) {
                     $invNum = 'INV-CSV-' . strtoupper(bin2hex(random_bytes(4)));
-                    $base   = round($payAmt / 1.18, 2);
-                    $gst    = round($payAmt - $base, 2);
+                    $base   = $baseRaw > 0 ? $baseRaw : round($payAmt / 1.18, 2);
+                    $gst    = $gstRaw  > 0 ? $gstRaw  : round($payAmt - $base, 2);
                     Database::insert(
                         'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
                          VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :notes, :createdBy)',
@@ -3935,7 +3964,12 @@ class AdminController
                             ':base'      => $base,
                             ':gst'       => $gst,
                             ':total'     => $payAmt,
-                            ':notes'     => $notes ?: 'Imported via Customer CSV',
+                            ':notes'     => implode(' | ', array_filter([
+                                $notes ?: 'Imported via Customer CSV',
+                                $companyName ? "Company: {$companyName}" : null,
+                                $gstNumber   ? "GST: {$gstNumber}"       : null,
+                                $billingAddress ? "Addr: {$billingAddress}, {$city}, {$stateVal} {$zipCode}" : null,
+                            ])),
                             ':createdBy' => $req->adminId ?? null,
                         ]
                     );

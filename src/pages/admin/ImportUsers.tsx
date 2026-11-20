@@ -1075,9 +1075,9 @@ export default function ImportUsersPage() {
     const today = new Date().toISOString().slice(0, 10);
     const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
     const csvContent =
-      "Email,Name,Recovery Email,Recovery Phone,Plan Name,Activation Date,Last Payment Date,Last Payment Amount,Renewal Date,Status,Password,Notes\n" +
-      `john@webmydrive.com,John Doe,john@gmail.com,+919876543210,Cloud Storage - 5 TB,${today},${today},4956,${nextYear},ACTIVE,,Annual subscription\n` +
-      `jane@webmydrive.com,Jane Smith,jane@gmail.com,+919876543211,Cloud Storage - 50 TB,${today},${today},8850,${nextYear},ACTIVE,,Renewal\n`;
+      "Email,First Name,Last Name,Mobile Phone,Recovery Email,WhatsApp,Company Name,GST Number,Plan Name,Billing Period,Base Amount,GST Amount,Total Amount,Activation Date,Last Payment Date,Renewal Date,Billing Address,City,State,Country,Zip Code,Status,Password,Notes\n" +
+      `john@webmydrive.com,John,Doe,+919876543210,john@gmail.com,+919876543210,Acme Pvt Ltd,27AABCU9603R1ZX,Cloud Storage - 5 TB,yearly,4200,756,4956,${today},${today},${nextYear},123 Main Street,Ahmedabad,Gujarat,India,380001,ACTIVE,,Annual subscription\n` +
+      `jane@webmydrive.com,Jane,Smith,+919876543211,jane@gmail.com,,,,Cloud Storage - 50 TB,yearly,7500,1350,8850,${today},${today},${nextYear},,Mumbai,Maharashtra,India,400001,ACTIVE,,Renewal\n`;
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
