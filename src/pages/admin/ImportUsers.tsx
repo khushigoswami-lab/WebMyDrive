@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Download, CheckCircle2, Loader2, Copy,
   Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload, Zap,
-  UserPlus, Search, Eye, EyeOff, Edit2, KeyRound, ShieldCheck, Calendar, CreditCard, Sparkles, Mail, Phone,
+  UserPlus, Search, Eye, EyeOff, Edit2, KeyRound, ShieldCheck, Calendar, CreditCard, Sparkles, Mail, Phone, UploadCloud, FileSpreadsheet,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -938,6 +938,10 @@ export default function ImportUsersPage() {
   const [search, setSearch] = useState("");
   const [modalUser, setModalUser] = useState<ExistingUser | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [csvResults, setCsvResults] = useState<{ email: string; password?: string; success: boolean; error?: string }[]>([]);
+  const [showCsvResults, setShowCsvResults] = useState(false);
+  const csvFileRef = useRef<HTMLInputElement>(null);
   const [editExistingUser, setEditExistingUser] = useState<ExistingUser | null>(null);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [showResults, setShowResults] = useState(false);
@@ -1067,6 +1071,54 @@ export default function ImportUsersPage() {
     toast.success(`${result.email} imported successfully`);
   };
 
+  const downloadCustomerSampleCsv = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
+    const csvContent =
+      "Email,Name,Recovery Email,Recovery Phone,Plan Name,Activation Date,Last Payment Date,Last Payment Amount,Renewal Date,Status,Password,Notes\n" +
+      `john@webmydrive.com,John Doe,john@gmail.com,+919876543210,Cloud Storage - 5 TB,${today},${today},4956,${nextYear},ACTIVE,,Annual subscription\n` +
+      `jane@webmydrive.com,Jane Smith,jane@gmail.com,+919876543211,Cloud Storage - 50 TB,${today},${today},8850,${nextYear},ACTIVE,,Renewal\n`;
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", "webmydrive_customers_sample.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success("Customer CSV template downloaded");
+  };
+
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvImporting(true);
+    try {
+      const formData = new FormData();
+      formData.append("csvFile", file);
+      const res = await fetch("/api/admin/existing-users/import-csv", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sessionStorage.getItem("token") || localStorage.getItem("token") || ""}` },
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Import failed");
+      setCsvResults(data.results || []);
+      setShowCsvResults(true);
+      toast.success(`Imported ${data.imported} customer${data.imported !== 1 ? "s" : ""}${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
+      if (data.errors?.length) {
+        data.errors.forEach((e: string) => toast.warning(e, { duration: 6000 }));
+      }
+      load();
+    } catch (err: any) {
+      toast.error(err?.message || "CSV import failed");
+    } finally {
+      setCsvImporting(false);
+      if (csvFileRef.current) csvFileRef.current.value = "";
+    }
+  };
+
   return (
     <div className="p-6 space-y-6">
       {/* Import details modal */}
@@ -1116,6 +1168,40 @@ export default function ImportUsersPage() {
             <UserPlus className="w-4 h-4" />
             Add User
           </Button>
+          {/* Customer CSV Upload */}
+          <div className="flex items-center gap-1">
+            <label
+              htmlFor="customer-csv-upload"
+              className={`inline-flex items-center gap-2 h-9 px-3 text-sm font-medium rounded-md border border-border cursor-pointer
+                bg-background hover:bg-surface-2 text-foreground transition-colors
+                ${csvImporting ? "opacity-60 pointer-events-none" : ""}`}
+              title="Upload a CSV file with customer details to bulk-create accounts"
+            >
+              {csvImporting
+                ? <Loader2 className="w-4 h-4 animate-spin" />
+                : <UploadCloud className="w-4 h-4 text-primary" />}
+              {csvImporting ? "Importing…" : "Upload Customer CSV"}
+            </label>
+            <input
+              id="customer-csv-upload"
+              ref={csvFileRef}
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handleCsvUpload}
+              disabled={csvImporting}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={downloadCustomerSampleCsv}
+              className="h-9 px-2.5 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+              title="Download sample CSV template for customer import"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Sample
+            </Button>
+          </div>
           <Button
             onClick={handleAutoImportAll}
             disabled={autoImporting || loading || pending.length === 0}
@@ -1187,6 +1273,44 @@ export default function ImportUsersPage() {
             <div className="px-5 pb-4 space-y-1 border-t border-emerald-200 dark:border-emerald-800 pt-3 max-h-64 overflow-y-auto">
               {results.map(r => (
                 <PasswordRow key={`${r.id}-${r.email}`} result={r} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Customer CSV Import results */}
+      {csvResults.length > 0 && (
+        <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl overflow-hidden">
+          <button
+            onClick={() => setShowCsvResults(v => !v)}
+            className="w-full flex items-center justify-between px-5 py-3 text-sm font-semibold text-blue-700 dark:text-blue-400"
+          >
+            <span className="flex items-center gap-2">
+              <UploadCloud className="w-4 h-4" />
+              {csvResults.filter(r => r.success).length} customer{csvResults.filter(r => r.success).length !== 1 ? "s" : ""} imported from CSV — copy passwords before closing
+            </span>
+            {showCsvResults ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          {showCsvResults && (
+            <div className="px-5 pb-4 space-y-1 border-t border-blue-200 dark:border-blue-800 pt-3 max-h-72 overflow-y-auto">
+              {csvResults.map((r, i) => (
+                <div key={i} className="flex items-center gap-2 text-sm py-1">
+                  <span className="text-muted-foreground w-52 truncate">{r.email}</span>
+                  {r.success ? (
+                    <>
+                      <span className="font-mono font-medium text-foreground">{r.password}</span>
+                      <button
+                        onClick={() => { navigator.clipboard.writeText(r.password ?? ""); toast.success("Copied!"); }}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-red-500 italic">{r.error}</span>
+                  )}
+                </div>
               ))}
             </div>
           )}

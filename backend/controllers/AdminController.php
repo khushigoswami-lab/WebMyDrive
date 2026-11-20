@@ -3754,7 +3754,214 @@ class AdminController
         $this->bulkImportExistingUsers($fakeReq);
     }
 
-    public function createManualExistingUser(Request $req): void
+    public function importCustomersCsv(Request $req): void
+    {
+        // Accept multipart file OR raw csvData body param
+        $csvContent = '';
+        if (!empty($_FILES['csvFile']) && $_FILES['csvFile']['error'] === UPLOAD_ERR_OK) {
+            $csvContent = file_get_contents($_FILES['csvFile']['tmp_name']);
+        } elseif (!empty($_POST['csvData'])) {
+            $csvContent = (string) $_POST['csvData'];
+        } elseif (!empty($req->body['csvData'])) {
+            $csvContent = (string) $req->body['csvData'];
+        }
+
+        if (empty(trim($csvContent))) {
+            Response::error('No CSV file or data provided', 400);
+        }
+
+        $lines = preg_split("/\r\n|\n|\r/", trim($csvContent));
+        if (count($lines) < 2) {
+            Response::error('CSV file is empty or missing data rows', 400);
+        }
+
+        // Parse header
+        $header = str_getcsv(array_shift($lines));
+        $headerMap = [];
+        foreach ($header as $idx => $col) {
+            $headerMap[strtolower(trim(str_replace([' ', '-', '_'], '', $col)))] = $idx;
+        }
+
+        $getVal = function(array $aliases) use (&$row, $headerMap): string {
+            foreach ($aliases as $alias) {
+                $key = strtolower(str_replace([' ', '-', '_'], '', $alias));
+                if (isset($headerMap[$key]) && isset($row[$headerMap[$key]])) {
+                    return trim((string) $row[$headerMap[$key]]);
+                }
+            }
+            return '';
+        };
+
+        $imported = 0;
+        $skipped  = 0;
+        $errors   = [];
+        $results  = [];
+
+        foreach ($lines as $lineIndex => $line) {
+            if (trim($line) === '') continue;
+            $row = str_getcsv($line);
+
+            $rawEmail       = strtolower(trim($getVal(['email', 'username', 'workspaceemail', 'gsuitemail', 'googlemailid'])));
+            $name           = $getVal(['name', 'fullname', 'customername']);
+            $recoveryEmail  = $getVal(['recoveryemail', 'personalemail', 'backupemail', 'alternativeemail']);
+            $recoveryPhone  = $getVal(['recoveryphone', 'phone', 'mobile', 'contactnumber', 'phonenumber']);
+            $planName       = $getVal(['planname', 'plan', 'storagePlan', 'subscriptionplan']);
+            $activationDate = $getVal(['activationdate', 'joindate', 'startdate', 'createdate']);
+            $lastPayDate    = $getVal(['lastpaymentdate', 'paymentdate', 'lastpaid', 'lastpaydate']);
+            $lastPayAmt     = $getVal(['lastpaymentamount', 'paymentamount', 'amount', 'lastamount']);
+            $renewalDate    = $getVal(['renewaldate', 'nextrenewal', 'renewaldue', 'nextrenewdate', 'renewal']);
+            $status         = strtoupper($getVal(['status', 'accountstatus'])) ?: 'ACTIVE';
+            $password       = $getVal(['password', 'custompassword', 'initialpassword']);
+            $notes          = $getVal(['notes', 'note', 'remarks', 'comment']);
+            $ou             = $getVal(['ou', 'orgunit', 'organizationalunit']) ?: '/';
+
+            if (!$rawEmail) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . ": Email/username is required";
+                continue;
+            }
+
+            $email = str_contains($rawEmail, '@') ? $rawEmail : $rawEmail . '@' . APP_DOMAIN;
+
+            // Skip if user already exists
+            $existingUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
+            if ($existingUser) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . ": {$email} already exists — skipped";
+                continue;
+            }
+
+            // Resolve plan by name
+            $planId = null;
+            if ($planName) {
+                $plan = Database::queryOne(
+                    'SELECT id FROM `Plan` WHERE name LIKE :n LIMIT 1',
+                    [':n' => '%' . $planName . '%']
+                );
+                if ($plan) $planId = (int) $plan['id'];
+            }
+
+            // Dates
+            $actDate = $activationDate ? date('Y-m-d', strtotime($activationDate)) : date('Y-m-d');
+            $payDate = $lastPayDate    ? date('Y-m-d', strtotime($lastPayDate))    : $actDate;
+            $renDate = $renewalDate    ? date('Y-m-d', strtotime($renewalDate))
+                                       : date('Y-m-d', strtotime($payDate . ' +1 year'));
+            $payAmt  = $lastPayAmt ? (float) preg_replace('/[^\d.]/', '', $lastPayAmt) : 0;
+
+            // Name / password
+            $fullName  = $name ?: explode('@', $email)[0];
+            $nameParts = explode(' ', $fullName, 2);
+            $firstName = $nameParts[0];
+            $lastName  = $nameParts[1] ?? '.';
+            $basePass  = preg_replace('/[^a-z0-9]/i', '', $firstName);
+            $plain     = $password ?: (ucfirst(strtolower($basePass)) . date('Y') . '!');
+            $hash      = password_hash($plain, PASSWORD_BCRYPT);
+
+            // Referral code
+            $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $basePass));
+            if (strlen($baseRef) < 4) $baseRef = str_pad($baseRef, 4, 'U');
+            else $baseRef = substr($baseRef, 0, 4);
+            $refCode = $baseRef . date('Y');
+            for ($a = 1; $a <= 10; $a++) {
+                if (!Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c', [':c' => $refCode])) break;
+                $refCode = $baseRef . mt_rand(1000, 9999);
+            }
+
+            try {
+                // Try Google Workspace provisioning (non-fatal)
+                try {
+                    GoogleWorkspaceService::createUser($email, $firstName, $lastName, $ou, $plain);
+                    if ($recoveryEmail || $recoveryPhone) {
+                        try { GoogleWorkspaceService::updateRecovery($email, $recoveryEmail ?: null, $recoveryPhone ?: null); }
+                        catch (Throwable $re) { /* non-fatal */ }
+                    }
+                } catch (Throwable $ge) {
+                    $msg = $ge->getMessage();
+                    if (!str_contains($msg, 'Entity already exists') && !str_contains($msg, 'duplicate')) {
+                        Logger::warn("[importCustomersCsv] GWS: {$msg}");
+                    }
+                }
+
+                $now    = date('Y-m-d H:i:s');
+                $userId = Database::insert(
+                    'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
+                     VALUES (:name, :email, :rec, :phone, :hash, 'USER', :code, 0, 1, 1, :act1, :act2)',
+                    [
+                        ':name'  => $fullName,
+                        ':email' => $email,
+                        ':rec'   => $recoveryEmail ?: null,
+                        ':phone' => $recoveryPhone ?: null,
+                        ':hash'  => $hash,
+                        ':code'  => $refCode,
+                        ':act1'  => $actDate . ' 00:00:00',
+                        ':act2'  => $actDate . ' 00:00:00',
+                    ]
+                );
+
+                $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
+                $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+                Database::insert(
+                    'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
+                     VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
+                    [
+                        ':uid'     => $userId,
+                        ':dom'     => $domainPart,
+                        ':email'   => $email,
+                        ':pid'     => $planId,
+                        ':status'  => $wsStatus,
+                        ':ou'      => $ou,
+                        ':renewal' => $renDate . ' 00:00:00',
+                        ':now1'    => $now,
+                        ':now2'    => $now,
+                    ]
+                );
+
+                // Record last payment as invoice if amount provided
+                if ($payAmt > 0) {
+                    $invNum = 'INV-CSV-' . strtoupper(bin2hex(random_bytes(4)));
+                    $base   = round($payAmt / 1.18, 2);
+                    $gst    = round($payAmt - $base, 2);
+                    Database::insert(
+                        'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
+                         VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, 'INR', 'PAID', 'MANUAL', :notes, :createdBy)',
+                        [
+                            ':uid'       => $userId,
+                            ':inv'       => $invNum,
+                            ':idate'     => $payDate,
+                            ':pdate'     => $payDate,
+                            ':rdate'     => $renDate,
+                            ':plan'      => $planName ?: 'Cloud Storage',
+                            ':item'      => $planName ?: 'Imported via Customer CSV',
+                            ':base'      => $base,
+                            ':gst'       => $gst,
+                            ':total'     => $payAmt,
+                            ':notes'     => $notes ?: 'Imported via Customer CSV',
+                            ':createdBy' => $req->adminId ?? null,
+                        ]
+                    );
+                }
+
+                AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV imported {$email} → User #{$userId}"]);
+                $imported++;
+                $results[] = ['email' => $email, 'password' => $plain, 'success' => true];
+
+            } catch (Throwable $e) {
+                $skipped++;
+                $errors[] = "Row " . ($lineIndex + 2) . " ({$email}): " . $e->getMessage();
+                $results[] = ['email' => $email, 'success' => false, 'error' => $e->getMessage()];
+            }
+        }
+
+        Response::json([
+            'success'  => true,
+            'imported' => $imported,
+            'skipped'  => $skipped,
+            'errors'   => $errors,
+            'results'  => $results,
+        ]);
+    }
+
+        public function createManualExistingUser(Request $req): void
     {
         $rawEmail = strtolower(trim((string) ($req->body['email'] ?? $req->body['username'] ?? '')));
         if (!$rawEmail) {

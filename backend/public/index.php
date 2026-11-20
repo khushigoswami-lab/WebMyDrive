@@ -199,6 +199,7 @@ $router->get('/api/admin/existing-users', [AdminController::class, 'getExistingU
 $router->post('/api/admin/existing-users/:id/import', [AdminController::class, 'importExistingUser'], $adminOnly);
 $router->post('/api/admin/existing-users/bulk-import', [AdminController::class, 'bulkImportExistingUsers'], $adminOnly);
 $router->post('/api/admin/existing-users/auto-import-all', [AdminController::class, 'autoImportAllExistingUsers'], $adminOnly);
+$router->post('/api/admin/existing-users/import-csv', [AdminController::class, 'importCustomersCsv'], $adminOnly);
 $router->post('/api/admin/existing-users/create-manual', [AdminController::class, 'createManualExistingUser'], $adminOnly);
 $router->put('/api/admin/existing-users/:id', [AdminController::class, 'updateExistingUser'], $adminOnly);
 $router->post('/api/admin/existing-users/backfill-renewals', [AdminController::class, 'backfillImportRenewalDates'], $adminOnly);
