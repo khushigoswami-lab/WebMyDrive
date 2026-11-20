@@ -161,7 +161,7 @@ function SidebarNav({
 }) {
   const { user } = useUser();
   const { can } = usePermissions();
-  const isSuperAdmin = ["SUPERADMIN", "ADMIN"].includes((user.role ?? "").toUpperCase());
+  const isSuperAdmin = (user.role ?? "").toUpperCase() === "SUPERADMIN";
 
   return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">

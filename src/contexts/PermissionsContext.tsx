@@ -40,13 +40,17 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user?.role || isSuperAdmin) return; // SUPERADMIN needs no config
+    if (user?.rolePermissions && typeof user.rolePermissions === "object" && Object.keys(user.rolePermissions).length > 0) {
+      setPermissions(user.rolePermissions as unknown as RolePerms);
+      return;
+    }
     api.get("/admin/config?type=ROLE_PERMISSIONS")
       .then((data: any) => {
         const perms = (data?.ADMIN ?? data) as RolePerms;
         if (perms && typeof perms === "object") setPermissions(perms);
       })
       .catch(() => {});
-  }, [user?.role, tick]);
+  }, [user?.role, user?.rolePermissions, tick]);
 
   const can = (module: ModuleKey, action: PermAction): boolean => {
     if (isSuperAdmin) return true;

@@ -35,6 +35,7 @@ export interface UserProfile {
     hasAdminAccess?: boolean;
     idRenameCount?: number;
     userRights?: UserRights;
+    rolePermissions?: Record<string, string>;
 }
 
 export interface UserRights {
@@ -120,6 +121,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
             recoveryPhone: data?.user?.recoveryPhone ?? prev.recoveryPhone,
             hasAdminAccess: Boolean(data?.user?.hasAdminAccess ?? prev.hasAdminAccess),
             userRights: data?.user?.userRights ?? prev.userRights,
+            rolePermissions: data?.user?.rolePermissions ?? prev.rolePermissions,
         }));
     };
 
