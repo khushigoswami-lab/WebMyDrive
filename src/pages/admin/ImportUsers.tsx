@@ -939,7 +939,7 @@ export default function ImportUsersPage() {
   const [modalUser, setModalUser] = useState<ExistingUser | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [csvImporting, setCsvImporting] = useState(false);
-  const [csvResults, setCsvResults] = useState<{ email: string; password?: string; success: boolean; error?: string }[]>([]);
+  const [csvResults, setCsvResults] = useState<{ email: string; password?: string; success: boolean; updated?: boolean; error?: string }[]>([]);
   const [showCsvResults, setShowCsvResults] = useState(false);
   const csvFileRef = useRef<HTMLInputElement>(null);
   const [editExistingUser, setEditExistingUser] = useState<ExistingUser | null>(null);
@@ -1106,7 +1106,7 @@ export default function ImportUsersPage() {
       if (!res.ok) throw new Error(data.message || "Import failed");
       setCsvResults(data.results || []);
       setShowCsvResults(true);
-      toast.success(`Imported ${data.imported} customer${data.imported !== 1 ? "s" : ""}${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
+      toast.success(`Processed ${data.imported} customer${data.imported !== 1 ? "s" : ""} (${data.created || 0} created, ${data.updated || 0} updated)${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
       if (data.errors?.length) {
         data.errors.forEach((e: string) => toast.warning(e, { duration: 6000 }));
       }
@@ -1295,18 +1295,34 @@ export default function ImportUsersPage() {
           {showCsvResults && (
             <div className="px-5 pb-4 space-y-1 border-t border-blue-200 dark:border-blue-800 pt-3 max-h-72 overflow-y-auto">
               {csvResults.map((r, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm py-1">
-                  <span className="text-muted-foreground w-52 truncate">{r.email}</span>
+                <div key={i} className="flex items-center justify-between text-sm py-1 border-b border-border/40 last:border-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground w-52 truncate font-medium">{r.email}</span>
+                    {r.updated ? (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/15 text-blue-600 border border-blue-500/30">
+                        Updated
+                      </span>
+                    ) : r.success ? (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                        Created
+                      </span>
+                    ) : null}
+                  </div>
                   {r.success ? (
-                    <>
-                      <span className="font-mono font-medium text-foreground">{r.password}</span>
-                      <button
-                        onClick={() => { navigator.clipboard.writeText(r.password ?? ""); toast.success("Copied!"); }}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs text-foreground bg-muted/50 px-2 py-0.5 rounded border border-border">
+                        {r.password}
+                      </span>
+                      {r.password && !r.password.includes("unchanged") && (
+                        <button
+                          onClick={() => { navigator.clipboard.writeText(r.password ?? ""); toast.success("Copied!"); }}
+                          className="text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Copy Password"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <span className="text-xs text-red-500 italic">{r.error}</span>
                   )}
