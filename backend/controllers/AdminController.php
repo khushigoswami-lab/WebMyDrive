@@ -3885,7 +3885,7 @@ class AdminController
                 $now    = date('Y-m-d H:i:s');
                 $userId = Database::insert(
                     'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
-                     VALUES (:name, :email, :rec, :phone, :hash, 'USER', :code, 0, 1, 1, :act1, :act2)',
+                     VALUES (:name, :email, :rec, :phone, :hash, \'USER\', :code, 0, 1, 1, :act1, :act2)',
                     [
                         ':name'  => $fullName,
                         ':email' => $email,
@@ -3923,7 +3923,7 @@ class AdminController
                     $gst    = round($payAmt - $base, 2);
                     Database::insert(
                         'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
-                         VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, 'INR', 'PAID', 'MANUAL', :notes, :createdBy)',
+                         VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :notes, :createdBy)',
                         [
                             ':uid'       => $userId,
                             ':inv'       => $invNum,
