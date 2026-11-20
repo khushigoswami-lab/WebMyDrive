@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeftRight, Search, User, Calendar, CreditCard, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, Search, User, Calendar, CreditCard, RefreshCw, Calculator, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,22 @@ interface Plan {
   name: string;
   priceMonthlyINR: number | null;
   priceINR: number | null;
+}
+
+interface ChangePlanQuote {
+  isProRata: boolean;
+  daysRemaining: number;
+  renewalDate: string | null;
+  newRenewalDate: string;
+  currentPlanName: string;
+  targetPlanName: string;
+  billingPeriod: string;
+  currentCredit: number;
+  newPlanCost: number;
+  targetFullBase: number;
+  baseAmount: number;
+  gstAmount: number;
+  totalPayable: number;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -86,6 +102,28 @@ function ChangePlanDrawer({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [quote, setQuote] = useState<ChangePlanQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+
+  useEffect(() => {
+    if (!selectedPlanId) {
+      setQuote(null);
+      return;
+    }
+    let active = true;
+    setQuoteLoading(true);
+    api.get(`/admin/users/${user.id}/change-plan-quote?planId=${selectedPlanId}&billingPeriod=${billingPeriod}`)
+      .then(res => {
+        if (active) setQuote(res);
+      })
+      .catch(() => {
+        if (active) setQuote(null);
+      })
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => { active = false; };
+  }, [selectedPlanId, billingPeriod, user.id]);
 
   const days = daysRemaining(user.renewalDate);
 
@@ -104,9 +142,11 @@ function ChangePlanDrawer({
         paymentMethod,
         paymentRef: paymentRef.trim(),
         note: note.trim(),
+        amount: quote?.totalPayable ?? 0,
+        renewalDate: quote?.newRenewalDate,
       });
       const plan = plans.find(p => p.id === Number(selectedPlanId));
-      const renewal = new Date(billingPeriod === "yearly" ? Date.now() + 365 * 86400000 : Date.now() + 30 * 86400000)
+      const renewal = quote?.newRenewalDate || new Date(billingPeriod === "yearly" ? Date.now() + 365 * 86400000 : Date.now() + 30 * 86400000)
         .toISOString();
       toast.success("Plan updated successfully. Emails sent.");
       onSuccess(user.id, Number(selectedPlanId), plan?.name ?? "", billingPeriod, renewal);
@@ -212,6 +252,73 @@ function ChangePlanDrawer({
               </div>
             </div>
 
+            {/* Pro-rata Calculation Box */}
+            {selectedPlanId && (
+              <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
+                    <Calculator className="w-4 h-4" />
+                    <span>Pro-Rata Price Calculation</span>
+                  </div>
+                  {quoteLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />}
+                </div>
+
+                {quote && (
+                  <div className="space-y-2 text-xs">
+                    {quote.isProRata ? (
+                      <>
+                        <div className="flex justify-between text-muted-foreground">
+                          <span>Remaining Days on Current Plan:</span>
+                          <span className="font-semibold text-foreground">{quote.daysRemaining} days</span>
+                        </div>
+                        <div className="flex justify-between text-muted-foreground">
+                          <span>Current Plan Credit (unused):</span>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">-₹{quote.currentCredit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex justify-between text-muted-foreground">
+                          <span>New Plan Cost for {quote.daysRemaining} days:</span>
+                          <span className="font-semibold text-foreground">₹{quote.newPlanCost.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="border-t border-border/60 pt-1.5 flex justify-between text-muted-foreground">
+                          <span>Net Pro-Rata Base Amount:</span>
+                          <span className="font-semibold text-foreground">₹{quote.baseAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Base Plan Price ({quote.billingPeriod}):</span>
+                        <span className="font-semibold text-foreground">₹{quote.baseAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>GST (18%):</span>
+                      <span className="font-semibold text-foreground">₹{quote.gstAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                    </div>
+
+                    <div className="border-t border-primary/30 pt-2 flex items-baseline justify-between">
+                      <div>
+                        <span className="font-bold text-xs uppercase tracking-wider text-foreground block">
+                          Price Customer Needs to Pay
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {quote.isProRata ? "Calculated on a pro-rata basis" : "Full subscription price"}
+                        </span>
+                      </div>
+                      <span className="text-xl font-black text-primary font-display">
+                        ₹{quote.totalPayable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+
+                    <div className="bg-surface-1 border border-border/60 rounded-lg p-2 mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>Next Renewal Date:</span>
+                      <span className="font-semibold text-foreground">{fmtDate(quote.newRenewalDate)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Payment method */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Payment Method</label>
@@ -264,7 +371,7 @@ function ChangePlanDrawer({
             {saving ? (
               <><RefreshCw className="w-4 h-4 mr-2 animate-spin" /> Updating…</>
             ) : (
-              <><CreditCard className="w-4 h-4 mr-2" /> Confirm Change Plan</>
+              <><CreditCard className="w-4 h-4 mr-2" /> Confirm Change Plan {quote ? `(₹${quote.totalPayable.toLocaleString('en-IN')})` : ''}</>
             )}
           </Button>
 

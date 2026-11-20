@@ -2976,6 +2976,94 @@ class AdminController
         Response::json($rows ?: []);
     }
 
+    public function getChangePlanQuote(Request $req): void
+    {
+        $userId        = (int)($req->params['id'] ?? 0);
+        $targetPlanId  = (int)($req->query['planId'] ?? 0);
+        $billingPeriod = (string)($req->query['billingPeriod'] ?? 'yearly');
+        if (!in_array($billingPeriod, ['monthly', 'yearly'], true)) $billingPeriod = 'yearly';
+
+        if (!$userId || !$targetPlanId) {
+            Response::error('User ID and target Plan ID are required', 400);
+        }
+
+        $user = Database::queryOne('SELECT id, name, email FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $targetPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id AND isActive = 1', [':id' => $targetPlanId]);
+        if (!$targetPlan) Response::error('Target plan not found', 404);
+
+        $ws = Database::queryOne(
+            'SELECT w.*, p.name AS planName FROM `Workspace` w 
+             LEFT JOIN "Plan" p ON p.id = w.planId 
+             WHERE w.userId = :uid',
+            [':uid' => $userId]
+        );
+
+        $billingDays = ($billingPeriod === 'monthly') ? 30 : 365;
+        $nowTs = time();
+        $renewalTs = (!empty($ws['renewalDate'])) ? strtotime($ws['renewalDate']) : 0;
+        $daysRemaining = ($renewalTs > $nowTs) ? (int)ceil(($renewalTs - $nowTs) / 86400) : 0;
+
+        // Target plan base price
+        $targetFullBase = ($billingPeriod === 'monthly')
+            ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
+            : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0);
+
+        // Current plan remaining value
+        $currentPlanName = $ws['planName'] ?? 'None';
+        $remainingValue = 0.0;
+        $isProRata = false;
+
+        if ($ws && !empty($ws['planId']) && $daysRemaining > 0) {
+            $isProRata = true;
+            $currentBase = (float)($ws['baseAmountPaid'] ?? 0);
+            if ($currentBase <= 0) {
+                $curPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $ws['planId']]);
+                if ($curPlan) {
+                    $currentBase = (($ws['billingPeriod'] ?? 'yearly') === 'monthly')
+                        ? (float)($curPlan['priceMonthlyINR'] ?? $curPlan['monthlyPrice'] ?? ((float)($curPlan['priceINR'] ?? $curPlan['price'] ?? 0) / 12))
+                        : (float)($curPlan['priceYearlyINR'] ?? $curPlan['priceINR'] ?? $curPlan['price'] ?? 0);
+                }
+            }
+            $curPeriodDays = (($ws['billingPeriod'] ?? 'yearly') === 'monthly') ? 30 : 365;
+            $curDailyRate = $currentBase > 0 ? ($currentBase / $curPeriodDays) : 0;
+            $remainingValue = round($curDailyRate * $daysRemaining, 2);
+
+            // New plan cost for remaining days
+            $newDailyRate = $targetFullBase / $billingDays;
+            $newPlanRemainingCost = round($newDailyRate * $daysRemaining, 2);
+
+            $proRataBase = max(0.0, round($newPlanRemainingCost - $remainingValue, 2));
+            $proRataGST  = round($proRataBase * 0.18, 2);
+            $totalPayable = round($proRataBase + $proRataGST, 2);
+            $effectiveRenewalDate = date('Y-m-d H:i:s', $renewalTs);
+        } else {
+            // No active plan or plan expired: standard full period charge
+            $newPlanRemainingCost = $targetFullBase;
+            $proRataBase = $targetFullBase;
+            $proRataGST  = round($proRataBase * 0.18, 2);
+            $totalPayable = round($proRataBase + $proRataGST, 2);
+            $effectiveRenewalDate = date('Y-m-d H:i:s', strtotime($billingPeriod === 'monthly' ? '+30 days' : '+365 days'));
+        }
+
+        Response::json([
+            'isProRata'            => $isProRata,
+            'daysRemaining'        => $daysRemaining,
+            'renewalDate'          => $ws['renewalDate'] ?? null,
+            'newRenewalDate'       => $effectiveRenewalDate,
+            'currentPlanName'      => $currentPlanName,
+            'targetPlanName'       => $targetPlan['name'],
+            'billingPeriod'        => $billingPeriod,
+            'currentCredit'        => $remainingValue,
+            'newPlanCost'          => $newPlanRemainingCost,
+            'targetFullBase'       => $targetFullBase,
+            'baseAmount'           => $proRataBase,
+            'gstAmount'            => $proRataGST,
+            'totalPayable'         => $totalPayable,
+        ]);
+    }
+
     public function changePlan(Request $req): void
     {
         $userId        = (int)($req->params['id'] ?? 0);
@@ -3016,18 +3104,63 @@ class AdminController
         $now         = date('Y-m-d H:i:s');
         $renewalDate = date('Y-m-d H:i:s', strtotime($billingPeriod === 'yearly' ? '+365 days' : '+30 days'));
 
+        // Pro-rata amount calculation
+        $billingDays = ($billingPeriod === 'monthly') ? 30 : 365;
+        $nowTs = time();
+        $renewalTs = (!empty($oldWs['renewalDate'])) ? strtotime($oldWs['renewalDate']) : 0;
+        $daysRemaining = ($renewalTs > $nowTs) ? (int)ceil(($renewalTs - $nowTs) / 86400) : 0;
+
+        $targetFullBase = ($billingPeriod === 'monthly')
+            ? (float)($plan['priceMonthlyINR'] ?? $plan['monthlyPrice'] ?? ((float)($plan['priceINR'] ?? $plan['price'] ?? 0) / 12))
+            : (float)($plan['priceYearlyINR'] ?? $plan['priceINR'] ?? $plan['price'] ?? 0);
+
+        if (!empty($body['amount']) && (float)$body['amount'] > 0) {
+            $payableTotal = (float)$body['amount'];
+            $payableBase  = round($payableTotal / 1.18, 2);
+            $payableGST   = round($payableTotal - $payableBase, 2);
+            $renewalDate  = (!empty($body['renewalDate']))
+                ? date('Y-m-d H:i:s', strtotime($body['renewalDate']))
+                : ($daysRemaining > 0 ? date('Y-m-d H:i:s', $renewalTs) : date('Y-m-d H:i:s', strtotime($billingPeriod === 'monthly' ? '+30 days' : '+365 days')));
+        } elseif ($oldWs && !empty($oldWs['planId']) && $daysRemaining > 0) {
+            $currentBase = (float)($oldWs['baseAmountPaid'] ?? 0);
+            if ($currentBase <= 0) {
+                $curPlan = Database::queryOne('SELECT * FROM "Plan" WHERE id = :id', [':id' => $oldWs['planId']]);
+                if ($curPlan) {
+                    $currentBase = (($oldWs['billingPeriod'] ?? 'yearly') === 'monthly')
+                        ? (float)($curPlan['priceMonthlyINR'] ?? $curPlan['monthlyPrice'] ?? ((float)($curPlan['priceINR'] ?? $curPlan['price'] ?? 0) / 12))
+                        : (float)($curPlan['priceYearlyINR'] ?? $curPlan['priceINR'] ?? $curPlan['price'] ?? 0);
+                }
+            }
+            $curPeriodDays = (($oldWs['billingPeriod'] ?? 'yearly') === 'monthly') ? 30 : 365;
+            $curDailyRate = $currentBase > 0 ? ($currentBase / $curPeriodDays) : 0;
+            $remainingValue = round($curDailyRate * $daysRemaining, 2);
+
+            $newDailyRate = $targetFullBase / $billingDays;
+            $newPlanRemainingCost = round($newDailyRate * $daysRemaining, 2);
+
+            $payableBase  = max(0.0, round($newPlanRemainingCost - $remainingValue, 2));
+            $payableGST   = round($payableBase * 0.18, 2);
+            $payableTotal = round($payableBase + $payableGST, 2);
+            $renewalDate  = date('Y-m-d H:i:s', $renewalTs);
+        } else {
+            $payableBase  = $targetFullBase;
+            $payableGST   = round($payableBase * 0.18, 2);
+            $payableTotal = round($payableBase + $payableGST, 2);
+            $renewalDate  = date('Y-m-d H:i:s', strtotime($billingPeriod === 'monthly' ? '+30 days' : '+365 days'));
+        }
+
         // Upsert Workspace
         if ($oldWs) {
             Database::execute(
                 'UPDATE `Workspace` SET planId=:pid, billingPeriod=:bp, renewalDate=:rd,
-                 status=\'ACTIVE\', nextPlanId=NULL, updatedAt=:now WHERE userId=:uid',
-                [':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate, ':now' => $now, ':uid' => $userId]
+                 baseAmountPaid=:base, status=\'ACTIVE\', nextPlanId=NULL, updatedAt=:now WHERE userId=:uid',
+                [':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate, ':base' => $targetFullBase, ':now' => $now, ':uid' => $userId]
             );
         } else {
             Database::execute(
-                'INSERT INTO `Workspace` (userId, planId, status, billingPeriod, renewalDate, createdAt, updatedAt)
-                 VALUES (:uid, :pid, \'ACTIVE\', :bp, :rd, NOW(), NOW())',
-                [':uid' => $userId, ':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate]
+                'INSERT INTO `Workspace` (userId, planId, status, billingPeriod, renewalDate, baseAmountPaid, createdAt, updatedAt)
+                 VALUES (:uid, :pid, \'ACTIVE\', :bp, :rd, :base, NOW(), NOW())',
+                [':uid' => $userId, ':pid' => $planId, ':bp' => $billingPeriod, ':rd' => $renewalDate, ':base' => $targetFullBase]
             );
         }
 
@@ -3047,15 +3180,38 @@ class AdminController
             );
         }
 
-        // Create Order record
+        // Create Order record with the pro-rata amount
         Database::execute(
             'INSERT INTO `Order` (userId, planId, amount, currency, status, paymentId, orderType, billingPeriod, fromPlanId, createdAt, updatedAt)
-             VALUES (:uid, :pid, 0, \'INR\', \'COMPLETED\', :pi, \'ADMIN_OVERRIDE\', :bp, :fpid, NOW(), NOW())',
+             VALUES (:uid, :pid, :amt, \'INR\', \'COMPLETED\', :pi, \'ADMIN_OVERRIDE\', :bp, :fpid, NOW(), NOW())',
             [
-                ':uid'  => $userId, ':pid'  => $planId, ':pi'   => $paymentRef,
+                ':uid'  => $userId, ':pid'  => $planId, ':amt' => $payableTotal, ':pi'   => $paymentRef,
                 ':bp'   => $billingPeriod, ':fpid' => $oldWs['planId'] ?? null,
             ]
         );
+
+        // Record invoice in invoices table for transaction history
+        if ($payableTotal > 0) {
+            $invNum = 'INV-PLAN-' . strtoupper(bin2hex(random_bytes(4)));
+            Database::insert(
+                'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
+                 VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :notes, :createdBy)',
+                [
+                    ':uid'       => $userId,
+                    ':inv'       => $invNum,
+                    ':idate'     => date('Y-m-d'),
+                    ':pdate'     => date('Y-m-d'),
+                    ':rdate'     => date('Y-m-d', strtotime($renewalDate)),
+                    ':plan'      => $plan['name'],
+                    ':item'      => "Plan Change: {$oldPlanName} → {$plan['name']} (Pro-rata)",
+                    ':base'      => $payableBase,
+                    ':gst'       => $payableGST,
+                    ':total'     => $payableTotal,
+                    ':notes'     => "Payment Ref: {$paymentRef} | Method: {$paymentMethod}" . ($note ? " | Note: {$note}" : ""),
+                    ':createdBy' => $actorId ?: null,
+                ]
+            );
+        }
 
         // Audit log
         $actorId = (int)($req->user['userId'] ?? 0);
