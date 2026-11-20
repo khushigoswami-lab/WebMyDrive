@@ -56,6 +56,13 @@ export function AuthGuard({ children, requiredRole, redirectTo = "/login" }: Aut
         }
     }
 
+    // If requiredRole is "distributor", allow distributors, admins, and superadmins!
+    if (normalizedRequired === "distributor") {
+        if (storedRole === "superadmin" || storedRole === "admin" || storedRole === "distributor") {
+            return <>{children}</>;
+        }
+    }
+
     if (storedRole && storedRole !== normalizedRequired) {
         // Wrong role
         return (

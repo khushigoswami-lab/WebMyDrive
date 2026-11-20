@@ -37,6 +37,13 @@ const navGroups = [
     ],
   },
   {
+    label: "PORTAL VIEWS",
+    items: [
+      { label: "User Portal View",        href: "/user/dashboard",        icon: Users },
+      { label: "Distributor Portal View", href: "/distributor/dashboard", icon: Handshake },
+    ],
+  },
+  {
     label: "COMMERCIAL",
     items: [
       { label: "Plans",           href: "/admin/plans",           icon: CreditCard, module: "plans"         as ModuleKey },
@@ -494,6 +501,13 @@ export default function AdminLayout() {
             >
               <Users className="w-3.5 h-3.5" />
               <span>User Portal View</span>
+            </button>
+            <button
+              onClick={() => navigate("/distributor/dashboard")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition-colors shadow-xs"
+            >
+              <Handshake className="w-3.5 h-3.5" />
+              <span>Distributor Portal View</span>
             </button>
           </div>
         </header>

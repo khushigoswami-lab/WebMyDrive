@@ -23,6 +23,11 @@ class DistributorController
         $userId = $req->user['userId'] ?? null;
         $role = $req->user['role'] ?? '';
 
+        if ($role === 'ADMIN' || $role === 'SUPERADMIN') {
+            $dist = Database::queryOne("SELECT id FROM `Distributor` WHERE status = 'ACTIVE' ORDER BY id ASC LIMIT 1");
+            return $dist ? (int)$dist['id'] : 14;
+        }
+
         if (!$userId || $role !== 'DISTRIBUTOR') {
             Response::error('Forbidden — distributor only', 403);
         }

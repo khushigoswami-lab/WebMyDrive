@@ -50,7 +50,7 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
     const { isDark, toggleTheme } = useTheme();
     const location = useLocation();
     const { user } = useUser();
-    const isAuth = sessionStorage.getItem("wmd_user_auth") === "true";
+    const isAuth = sessionStorage.getItem("wmd_user_auth") === "true" || sessionStorage.getItem("wmd_admin_auth") === "true";
 
     useEffect(() => {
         if (!isAuth) return;
@@ -235,6 +235,14 @@ export default function DistributorLayout({ children }: DistributorLayoutProps) 
 
             <main className="flex-1 flex flex-col min-h-screen min-w-0 relative z-10">
                 <header className="hidden lg:flex items-center justify-end h-14 px-6 border-b border-border bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 sticky top-0 z-20 gap-3">
+                    {(user?.role === "admin" || user?.role === "superadmin" || sessionStorage.getItem("wmd_admin_auth") === "true") && (
+                        <Link
+                            to="/admin/dashboard"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors mr-auto"
+                        >
+                            <ChevronLeft className="w-3.5 h-3.5" /> Admin Console
+                        </Link>
+                    )}
                     {tierName && (
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full mr-auto">
                             <Award className="w-3.5 h-3.5" />

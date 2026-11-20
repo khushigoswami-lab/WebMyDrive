@@ -43,6 +43,7 @@ backend_files = [
     ('backend/config/database.php', 'public_html/backend/config/database.php'),
     ('backend/services/GoogleWorkspaceService.php', 'public_html/backend/services/GoogleWorkspaceService.php'),
     ('backend/controllers/AdminController.php', 'public_html/backend/controllers/AdminController.php'),
+    ('backend/controllers/DistributorController.php', 'public_html/backend/controllers/DistributorController.php'),
     ('backend/public/index.php', 'public_html/backend/public/index.php'),
 ]
 
