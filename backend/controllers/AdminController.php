@@ -8218,5 +8218,153 @@ class AdminController
         $result     = GoogleWorkspaceService::testConnection($domain, $adminEmail);
         Response::json($result);
     }
+
+    public function fixWealthoneSeparation(Request $req): void
+    {
+        try {
+            // 1. Align Email Migration invoice (ID 18) and ensure it has NOTHING to do with Order 38
+            // DO NOT TOUCH in Zoho Books/Creator - only align portal DB to match existing PDF
+            Database::execute(
+                "UPDATE `invoices`
+                 SET orderId = NULL,
+                     planName = 'Email Migration',
+                     itemDetails = 'Email Migration (For: Vhorairfan78@gmail.com, Ticket #2885)',
+                     baseAmount = 1000.00,
+                     gstAmount = 180.00,
+                     totalAmount = 1180.00,
+                     notes = 'Email Migration (Ticket #2885) | SO-26-27-000277'
+                 WHERE id = 18"
+            );
+
+            // 2. Fetch Order 38
+            $order = Database::queryOne(
+                "SELECT o.*, u.name AS userName, u.email AS userEmail,
+                        u.recoveryEmail AS userRecoveryEmail, u.phone AS userPhone,
+                        p.name AS planName, w.renewalDate, w.billingPeriod
+                 FROM `Order` o
+                 JOIN `User` u ON u.id = o.userId
+                 JOIN `Plan` p ON p.id = o.planId
+                 LEFT JOIN `Workspace` w ON w.userId = o.userId
+                 WHERE o.id = 38"
+            );
+            if (!$order) {
+                Response::error("Order 38 not found", 404);
+                return;
+            }
+
+            // Remove any stale SalesEntry pointing to Order 38 that had INV-26-27-000303
+            Database::execute("DELETE FROM `SalesEntry` WHERE orderId = 38");
+
+            // 3. Allocate fresh new invoice number from Zoho Books
+            $newInvNumber = ZohoBooksService::allocateNextInvNumber();
+
+            // 4. Create Creator Sales Entry for Order 38
+            $customerEmail = 'wealthonefinancials@gmail.com';
+            $customerName  = 'Wealthone Financials';
+            $customerPhone = '9898096754';
+            $billingAddress = [
+                'address' => '',
+                'city'    => '',
+                'state'   => 'Gujarat',
+                'zip'     => '',
+                'country' => 'India',
+            ];
+
+            $salesEntry = SalesEntryService::syncForOrder(38, [
+                'planName'        => 'Cloud Storage - Enterprise',
+                'customerEmail'   => $customerEmail,
+                'customerName'    => $customerName,
+                'customerPhone'   => $customerPhone,
+                'companyName'     => 'Wealthone Financials',
+                'gstNumber'       => '24AABFW1808M1Z4',
+                'billingAddress'  => $billingAddress,
+                'planRate'        => 15000.00,
+                'discountPercent' => 0.40,
+                'discountAmount'  => 6000.00,
+                'invoiceNumber'   => $newInvNumber,
+                'paymentId'       => (string) ($order['paymentId'] ?? '5930000000695033'),
+                'amount'          => 10620.00,
+            ], true);
+
+            // 5. Create Zoho Books invoice for Order 38
+            $booksResult = ZohoBooksService::createAndSendInvoice([
+                'planName'        => 'Cloud Storage - Enterprise',
+                'username'        => 'wealthone@webmydrive.com',
+                'customerName'    => $customerName,
+                'customerEmail'   => $customerEmail,
+                'customerPhone'   => $customerPhone,
+                'companyName'     => 'Wealthone Financials',
+                'gstNumber'       => '24AABFW1808M1Z4',
+                'billingAddress'  => $billingAddress,
+                'billingPeriod'   => 'yearly',
+                'activationDate'  => $order['createdAt'],
+                'renewalDate'     => $order['renewalDate'] ?? '2027-09-29 06:58:40',
+                'planRate'        => 15000.00,
+                'discountPercent' => 0.40,
+                'discountAmount'  => 6000.00,
+                'baseAmount'      => 10620.00,
+                'invoiceNumber'   => $newInvNumber,
+                'referenceNumber' => 'WMD-0038',
+                'orderId'         => 38,
+            ]);
+
+            $finalInvNumber = $booksResult['invoice_number'] ?? $newInvNumber;
+            $booksInvoiceId = $booksResult['invoice_id'] ?? '';
+            if ($finalInvNumber !== '') {
+                SalesEntryService::linkBooksInvoice(38, $finalInvNumber, $booksInvoiceId);
+            }
+
+            // 6. Insert/Upsert new invoice record in `invoices` table
+            $existingInv = Database::queryOne("SELECT id FROM `invoices` WHERE orderId = 38");
+            if ($existingInv) {
+                Database::execute(
+                    "UPDATE `invoices`
+                     SET invoiceNumber = :inv, planName = 'Cloud Storage - Enterprise',
+                         itemDetails = 'WebMyDrive - Cloud Storage - Enterprise (Yearly) [40% off]',
+                         baseAmount = 9000.00, gstAmount = 1620.00, totalAmount = 10620.00,
+                         status = 'PAID', notes = :notes
+                     WHERE id = :id",
+                    [
+                        ':inv'   => $finalInvNumber,
+                        ':notes' => 'Payment ID: ' . ($order['paymentId'] ?? '5930000000695033') . ' | Zoho Books ' . $booksInvoiceId,
+                        ':id'    => $existingInv['id']
+                    ]
+                );
+            } else {
+                Database::execute(
+                    "INSERT INTO `invoices`
+                     (userId, orderId, invoiceNumber, invoiceDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes)
+                     VALUES
+                     (100, 38, :inv, '2026-09-29', '2027-09-29', 'Cloud Storage - Enterprise', 'WebMyDrive - Cloud Storage - Enterprise (Yearly) [40% off]', 9000.00, 1620.00, 10620.00, 'INR', 'PAID', 'SYSTEM', :notes)",
+                    [
+                        ':inv'   => $finalInvNumber,
+                        ':notes' => 'Payment ID: ' . ($order['paymentId'] ?? '5930000000695033') . ' | Zoho Books ' . $booksInvoiceId,
+                    ]
+                );
+            }
+
+            Response::json([
+                'success'        => true,
+                'emailMigration' => [
+                    'invoiceId'     => 18,
+                    'invoiceNumber' => 'INV-26-27-000303',
+                    'totalAmount'   => 1180.00,
+                    'service'       => 'Email Migration',
+                    'touched'       => false,
+                ],
+                'planPurchase'   => [
+                    'orderId'        => 38,
+                    'invoiceNumber'  => $finalInvNumber,
+                    'booksInvoiceId' => $booksInvoiceId,
+                    'totalAmount'    => 10620.00,
+                    'service'        => 'Cloud Storage - Enterprise (Yearly)',
+                    'salesEntry'     => $salesEntry,
+                ]
+            ]);
+        } catch (Throwable $e) {
+            Logger::error("[AdminController] fixWealthoneSeparation failed: " . $e->getMessage() . "\n" . $e->getTraceAsString());
+            Response::error($e->getMessage(), 500);
+        }
+    }
 }
 
