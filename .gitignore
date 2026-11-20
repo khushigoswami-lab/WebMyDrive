@@ -56,3 +56,10 @@ backend/google_api/
 credentials.json
 *.pem
 *.key
+
+# Raw payment reconciliations & test exports
+Payment*.csv
+Account Transactions*.csv
+Invoice_*.pdf
+WebMyDrive-*.png
+

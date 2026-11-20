@@ -34,12 +34,23 @@ export function SmoothScrollProvider({ children }: SmoothScrollProviderProps) {
       wheelMultiplier: 1.0,
       touchMultiplier: 1.2,
       prevent: (node) => {
-        // Prevent Lenis smooth scrolling inside modal dialogs, sheets, or code editors
+        const path = window.location.pathname;
+        if (
+          path.startsWith("/admin") ||
+          path.startsWith("/distributor") ||
+          path.startsWith("/user")
+        ) {
+          return true;
+        }
+        // Prevent Lenis smooth scrolling inside portals, modals, sheets, or code editors
         return (
           node.hasAttribute("data-lenis-prevent") ||
+          !!node.closest("[data-lenis-prevent]") ||
           !!node.closest("[role='dialog']") ||
           !!node.closest("[role='menu']") ||
-          !!node.closest(".no-lenis")
+          !!node.closest(".no-lenis") ||
+          !!node.closest("main") ||
+          !!node.closest("aside")
         );
       },
     });
@@ -51,6 +62,22 @@ export function SmoothScrollProvider({ children }: SmoothScrollProviderProps) {
       setLenis(null);
     };
   }, []);
+
+  // When inside admin, distributor, or user portals, stop Lenis from intercepting mouse wheel events
+  useEffect(() => {
+    const isPortal =
+      location.pathname.startsWith("/admin") ||
+      location.pathname.startsWith("/distributor") ||
+      location.pathname.startsWith("/user");
+
+    if (lenis) {
+      if (isPortal) {
+        lenis.stop();
+      } else {
+        lenis.start();
+      }
+    }
+  }, [location.pathname, lenis]);
 
   // Whenever route changes, scroll to top smoothly (unless deep link handled) and refresh ScrollTrigger
   useEffect(() => {

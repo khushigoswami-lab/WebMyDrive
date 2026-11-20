@@ -301,6 +301,75 @@ export default function DistributorDashboard() {
                                     })}
                                 </div>
                             )}
+
+                            {/* Motivation to move to next tier */}
+                            {nextTier ? (() => {
+                                const neededNewOrders = Math.max(0, Math.ceil(Number(nextTier.newOrdersThreshold || 0) - newOrdersRev));
+                                const neededRenewals = Math.max(0, Math.ceil(Number(nextTier.renewalThreshold || 0) - renewalRev));
+                                const currentRate = Number(currentTier.ratePct ?? dist.commissionRatePct ?? 0);
+                                const nextRate = Number(nextTier.ratePct ?? 0);
+                                const multiplier = currentRate > 0 ? (nextRate / currentRate).toFixed(1) : null;
+
+                                return (
+                                    <div className="rounded-xl border border-primary/25 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-4 mt-3 space-y-2">
+                                        <div className="flex items-center justify-between flex-wrap gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <Zap className="w-4 h-4 text-primary fill-primary" />
+                                                <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                                                    Motivation to Move to Next Tier
+                                                </span>
+                                            </div>
+                                            <Badge variant="outline" className="text-xs font-semibold bg-primary/10 text-primary border-primary/30">
+                                                Target: {nextTier.name} ({nextRate}% Commission)
+                                            </Badge>
+                                        </div>
+                                        <p className="text-sm text-foreground leading-relaxed">
+                                            You are just{" "}
+                                            <strong className="text-primary font-bold">
+                                                Rs {neededNewOrders.toLocaleString("en-IN")}
+                                            </strong>{" "}
+                                            more in new orders
+                                            {Number(nextTier.renewalThreshold || 0) > 0 ? (
+                                                <>
+                                                    {" "}and{" "}
+                                                    <strong className="text-primary font-bold">
+                                                        Rs {neededRenewals.toLocaleString("en-IN")}
+                                                    </strong>{" "}
+                                                    in renewals
+                                                </>
+                                            ) : null}{" "}
+                                            away from reaching <strong className="font-semibold">{nextTier.name}</strong> tier!
+                                        </p>
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                                            <p className="text-xs text-muted-foreground">
+                                                Upgrading will elevate your commission from <strong>{currentRate}%</strong> to{" "}
+                                                <strong className="text-primary font-semibold">{nextRate}%</strong>
+                                                {multiplier ? ` (${multiplier}x more earnings per sale)` : ""} on all eligible orders.
+                                            </p>
+                                            <Button
+                                                size="sm"
+                                                onClick={() => navigate("/distributor/marketing")}
+                                                className="shrink-0 gap-1.5 h-8 text-xs font-medium"
+                                            >
+                                                <TrendingUp className="w-3.5 h-3.5" /> Share & Upgrade
+                                            </Button>
+                                        </div>
+                                    </div>
+                                );
+                            })() : (
+                                <div className="rounded-xl border border-green-500/25 bg-green-500/10 p-3.5 mt-2 flex items-center gap-3">
+                                    <Award className="w-5 h-5 text-green-600 shrink-0" />
+                                    <div>
+                                        <p className="text-xs font-bold text-green-700 dark:text-green-400 uppercase tracking-wider">
+                                            Highest Tier Unlocked
+                                        </p>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            You have reached the maximum partner tier and enjoy the highest commission rate of{" "}
+                                            <strong>{Number(currentTier.ratePct ?? 20)}%</strong>.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
                         </CardContent>
                     </Card>
                 </div>

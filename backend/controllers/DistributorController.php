@@ -24,7 +24,7 @@ class DistributorController
         $role = $req->user['role'] ?? '';
 
         if ($role === 'ADMIN' || $role === 'SUPERADMIN') {
-            $dist = Database::queryOne("SELECT id FROM `Distributor` WHERE status = 'ACTIVE' ORDER BY id ASC LIMIT 1");
+            $dist = Database::queryOne("SELECT id FROM `Distributor` WHERE email = 'viral@webmydrive.com' OR id = 14 LIMIT 1");
             return $dist ? (int)$dist['id'] : 14;
         }
 
