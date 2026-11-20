@@ -12,7 +12,8 @@ import {
     CheckCircle2,
     RefreshCw,
     Cloud,
-    FolderPlus
+    FolderPlus,
+    Upload
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -126,6 +127,63 @@ export default function AdminInvoices() {
     const [modalSelectedUser, setModalSelectedUser] = useState<UserResult | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const csvFileRef = useRef<HTMLInputElement>(null);
+    const [uploadingCsv, setUploadingCsv] = useState(false);
+
+    const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const formData = new FormData();
+        formData.append("csvFile", file);
+
+        setUploadingCsv(true);
+        try {
+            const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+            const res = await fetch(getApiUrl("/admin/invoices/import-csv"), {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+                body: formData,
+            });
+            const data = await res.json();
+            if (data.success) {
+                toast.success(`Successfully imported ${data.imported || 0} invoice(s)!`);
+                if (data.skipped > 0) {
+                    toast.info(`${data.skipped} row(s) skipped (already existing or missing user).`);
+                }
+                await fetchInvoices();
+            } else {
+                toast.error(data.error || "Failed to import CSV invoices");
+            }
+        } catch (err: any) {
+            toast.error(err.message || "Network error while uploading CSV");
+        } finally {
+            setUploadingCsv(false);
+            if (csvFileRef.current) {
+                csvFileRef.current.value = "";
+            }
+        }
+    };
+
+    const downloadSampleCsv = () => {
+        const csvContent =
+            "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes\n" +
+            "customer@webmydrive.com,INV-2026-001,2026-11-20,Cloud Storage - Basic,3000.00,PAID,Annual subscription\n" +
+            "viral@webmydrive.com,INV-2026-002,2026-11-15,Cloud Storage - Professional,5000.00,PAID,Initial purchase\n";
+
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", "webmydrive_invoices_sample.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        toast.success("Sample CSV template downloaded");
+    };
 
     // Load master invoice list
     const fetchInvoices = async () => {
@@ -376,10 +434,42 @@ export default function AdminInvoices() {
                         Manage customer invoices, Zoho Books billing synchronization, and manual attachments
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                        type="file"
+                        ref={csvFileRef}
+                        accept=".csv"
+                        className="hidden"
+                        onChange={handleCsvUpload}
+                    />
                     <Button onClick={() => fetchInvoices()} variant="outline" size="sm" className="gap-1">
                         <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
                         Refresh
+                    </Button>
+                    <Button
+                        onClick={downloadSampleCsv}
+                        variant="outline"
+                        size="sm"
+                        className="gap-1 text-xs"
+                        title="Download CSV template format"
+                    >
+                        <Download className="w-3.5 h-3.5" />
+                        Sample CSV
+                    </Button>
+                    <Button
+                        disabled={uploadingCsv}
+                        onClick={() => csvFileRef.current?.click()}
+                        variant="outline"
+                        size="sm"
+                        className="gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                        title="Upload CSV to update invoices"
+                    >
+                        {uploadingCsv ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                            <Upload className="w-4 h-4" />
+                        )}
+                        Upload CSV
                     </Button>
                     <Button onClick={() => openCreate()} size="sm" className="gap-1 bg-primary text-primary-foreground">
                         <Plus className="w-4 h-4" />
