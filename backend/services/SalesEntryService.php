@@ -107,9 +107,11 @@ class SalesEntryService
             'booksCustomerId' => (string) ($context['booksCustomerId'] ?? ''),
             'discountPercent' => $context['discountPercent'] ?? null,
             'discountAmount'  => $context['discountAmount'] ?? null,
-            'planRate'        => $context['planRate'] ?? null,
-            'paymentId'       => (string) ($context['paymentId'] ?? ''),
-            'channel'         => (string) ($context['channel'] ?? 'Zoho Creator Sync'),
+            'planRate'          => $context['planRate'] ?? null,
+            'paymentId'         => (string) ($context['paymentId'] ?? ''),
+            'channel'           => (string) ($context['channel'] ?? 'Zoho Creator Sync'),
+            'creatorCustomerId' => (string) ($context['creatorCustomerId'] ?? ''),
+            'creatorCompanyId'  => (string) ($context['creatorCompanyId'] ?? ''),
         ];
 
         if ($existing && !empty($existing['details'])) {

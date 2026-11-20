@@ -8255,8 +8255,37 @@ class AdminController
             // Remove any stale SalesEntry pointing to Order 38 that had INV-26-27-000303
             Database::execute("DELETE FROM `SalesEntry` WHERE orderId = 38");
 
-            // 3. Allocate fresh new invoice number from Zoho Books
-            $newInvNumber = ZohoBooksService::allocateNextInvNumber();
+            // 3. Existing or new invoice number
+            $existingInv = Database::queryOne("SELECT * FROM `invoices` WHERE orderId = 38 LIMIT 1");
+            $finalInvNumber = (!empty($existingInv['invoiceNumber'])) ? (string) $existingInv['invoiceNumber'] : 'INV-26-27-000308';
+            $booksInvoiceId = '2098623000010962004';
+
+            // Resolve existing Creator Customer and Company IDs from INV-26-27-000303
+            $foundCustId = '';
+            $foundCompId = '';
+            $debugRow = null;
+            $debugError = null;
+            try {
+                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+                $app    = ZOHO_CREATOR_APP_LINK;
+                $report = ZOHO_CREATOR_SALES_REPORT;
+                $cResp  = ZohoCreatorService::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=50");
+                $debugRow = 'total_rows_' . count($cResp['data'] ?? []);
+                foreach ($cResp['data'] ?? [] as $r) {
+                    if (strpos((string) ($r['Invoice_No'] ?? ''), '000303') !== false) {
+                        $debugRow = $r;
+                        $foundCustId = is_array($r['Customer_GSTIN'] ?? null) ? ($r['Customer_GSTIN']['ID'] ?? '') : (string) ($r['Customer_GSTIN'] ?? '');
+                        if ($foundCustId === '' && !empty($r['Customer'])) {
+                            $foundCustId = is_array($r['Customer']) ? ($r['Customer']['ID'] ?? '') : (string) $r['Customer'];
+                        }
+                        $foundCompId = is_array($r['Company'] ?? null) ? ($r['Company']['ID'] ?? '') : (string) ($r['Company'] ?? '');
+                        break;
+                    }
+                }
+            } catch (Throwable $e) {
+                $debugError = $e->getMessage();
+                Logger::warn("[AdminController] Could not fetch Creator row 000303: " . $e->getMessage());
+            }
 
             // 4. Create Creator Sales Entry for Order 38
             $customerEmail = 'wealthonefinancials@gmail.com';
@@ -8271,48 +8300,25 @@ class AdminController
             ];
 
             $salesEntry = SalesEntryService::syncForOrder(38, [
-                'planName'        => 'Cloud Storage - Enterprise',
-                'customerEmail'   => $customerEmail,
-                'customerName'    => $customerName,
-                'customerPhone'   => $customerPhone,
-                'companyName'     => 'Wealthone Financials',
-                'gstNumber'       => '24AABFW1808M1Z4',
-                'billingAddress'  => $billingAddress,
-                'planRate'        => 15000.00,
-                'discountPercent' => 0.40,
-                'discountAmount'  => 6000.00,
-                'invoiceNumber'   => $newInvNumber,
-                'paymentId'       => (string) ($order['paymentId'] ?? '5930000000695033'),
-                'amount'          => 10620.00,
+                'planName'          => 'Cloud Storage - Enterprise',
+                'customerEmail'     => $customerEmail,
+                'customerName'      => $customerName,
+                'customerPhone'     => $customerPhone,
+                'companyName'       => 'Wealthone Financials',
+                'gstNumber'         => '24AABFW1808M1Z4',
+                'billingAddress'    => $billingAddress,
+                'planRate'          => 15000.00,
+                'discountPercent'   => 0.40,
+                'discountAmount'    => 6000.00,
+                'invoiceNumber'     => $finalInvNumber,
+                'paymentId'         => (string) ($order['paymentId'] ?? '5930000000695033'),
+                'amount'            => 10620.00,
+                'booksInvoiceId'    => $booksInvoiceId,
+                'creatorCustomerId' => $foundCustId,
+                'creatorCompanyId'  => $foundCompId,
             ], true);
 
-            // 5. Create Zoho Books invoice for Order 38
-            $booksResult = ZohoBooksService::createAndSendInvoice([
-                'planName'        => 'Cloud Storage - Enterprise',
-                'username'        => 'wealthone@webmydrive.com',
-                'customerName'    => $customerName,
-                'customerEmail'   => $customerEmail,
-                'customerPhone'   => $customerPhone,
-                'companyName'     => 'Wealthone Financials',
-                'gstNumber'       => '24AABFW1808M1Z4',
-                'billingAddress'  => $billingAddress,
-                'billingPeriod'   => 'yearly',
-                'activationDate'  => $order['createdAt'],
-                'renewalDate'     => $order['renewalDate'] ?? '2027-09-29 06:58:40',
-                'planRate'        => 15000.00,
-                'discountPercent' => 0.40,
-                'discountAmount'  => 6000.00,
-                'baseAmount'      => 10620.00,
-                'invoiceNumber'   => $newInvNumber,
-                'referenceNumber' => 'WMD-0038',
-                'orderId'         => 38,
-            ]);
-
-            $finalInvNumber = $booksResult['invoice_number'] ?? $newInvNumber;
-            $booksInvoiceId = $booksResult['invoice_id'] ?? '';
-            if ($finalInvNumber !== '') {
-                SalesEntryService::linkBooksInvoice(38, $finalInvNumber, $booksInvoiceId);
-            }
+            SalesEntryService::linkBooksInvoice(38, $finalInvNumber, $booksInvoiceId);
 
             // 6. Insert/Upsert new invoice record in `invoices` table
             $existingInv = Database::queryOne("SELECT id FROM `invoices` WHERE orderId = 38");

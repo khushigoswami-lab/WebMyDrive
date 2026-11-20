@@ -72,6 +72,81 @@ class ZohoCreatorService
         $companyId  = trim((string) ($payload['creator_company_id'] ?? ''));
         $customerId = trim((string) ($payload['creator_customer_id'] ?? ''));
 
+        // Lookup existing customer by GSTIN if not passed
+        if ($customerId === '' || $companyId === '') {
+            try {
+                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+                $app    = ZOHO_CREATOR_APP_LINK;
+                $report = defined('ZOHO_CREATOR_CUSTOMERS_REPORT') ? ZOHO_CREATOR_CUSTOMERS_REPORT : 'All_Customers';
+                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
+                foreach ($resp['data'] ?? [] as $cust) {
+                    $cgst = trim((string) ($cust['GSTIN'] ?? ''));
+                    if ($validGstin !== '' && strcasecmp($cgst, $validGstin) === 0) {
+                        $customerId = (string) ($cust['ID'] ?? '');
+                        if ($companyId === '' && !empty($cust['Company']['ID'])) {
+                            $companyId = (string) $cust['Company']['ID'];
+                        }
+                        break;
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoCreator] Could not load All_Customers: ' . $e->getMessage());
+            }
+        }
+
+        // Lookup existing company by Name if not resolved
+        if ($companyId === '') {
+            try {
+                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+                $app    = ZOHO_CREATOR_APP_LINK;
+                $report = defined('ZOHO_CREATOR_COMPANIES_REPORT') ? ZOHO_CREATOR_COMPANIES_REPORT : 'All_Companies';
+                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
+                foreach ($resp['data'] ?? [] as $comp) {
+                    $cname = trim((string) ($comp['Company_Name'] ?? ''));
+                    if (strcasecmp($cname, $name) === 0) {
+                        $companyId = (string) ($comp['ID'] ?? '');
+                        break;
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoCreator] Could not load All_Companies: ' . $e->getMessage());
+            }
+        }
+
+        // Lookup existing customer from Sales_Entries_Report if not resolved
+        if ($customerId === '' || $companyId === '') {
+            try {
+                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
+                $app    = ZOHO_CREATOR_APP_LINK;
+                $report = ZOHO_CREATOR_SALES_REPORT;
+                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
+                foreach ($resp['data'] ?? [] as $row) {
+                    $rowComp  = $row['Company'] ?? '';
+                    $rowCust  = $row['Customer'] ?? ($row['Customer_GSTIN'] ?? '');
+                    $compVal  = is_array($rowComp) ? ($rowComp['display_value'] ?? '') : (string) $rowComp;
+                    $compId   = is_array($rowComp) ? ($rowComp['ID'] ?? '') : (string) $rowComp;
+                    $custId   = is_array($rowCust) ? ($rowCust['ID'] ?? '') : (string) $rowCust;
+
+                    $matchesComp = $name !== '' && stripos($compVal, $name) !== false;
+                    $matchesGst  = $validGstin !== '' && stripos(json_encode($row), $validGstin) !== false;
+
+                    if ($matchesComp || $matchesGst) {
+                        if ($customerId === '' && !empty($custId)) {
+                            $customerId = (string) $custId;
+                        }
+                        if ($companyId === '' && !empty($compId)) {
+                            $companyId = (string) $compId;
+                        }
+                        if ($customerId !== '' && $companyId !== '') {
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoCreator] Could not extract from Sales_Entries_Report: ' . $e->getMessage());
+            }
+        }
+
         // 1. Companies (write 10-char PAN from GSTIN when a valid GST number is provided)
         if ($companyId === '') {
             $companyRecord = [
@@ -572,7 +647,7 @@ class ZohoCreatorService
     }
 
     /** @param array<string, mixed> $body */
-    private static function call(string $method, string $path, array $body = [], bool $retry = true): array
+    public static function call(string $method, string $path, array $body = [], bool $retry = true): array
     {
         $token = self::getAccessToken();
         $url   = rtrim(ZOHO_CREATOR_API_BASE, '/') . $path;
