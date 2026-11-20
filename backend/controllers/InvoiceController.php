@@ -439,6 +439,7 @@ class InvoiceController
 
         Database::execute(
             'UPDATE `invoices` SET
+                userId        = :userId,
                 invoiceNumber = :invoiceNumber,
                 invoiceDate   = :invoiceDate,
                 dueDate       = :dueDate,
@@ -456,6 +457,7 @@ class InvoiceController
                 notes         = :notes
              WHERE id = :id',
             [
+                ':userId'        => isset($body['userId']) && $body['userId'] ? (int) $body['userId'] : (int) $existing['userId'],
                 ':invoiceNumber' => $body['invoiceNumber'] ?? $existing['invoiceNumber'],
                 ':invoiceDate'   => $body['invoiceDate']   ?? $existing['invoiceDate'],
                 ':dueDate'       => ($body['dueDate']      ?? $existing['dueDate'])     ?: null,
