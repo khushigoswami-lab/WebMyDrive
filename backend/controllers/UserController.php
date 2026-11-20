@@ -170,10 +170,246 @@ class UserController
 
     // ── Profile update endpoints ──────────────────────────────────────────────
 
+    /**
+     * Unified profile update endpoint for user portal self-service.
+     * Allows updating: Name, Company Name, Phone, Location (Country/Timezone), Recovery Email/Phone.
+     * Note: Username / Primary Email CANNOT be changed from here.
+     */
+    public function updateProfileDetails(Request $req): void
+    {
+        $userId = $req->user['userId'] ?? null;
+        if (!$userId) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user) Response::error('User not found', 404);
+
+        $rights = ConfigService::getEffectiveUserRights((int)$userId, (string)$user['role']);
+        if (isset($rights['canEditProfile']) && !$rights['canEditProfile']) {
+            Response::error('Profile editing has been disabled by the administrator.', 403);
+        }
+
+        // Extract input fields — username/email is strictly excluded and cannot be changed
+        $firstName     = trim((string) ($req->body['firstName'] ?? ''));
+        $lastName      = trim((string) ($req->body['lastName'] ?? ''));
+        $fullName      = trim((string) ($req->body['name'] ?? "$firstName $lastName"));
+        if (!$fullName && ($firstName || $lastName)) {
+            $fullName = trim("$firstName $lastName");
+        }
+        $companyName   = trim((string) ($req->body['companyName'] ?? ''));
+        $phone         = trim((string) ($req->body['phone'] ?? ''));
+        $country       = trim((string) ($req->body['country'] ?? ''));
+        $timezone      = trim((string) ($req->body['timezone'] ?? ''));
+        $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? ''));
+        $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? ''));
+
+        if ($recoveryEmail !== '' && !filter_var($recoveryEmail, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Invalid recovery email address format', 400);
+        }
+
+        // Compare old vs new values to compute exact delta
+        $oldName          = trim((string) ($user['name'] ?? ''));
+        $oldCompany       = trim((string) ($user['companyName'] ?? ''));
+        $oldPhone         = trim((string) ($user['phone'] ?? ''));
+        $oldCountry       = trim((string) ($user['country'] ?? ''));
+        $oldTimezone      = trim((string) ($user['timezone'] ?? ''));
+        $oldRecoveryEmail = trim((string) ($user['recoveryEmail'] ?? ''));
+        $oldRecoveryPhone = trim((string) ($user['recoveryPhone'] ?? ''));
+
+        $displayName = $oldName ?: ($user['email'] ? explode('@', $user['email'])[0] : 'User');
+
+        $changes = [];
+        $logParts = [];
+
+        // 1. Phone number
+        if ($phone !== $oldPhone) {
+            $changes['phone'] = ['old' => $oldPhone, 'new' => $phone];
+            if ($oldPhone === '') {
+                $logParts[] = "{$displayName} added phone number '{$phone}'";
+            } elseif ($phone === '') {
+                $logParts[] = "{$displayName} removed phone number (was '{$oldPhone}')";
+            } else {
+                $logParts[] = "{$displayName} changed phone number from '{$oldPhone}' to '{$phone}'";
+            }
+        }
+
+        // 2. Company name
+        if ($companyName !== $oldCompany) {
+            $changes['companyName'] = ['old' => $oldCompany, 'new' => $companyName];
+            if ($oldCompany === '') {
+                $logParts[] = "{$displayName} set company name to '{$companyName}'";
+            } elseif ($companyName === '') {
+                $logParts[] = "{$displayName} removed company name (was '{$oldCompany}')";
+            } else {
+                $logParts[] = "Company name changed from '{$oldCompany}' to '{$companyName}'";
+            }
+        }
+
+        // 3. Name
+        if ($fullName !== '' && $fullName !== $oldName) {
+            $changes['name'] = ['old' => $oldName, 'new' => $fullName];
+            $logParts[] = "{$displayName} changed name from '{$oldName}' to '{$fullName}'";
+        }
+
+        // 4. Country
+        if ($country !== $oldCountry) {
+            $changes['country'] = ['old' => $oldCountry, 'new' => $country];
+            $logParts[] = "{$displayName} changed country from '{$oldCountry}' to '{$country}'";
+        }
+
+        // 5. Timezone
+        if ($timezone !== $oldTimezone) {
+            $changes['timezone'] = ['old' => $oldTimezone, 'new' => $timezone];
+            $logParts[] = "{$displayName} changed timezone from '{$oldTimezone}' to '{$timezone}'";
+        }
+
+        // 6. Recovery Email
+        if ($recoveryEmail !== $oldRecoveryEmail) {
+            $changes['recoveryEmail'] = ['old' => $oldRecoveryEmail, 'new' => $recoveryEmail];
+            $logParts[] = "{$displayName} changed recovery email from '{$oldRecoveryEmail}' to '{$recoveryEmail}'";
+        }
+
+        // 7. Recovery Phone
+        if ($recoveryPhone !== $oldRecoveryPhone) {
+            $changes['recoveryPhone'] = ['old' => $oldRecoveryPhone, 'new' => $recoveryPhone];
+            $logParts[] = "{$displayName} changed recovery phone from '{$oldRecoveryPhone}' to '{$recoveryPhone}'";
+        }
+
+        // If no changes were detected, return early
+        if (empty($changes)) {
+            Response::json([
+                'success' => true,
+                'message' => 'No changes made to profile',
+                'summary' => '',
+            ]);
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        Database::execute(
+            'UPDATE `User` SET
+                name = :name,
+                companyName = :cn,
+                phone = :phone,
+                country = :country,
+                timezone = :tz,
+                recoveryEmail = :re,
+                recoveryPhone = :rp,
+                updatedAt = :now
+             WHERE id = :id',
+            [
+                ':name'    => $fullName ?: ($oldName ?: null),
+                ':cn'      => $companyName ?: null,
+                ':phone'   => $phone ?: null,
+                ':country' => $country ?: null,
+                ':tz'      => $timezone ?: null,
+                ':re'      => $recoveryEmail ?: null,
+                ':rp'      => $recoveryPhone ?: null,
+                ':now'     => $now,
+                ':id'      => $userId,
+            ]
+        );
+
+        // Sync to Google Workspace if relevant fields changed
+        $wsEmail = self::getWorkspaceEmail($userId);
+        if ($wsEmail) {
+            if (isset($changes['name']) && ($firstName || $lastName)) {
+                GoogleWorkspaceService::updateName($wsEmail, $firstName ?: explode('@', $wsEmail)[0], $lastName);
+            }
+            if (isset($changes['phone']) && $phone) {
+                GoogleWorkspaceService::updatePhone($wsEmail, $phone);
+            }
+            if (isset($changes['recoveryEmail']) || isset($changes['recoveryPhone'])) {
+                GoogleWorkspaceService::updateRecovery($wsEmail, $recoveryEmail ?: null, $recoveryPhone ?: null);
+            }
+        }
+
+        // Sync to ExistingUser record if present
+        $eu = Database::queryOne('SELECT id FROM `ExistingUser` WHERE linkedUserId = :uid OR username = :em', [':uid' => $userId, ':em' => $user['email']]);
+        if ($eu) {
+            $euSql = 'UPDATE `ExistingUser` SET recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now';
+            $euParams = [':re' => $recoveryEmail ?: null, ':rp' => $recoveryPhone ?: null, ':now' => $now, ':euid' => $eu['id']];
+            if ($firstName || $lastName) {
+                $euSql .= ', firstName = :fn, lastName = :ln';
+                $euParams[':fn'] = $firstName ?: explode('@', $user['email'])[0];
+                $euParams[':ln'] = $lastName;
+            }
+            $euSql .= ' WHERE id = :euid';
+            Database::execute($euSql, $euParams);
+        }
+
+        $summaryText = implode('; ', $logParts);
+
+        // Record in AuditLog table
+        AuditService::log(
+            'USER_PROFILE_UPDATED',
+            $userId,
+            $req->ip,
+            [
+                'targetUserId' => $userId,
+                'email'        => $user['email'],
+                'name'         => $fullName ?: $oldName,
+                'companyName'  => $companyName,
+                'actor'        => $displayName,
+                'summary'      => $summaryText,
+                'changes'      => $changes,
+            ]
+        );
+
+        // Record in UserFollowupNote for Admin CRM timeline
+        try {
+            $fup = Database::queryOne('SELECT id FROM `UserFollowup` WHERE userId = :uid', [':uid' => $userId]);
+            $followupId = $fup ? (int)$fup['id'] : null;
+            if (!$followupId) {
+                $followupId = Database::insert(
+                    'INSERT INTO `UserFollowup` (userId, status, contactMethod, notes, lastContactedAt, createdAt, updatedAt)
+                     VALUES (:uid, \'ACTIVE\', \'PORTAL\', :notes, NOW(), NOW(), NOW())',
+                    [':uid' => $userId, ':notes' => $summaryText]
+                );
+            } else {
+                Database::execute(
+                    'UPDATE `UserFollowup` SET lastContactedAt = NOW(), notes = :notes, updatedAt = NOW() WHERE id = :id',
+                    [':notes' => $summaryText, ':id' => $followupId]
+                );
+            }
+
+            Database::insert(
+                'INSERT INTO `UserFollowupNote` (followupId, userId, adminName, note, status, contactMethod, createdAt)
+                 VALUES (:fid, :uid, :adminName, :note, \'PROFILE_UPDATE\', \'PORTAL_SELF\', NOW())',
+                [
+                    ':fid'       => $followupId,
+                    ':uid'       => $userId,
+                    ':adminName' => 'System (Self-Service)',
+                    ':note'      => $summaryText,
+                ]
+            );
+        } catch (Throwable $fupEx) {
+            Logger::warn("[updateProfileDetails] Failed to insert UserFollowupNote: " . $fupEx->getMessage());
+        }
+
+        Response::json([
+            'success' => true,
+            'message' => 'Profile updated successfully',
+            'summary' => $summaryText,
+            'changes' => $changes,
+            'user'    => [
+                'name'          => $fullName ?: $oldName,
+                'companyName'   => $companyName ?: null,
+                'phone'         => $phone ?: null,
+                'country'       => $country ?: null,
+                'timezone'      => $timezone ?: null,
+                'recoveryEmail' => $recoveryEmail ?: null,
+                'recoveryPhone' => $recoveryPhone ?: null,
+            ],
+        ]);
+    }
+
     public function updateName(Request $req): void
     {
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
+
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        $oldName = trim((string)($user['name'] ?? ''));
 
         $firstName = trim((string) ($req->body['firstName'] ?? ''));
         $lastName  = trim((string) ($req->body['lastName']  ?? ''));
@@ -183,6 +419,17 @@ class UserController
             'UPDATE `User` SET name = :name, updatedAt = :now WHERE id = :id',
             [':name' => $fullName ?: null, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
+
+        if ($fullName !== $oldName) {
+            $displayName = $oldName ?: ($user['email'] ? explode('@', $user['email'])[0] : 'User');
+            $msg = "{$displayName} changed name from '{$oldName}' to '{$fullName}'";
+            AuditService::log('USER_PROFILE_UPDATED', $userId, $req->ip, [
+                'targetUserId' => $userId,
+                'email'        => $user['email'] ?? '',
+                'summary'      => $msg,
+                'changes'      => ['name' => ['old' => $oldName, 'new' => $fullName]]
+            ]);
+        }
 
         // Sync to Google Workspace (non-blocking — DB update already succeeded)
         $wsEmail = self::getWorkspaceEmail($userId);
@@ -196,6 +443,9 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        $oldPhone = trim((string)($user['phone'] ?? ''));
+
         $phone    = trim((string) ($req->body['phone']    ?? '')) ?: null;
         $country  = trim((string) ($req->body['country']  ?? '')) ?: null;
         $timezone = trim((string) ($req->body['timezone'] ?? '')) ?: null;
@@ -204,6 +454,17 @@ class UserController
             'UPDATE `User` SET phone = :phone, country = :country, timezone = :tz, updatedAt = :now WHERE id = :id',
             [':phone' => $phone, ':country' => $country, ':tz' => $timezone, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
+
+        if ($phone !== $oldPhone) {
+            $displayName = $user['name'] ?: ($user['email'] ? explode('@', $user['email'])[0] : 'User');
+            $msg = "{$displayName} changed phone number from '{$oldPhone}' to '{$phone}'";
+            AuditService::log('USER_PROFILE_UPDATED', $userId, $req->ip, [
+                'targetUserId' => $userId,
+                'email'        => $user['email'] ?? '',
+                'summary'      => $msg,
+                'changes'      => ['phone' => ['old' => $oldPhone, 'new' => $phone]]
+            ]);
+        }
 
         // Sync phone to Google Workspace (country/timezone are portal-only fields)
         if ($phone) {
@@ -219,6 +480,10 @@ class UserController
         $userId = $req->user['userId'] ?? null;
         if (!$userId) Response::error('Unauthorized', 401);
 
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        $oldRecEmail = trim((string)($user['recoveryEmail'] ?? ''));
+        $oldRecPhone = trim((string)($user['recoveryPhone'] ?? ''));
+
         $recoveryEmail = trim((string) ($req->body['recoveryEmail'] ?? '')) ?: null;
         $recoveryPhone = trim((string) ($req->body['recoveryPhone'] ?? '')) ?: null;
 
@@ -230,6 +495,22 @@ class UserController
             'UPDATE `User` SET recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now WHERE id = :id',
             [':re' => $recoveryEmail, ':rp' => $recoveryPhone, ':now' => date('Y-m-d H:i:s'), ':id' => $userId]
         );
+
+        $parts = [];
+        $displayName = $user['name'] ?: ($user['email'] ? explode('@', $user['email'])[0] : 'User');
+        if ($recoveryEmail !== $oldRecEmail) {
+            $parts[] = "{$displayName} changed recovery email from '{$oldRecEmail}' to '{$recoveryEmail}'";
+        }
+        if ($recoveryPhone !== $oldRecPhone) {
+            $parts[] = "{$displayName} changed recovery phone from '{$oldRecPhone}' to '{$recoveryPhone}'";
+        }
+        if (!empty($parts)) {
+            AuditService::log('USER_PROFILE_UPDATED', $userId, $req->ip, [
+                'targetUserId' => $userId,
+                'email'        => $user['email'] ?? '',
+                'summary'      => implode('; ', $parts),
+            ]);
+        }
 
         // Sync recovery info to Google Workspace
         $wsEmail = self::getWorkspaceEmail($userId);

@@ -48,6 +48,7 @@ const EVENT_MAP: Record<string, string> = {
   "LOGOUT": "User logout",
   "SHARED_DRIVE_CREATED": "Shared Drive created",
   "WORKSPACE_REFRESH": "Workspace synced",
+  "USER_PROFILE_UPDATED": "User profile updated",
   "USER_RENAMED_SELF": "Profile name updated",
   "USER_DELETED_SELF": "Account deletion requested",
   "USER_ADDED_ALIAS": "Email alias added",
@@ -330,6 +331,11 @@ export default function AdminUserAuditLogsModal({
                             {actName}
                           </span>
                         </div>
+                        {payloadObj?.summary && (
+                          <p className="text-[12px] text-foreground font-medium mt-1.5 leading-relaxed bg-surface-2/60 p-2 rounded border border-border/50">
+                            {payloadObj.summary}
+                          </p>
+                        )}
                         <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-2 flex-wrap font-mono">
                           <span>IP: {log.ipAddress || log.ip || "—"}</span>
                           <span>•</span>

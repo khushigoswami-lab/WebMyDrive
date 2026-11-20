@@ -19,6 +19,7 @@ export interface UserProfile {
     name?: string;
     firstName?: string;
     lastName?: string;
+    companyName?: string;
     email: string;
     displayEmail?: string;
     workspaceEmail?: string;

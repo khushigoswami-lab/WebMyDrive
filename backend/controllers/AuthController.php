@@ -304,6 +304,7 @@ class AuthController
             'user' => [
                 'id' => (int) $user['id'],
                 'name' => $user['name'],
+                'companyName' => $user['companyName'] ?? null,
                 'email' => $user['displayEmail'] ?? $user['email'],
                 'workspaceEmail' => $workspaceEmail,
                 'role' => $user['role'],
@@ -555,6 +556,7 @@ class AuthController
             'user' => [
                 'id' => (int) $user['id'],
                 'name' => $user['name'],
+                'companyName' => $user['companyName'] ?? null,
                 'email' => $user['displayEmail'] ?? $user['email'],
                 'workspaceEmail' => $workspaceEmail,
                 'role' => $user['role'],

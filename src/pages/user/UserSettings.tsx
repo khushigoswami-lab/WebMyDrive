@@ -138,6 +138,7 @@ export default function UserSettings() {
     const init = splitName(user.name);
     const [firstName, setFirstName] = useState(init.firstName);
     const [lastName,  setLastName]  = useState(init.lastName);
+    const [companyName, setCompanyName] = useState(user.companyName || "");
     const [phone,     setPhone]     = useState(user.phone    || "");
     const [country,   setCountry]   = useState(user.country  || "");
     const [timezone,  setTimezone]  = useState(user.timezone || "");
@@ -148,12 +149,13 @@ export default function UserSettings() {
         const n = splitName(user.name);
         setFirstName(n.firstName);
         setLastName(n.lastName);
+        setCompanyName(user.companyName || "");
         setPhone(user.phone    || "");
         setCountry(user.country  || "");
         setTimezone(user.timezone || "");
         setRecoveryEmail(user.recoveryEmail || "");
         setRecoveryPhone(user.recoveryPhone || "");
-    }, [user.name, user.phone, user.country, user.timezone, user.recoveryEmail, user.recoveryPhone]);
+    }, [user.name, user.companyName, user.phone, user.country, user.timezone, user.recoveryEmail, user.recoveryPhone]);
 
     async function saveName(e: React.FormEvent) {
         e.preventDefault();
@@ -194,22 +196,31 @@ export default function UserSettings() {
         e.preventDefault();
         setProfileSaving(true);
         try {
-            await Promise.all([
-                api.put("/user/profile/name", { firstName, lastName }),
-                api.put("/user/profile/contact", { phone, country, timezone }),
-                api.put("/user/profile/recovery", { recoveryEmail, recoveryPhone }),
-            ]);
-            updateUser({
-                name: `${firstName} ${lastName}`.trim(),
+            const res = await api.put("/user/profile/update", {
                 firstName,
                 lastName,
+                companyName,
                 phone,
                 country,
                 timezone,
                 recoveryEmail,
                 recoveryPhone,
             });
-            toast.success("Profile details and recovery contacts saved successfully");
+            updateUser({
+                name: `${firstName} ${lastName}`.trim(),
+                firstName,
+                lastName,
+                companyName,
+                phone,
+                country,
+                timezone,
+                recoveryEmail,
+                recoveryPhone,
+            });
+            toast.success(res.message || "Profile details and recovery contacts saved successfully");
+            if (res.summary) {
+                toast.info(res.summary);
+            }
         } catch (err: any) {
             toast.error(err.message || "Failed to save profile");
         } finally {
@@ -970,7 +981,12 @@ export default function UserSettings() {
                                 <div className="rounded-xl bg-surface-2/70 border border-border/70 p-3.5 space-y-3">
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                         <div>
-                                            <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Primary Account Email</Label>
+                                            <div className="flex items-center gap-2">
+                                                <Label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Primary Account Email / Username</Label>
+                                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground bg-muted/80 px-2 py-0.5 rounded-full border border-border">
+                                                    <Lock className="w-2.5 h-2.5 text-muted-foreground" /> Non-editable
+                                                </span>
+                                            </div>
                                             <p className="font-mono text-sm font-semibold text-foreground mt-0.5">{user.email}</p>
                                         </div>
                                         {Boolean(user.hasAdminAccess) && (
@@ -1042,15 +1058,18 @@ export default function UserSettings() {
                                     </div>
                                     <div>
                                         <CardTitle className="text-base font-semibold">Personal Profile & Recovery Contacts</CardTitle>
-                                        <CardDescription className="text-xs">Your name, phone number, location, and account recovery details</CardDescription>
+                                        <CardDescription className="text-xs">Your name, company name, phone number, location, and account recovery details</CardDescription>
                                     </div>
                                 </div>
                             </CardHeader>
                             <CardContent className="pt-4 space-y-4">
                                 <form onSubmit={saveCombinedProfile} className="space-y-4">
-                                    {/* Name Section */}
-                                    <div className="space-y-2">
-                                        <Label className="text-xs font-semibold text-foreground">Name & Display</Label>
+                                    {/* Name & Company Section */}
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-xs font-semibold text-foreground">Name & Business Info</Label>
+                                            <span className="text-[10px] text-muted-foreground">All edits are logged in your activity history</span>
+                                        </div>
                                         <div className="grid sm:grid-cols-2 gap-3">
                                             <div className="space-y-1">
                                                 <Label htmlFor="firstName" className="text-[11px] text-muted-foreground">First Name</Label>
@@ -1061,6 +1080,18 @@ export default function UserSettings() {
                                                 <Input id="lastName" value={lastName} onChange={e => setLastName(e.target.value)} placeholder="Last name" className="h-8.5 text-xs" />
                                             </div>
                                         </div>
+                                        <div className="space-y-1">
+                                            <Label htmlFor="companyName" className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                                                <Briefcase className="w-3.5 h-3.5 text-primary" /> Company / Organization Name
+                                            </Label>
+                                            <Input
+                                                id="companyName"
+                                                value={companyName}
+                                                onChange={e => setCompanyName(e.target.value)}
+                                                placeholder="e.g. Wealthone Financials, Acme Corp"
+                                                className="h-8.5 text-xs"
+                                            />
+                                        </div>
                                     </div>
 
                                     <Separator />
@@ -1070,15 +1101,21 @@ export default function UserSettings() {
                                         <Label className="text-xs font-semibold text-foreground">Contact & Location</Label>
                                         <div className="grid sm:grid-cols-3 gap-3">
                                             <div className="space-y-1">
-                                                <Label htmlFor="phone" className="text-[11px] text-muted-foreground">Primary Phone</Label>
+                                                <Label htmlFor="phone" className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                                    <Phone className="w-3.5 h-3.5 text-emerald-600" /> Phone Number
+                                                </Label>
                                                 <Input id="phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 98765 43210" className="h-8.5 text-xs" />
                                             </div>
                                             <div className="space-y-1">
-                                                <Label htmlFor="country" className="text-[11px] text-muted-foreground">Country</Label>
+                                                <Label htmlFor="country" className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                                    <MapPin className="w-3.5 h-3.5 text-blue-500" /> Country
+                                                </Label>
                                                 <Input id="country" value={country} onChange={e => setCountry(e.target.value)} placeholder="e.g. India" className="h-8.5 text-xs" />
                                             </div>
                                             <div className="space-y-1">
-                                                <Label htmlFor="timezone" className="text-[11px] text-muted-foreground">Timezone</Label>
+                                                <Label htmlFor="timezone" className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                                    <Clock className="w-3.5 h-3.5 text-amber-500" /> Timezone
+                                                </Label>
                                                 <Input id="timezone" value={timezone} onChange={e => setTimezone(e.target.value)} placeholder="e.g. Asia/Kolkata" className="h-8.5 text-xs" />
                                             </div>
                                         </div>

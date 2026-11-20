@@ -6,6 +6,7 @@ SET sql_mode = 'ANSI_QUOTES';
 CREATE TABLE IF NOT EXISTS "User" (
   id                    INT AUTO_INCREMENT PRIMARY KEY,
   name                  VARCHAR(255),
+  companyName           VARCHAR(255),
   email                 VARCHAR(255) NOT NULL UNIQUE,
   displayEmail          VARCHAR(255),
   passwordHash          VARCHAR(255),
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS "ReferralLog" (
 CREATE TABLE IF NOT EXISTS "Distributor" (
   id                    INT AUTO_INCREMENT PRIMARY KEY,
   name                  VARCHAR(255),
+  companyName           VARCHAR(255),
   email                 VARCHAR(255) NOT NULL UNIQUE,
   displayEmail          VARCHAR(255),
   passwordHash          VARCHAR(255),

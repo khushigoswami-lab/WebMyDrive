@@ -44,6 +44,7 @@ const EVENT_MAP: Record<string, string> = {
   "LOGOUT": "User logout",
   "SHARED_DRIVE_CREATED": "Shared Drive created",
   "WORKSPACE_REFRESH": "Workspace synchronized",
+  "USER_PROFILE_UPDATED": "User profile updated",
   "USER_RENAMED_SELF": "Profile name updated",
   "USER_ADDED_ALIAS": "Email alias added",
   "USER_REMOVED_ALIAS": "Email alias removed",

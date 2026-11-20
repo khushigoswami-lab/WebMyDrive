@@ -263,6 +263,7 @@ $router->get('/api/user/plans', [UserController::class, 'getPlans']);
 $router->post('/api/user/plans/:id/purchase', [UserController::class, 'purchasePlan'], $auth);
 $router->get('/api/user/orders', [UserController::class, 'getOrders'], $auth);
 $router->put('/api/user/profile', [UserController::class, 'updateProfile'], $auth);
+$router->put('/api/user/profile/update', [UserController::class, 'updateProfileDetails'], $auth);
 $router->put('/api/user/profile/name', [UserController::class, 'updateName'], $auth);
 $router->put('/api/user/profile/contact', [UserController::class, 'updateContact'], $auth);
 $router->put('/api/user/profile/recovery', [UserController::class, 'updateRecovery'], $auth);
