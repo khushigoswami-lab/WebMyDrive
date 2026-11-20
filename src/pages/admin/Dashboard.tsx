@@ -8,6 +8,7 @@ import {
   TrendingUp, TrendingDown,
   Users, ArrowRight, IndianRupee, BarChart3,
   ShoppingCart, Inbox, CreditCard, Loader2, Briefcase,
+  CalendarClock, Clock, Calendar, AlertTriangle,
 } from "lucide-react";
 import {
   Tooltip as UITooltip, TooltipContent, TooltipTrigger,
@@ -292,6 +293,108 @@ export default function Dashboard() {
           ))}
         </motion.div>
       )}
+
+      {/* ── Upcoming Renewals (7, 15, 30 Days) ── */}
+      <motion.div
+        variants={fadeUp}
+        initial="hidden"
+        animate="show"
+        className="space-y-3"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-primary" />
+            <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">
+              Upcoming Renewals
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/renewals-followups")}
+            className="text-xs text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <span>View All Renewals & Follow-ups</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Box 1: Renewal in 7 Days */}
+          <div
+            onClick={() => navigate("/admin/renewals-followups?filter=expiring_7")}
+            className="group relative rounded-xl bg-surface-1 border border-rose-500/30 hover:border-rose-500/60 p-4 shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
+          >
+            <div className="absolute top-0 right-0 w-24 h-24 bg-rose-500/5 rounded-full blur-2xl group-hover:bg-rose-500/10 transition-colors pointer-events-none" />
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-rose-500 dark:text-rose-400">
+                Renewal in 7 Days
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0 text-rose-500">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-2xl font-bold text-foreground tabular-nums mb-1">
+              <AnimatedNumber value={kpis?.renewalsIn7 || 0} />
+            </p>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="text-rose-600 dark:text-rose-400 font-medium">Expiring within 1 week</span>
+              <span className="text-[11px] group-hover:text-foreground group-hover:underline flex items-center gap-0.5">
+                View list <ArrowRight className="w-3 h-3" />
+              </span>
+            </div>
+          </div>
+
+          {/* Box 2: Renewal in 15 Days */}
+          <div
+            onClick={() => navigate("/admin/renewals-followups?filter=expiring_15")}
+            className="group relative rounded-xl bg-surface-1 border border-amber-500/30 hover:border-amber-500/60 p-4 shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
+          >
+            <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-colors pointer-events-none" />
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400">
+                Renewal in 15 Days
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0 text-amber-500">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-2xl font-bold text-foreground tabular-nums mb-1">
+              <AnimatedNumber value={kpis?.renewalsIn15 || 0} />
+            </p>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="text-amber-600 dark:text-amber-400 font-medium">Expiring within 15 days</span>
+              <span className="text-[11px] group-hover:text-foreground group-hover:underline flex items-center gap-0.5">
+                View list <ArrowRight className="w-3 h-3" />
+              </span>
+            </div>
+          </div>
+
+          {/* Box 3: Renewal in 30 Days */}
+          <div
+            onClick={() => navigate("/admin/renewals-followups?filter=expiring_30")}
+            className="group relative rounded-xl bg-surface-1 border border-blue-500/30 hover:border-blue-500/60 p-4 shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
+          >
+            <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full blur-2xl group-hover:bg-blue-500/10 transition-colors pointer-events-none" />
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-blue-500 dark:text-blue-400">
+                Renewal in 30 Days
+              </span>
+              <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center shrink-0 text-blue-500">
+                <Calendar className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-2xl font-bold text-foreground tabular-nums mb-1">
+              <AnimatedNumber value={kpis?.renewalsIn30 || 0} />
+            </p>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="text-blue-600 dark:text-blue-400 font-medium">Expiring this month</span>
+              <span className="text-[11px] group-hover:text-foreground group-hover:underline flex items-center gap-0.5">
+                View list <ArrowRight className="w-3 h-3" />
+              </span>
+            </div>
+          </div>
+        </div>
+      </motion.div>
 
       {/* ── 3. Revenue Timeline ── */}
       <motion.div

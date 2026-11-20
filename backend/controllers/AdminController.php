@@ -107,6 +107,28 @@ class AdminController
             [':som' => $startOfMonth]
         );
 
+        // Upcoming renewal metrics (7, 15, 30 days)
+        $now = date('Y-m-d H:i:s');
+        $in7days = date('Y-m-d H:i:s', strtotime('+7 days'));
+        $in15days = date('Y-m-d H:i:s', strtotime('+15 days'));
+        $in30days = date('Y-m-d H:i:s', strtotime('+30 days'));
+
+        $renewalsIn7 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in7days'"
+        );
+        $renewalsIn15 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in15days'"
+        );
+        $renewalsIn30 = (int) Database::scalar(
+            "SELECT COUNT(*) FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
+             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in30days'"
+        );
+
         Response::json([
             'totalUsers' => $userCount,
             'activeDistributors' => $distCount,
@@ -116,6 +138,9 @@ class AdminController
             'pendingDistributorPayouts' => $pendingDistributorPayouts,
             'monthRevenue' => (float) ($monthAgg['total'] ?? 0),
             'totalWalletBalance' => (float) ($walletAgg['total'] ?? 0),
+            'renewalsIn7' => $renewalsIn7,
+            'renewalsIn15' => $renewalsIn15,
+            'renewalsIn30' => $renewalsIn30,
         ]);
     }
 
