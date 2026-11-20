@@ -45,7 +45,7 @@ function AnimatedNumber({
   useEffect(() => {
     const start = 0;
     const end = value;
-    const duration = 900;
+    const duration = 250;
     const startTime = performance.now();
 
     const tick = (now: number) => {
@@ -186,25 +186,63 @@ function timeAgo(iso: string) {
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [kpis, setKpis] = useState<any>(null);
-  const [kpisLoading, setKpisLoading] = useState(true);
+  // Instant render from session cache to eliminate blank loading state on refresh
+  const [kpis, setKpis] = useState<any>(() => {
+    try {
+      const c = sessionStorage.getItem("wmd_cached_kpis");
+      return c ? JSON.parse(c) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [kpisLoading, setKpisLoading] = useState(() => {
+    try {
+      return !sessionStorage.getItem("wmd_cached_kpis");
+    } catch {
+      return true;
+    }
+  });
 
   // ── Revenue Timeline state ────────────────────────────────────────────────
-  const [timelineData, setTimelineData] = useState<any[]>([]);
-  const [timelineLoading, setTimelineLoading] = useState(true);
+  const [timelineData, setTimelineData] = useState<any[]>(() => {
+    try {
+      const c = sessionStorage.getItem("wmd_cached_timeline_6");
+      return c ? JSON.parse(c) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [timelineLoading, setTimelineLoading] = useState(() => {
+    try {
+      return !sessionStorage.getItem("wmd_cached_timeline_6");
+    } catch {
+      return true;
+    }
+  });
   const [selectedMonths, setSelectedMonths] = useState<number>(6);
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
-  const [timelineMeta, setTimelineMeta] = useState<any>(null);
+  const [timelineMeta, setTimelineMeta] = useState<any>(() => {
+    try {
+      const c = sessionStorage.getItem("wmd_cached_timeline_meta_6");
+      return c ? JSON.parse(c) : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     api.get("/admin/kpis")
-      .then(data => setKpis(data))
+      .then(data => {
+        setKpis(data);
+        try { sessionStorage.setItem("wmd_cached_kpis", JSON.stringify(data)); } catch {}
+      })
       .catch(console.error)
       .finally(() => setKpisLoading(false));
   }, []);
 
   useEffect(() => {
-    setTimelineLoading(true);
+    const isCached = selectedUserId === "all" && selectedMonths === 6 && timelineData.length > 0;
+    if (!isCached) setTimelineLoading(true);
     const q = new URLSearchParams();
     q.set("months", String(selectedMonths));
     if (selectedUserId && selectedUserId !== "all") {
@@ -214,6 +252,12 @@ export default function Dashboard() {
       .then(res => {
         setTimelineData(res.timeline || []);
         setTimelineMeta(res);
+        try {
+          if (selectedUserId === "all" && selectedMonths === 6) {
+            sessionStorage.setItem("wmd_cached_timeline_6", JSON.stringify(res.timeline || []));
+            sessionStorage.setItem("wmd_cached_timeline_meta_6", JSON.stringify(res));
+          }
+        } catch {}
       })
       .catch(console.error)
       .finally(() => setTimelineLoading(false));

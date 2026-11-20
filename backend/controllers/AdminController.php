@@ -89,58 +89,41 @@ class AdminController
 
     public function getKpis(Request $req): void
     {
-        $userCount = Database::count('`User`', 'role != \'SUPERADMIN\'');
-        $distCount = Database::count('"Distributor"', 'status = \'ACTIVE\'');
-        $pendingOrders = Database::count('`Order`', 'status = \'PENDING\'');
-        $pendingDistributorPayouts = (int) Database::scalar(
-            'SELECT COUNT(*) FROM `DistributorWalletTx` WHERE type = \'PAYOUT\' AND status = \'PENDING\''
-        );
-
-        $paidAgg = Database::queryOne(
-            'SELECT SUM(amount) AS total, COUNT(*) AS cnt FROM `Order` WHERE status = \'PAID\''
-        );
-        $walletAgg = Database::queryOne('SELECT SUM(walletBalance) AS total FROM `User`');
-
-        $startOfMonth = date('Y-m-01 00:00:00');
-        $monthAgg = Database::queryOne(
-            'SELECT SUM(amount) AS total FROM `Order` WHERE status = \'PAID\' AND createdAt >= :som',
-            [':som' => $startOfMonth]
-        );
-
-        // Upcoming renewal metrics (7, 15, 30 days)
         $now = date('Y-m-d H:i:s');
         $in7days = date('Y-m-d H:i:s', strtotime('+7 days'));
         $in15days = date('Y-m-d H:i:s', strtotime('+15 days'));
         $in30days = date('Y-m-d H:i:s', strtotime('+30 days'));
+        $som = date('Y-m-01 00:00:00');
 
-        $renewalsIn7 = (int) Database::scalar(
-            "SELECT COUNT(*) FROM `User` u
-             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
-             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in7days'"
-        );
-        $renewalsIn15 = (int) Database::scalar(
-            "SELECT COUNT(*) FROM `User` u
-             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
-             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in15days'"
-        );
-        $renewalsIn30 = (int) Database::scalar(
-            "SELECT COUNT(*) FROM `User` u
-             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
-             WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in30days'"
+        // Single-pass consolidated query for lightning fast execution
+        $c = Database::queryOne(
+            "SELECT 
+                (SELECT COUNT(*) FROM `User` WHERE role != 'SUPERADMIN' AND deletedAt IS NULL) AS userCount,
+                (SELECT COUNT(*) FROM `Distributor` WHERE status = 'ACTIVE') AS distCount,
+                (SELECT COUNT(*) FROM `Order` WHERE status = 'PENDING') AS pendingOrders,
+                (SELECT COUNT(*) FROM `DistributorWalletTx` WHERE type = 'PAYOUT' AND status = 'PENDING') AS pendingPayouts,
+                (SELECT SUM(amount) FROM `Order` WHERE status = 'PAID') AS totalRevenue,
+                (SELECT COUNT(*) FROM `Order` WHERE status = 'PAID') AS totalOrders,
+                (SELECT SUM(amount) FROM `Order` WHERE status = 'PAID' AND createdAt >= :som) AS monthRevenue,
+                (SELECT SUM(walletBalance) FROM `User` WHERE deletedAt IS NULL) AS walletTotal,
+                (SELECT COUNT(*) FROM `Workspace` w JOIN `User` u ON u.id = w.userId WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in7days') AS renewalsIn7,
+                (SELECT COUNT(*) FROM `Workspace` w JOIN `User` u ON u.id = w.userId WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in15days') AS renewalsIn15,
+                (SELECT COUNT(*) FROM `Workspace` w JOIN `User` u ON u.id = w.userId WHERE u.role NOT IN ('SUPERADMIN', 'ADMIN') AND u.deletedAt IS NULL AND w.renewalDate BETWEEN '$now' AND '$in30days') AS renewalsIn30",
+            [':som' => $som]
         );
 
         Response::json([
-            'totalUsers' => $userCount,
-            'activeDistributors' => $distCount,
-            'totalRevenue' => (float) ($paidAgg['total'] ?? 0),
-            'totalOrders' => (int) ($paidAgg['cnt'] ?? 0),
-            'pendingOrders' => $pendingOrders,
-            'pendingDistributorPayouts' => $pendingDistributorPayouts,
-            'monthRevenue' => (float) ($monthAgg['total'] ?? 0),
-            'totalWalletBalance' => (float) ($walletAgg['total'] ?? 0),
-            'renewalsIn7' => $renewalsIn7,
-            'renewalsIn15' => $renewalsIn15,
-            'renewalsIn30' => $renewalsIn30,
+            'totalUsers'                => (int) ($c['userCount'] ?? 0),
+            'activeDistributors'        => (int) ($c['distCount'] ?? 0),
+            'totalRevenue'              => (float) ($c['totalRevenue'] ?? 0),
+            'totalOrders'               => (int) ($c['totalOrders'] ?? 0),
+            'pendingOrders'             => (int) ($c['pendingOrders'] ?? 0),
+            'pendingDistributorPayouts' => (int) ($c['pendingPayouts'] ?? 0),
+            'monthRevenue'              => (float) ($c['monthRevenue'] ?? 0),
+            'totalWalletBalance'        => (float) ($c['walletTotal'] ?? 0),
+            'renewalsIn7'               => (int) ($c['renewalsIn7'] ?? 0),
+            'renewalsIn15'              => (int) ($c['renewalsIn15'] ?? 0),
+            'renewalsIn30'              => (int) ($c['renewalsIn30'] ?? 0),
         ]);
     }
 

@@ -312,7 +312,7 @@ export default function AdminLayout() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [location.pathname]);
+  }, []);
 
   const currentPage = allNavItems.find(
     (i) =>
