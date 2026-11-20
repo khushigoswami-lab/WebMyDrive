@@ -135,6 +135,8 @@ export default function Login() {
         confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
         if (role === "DISTRIBUTOR") {
             navigate("/distributor/dashboard");
+        } else if (role === "ADMIN" || role === "SUPERADMIN") {
+            navigate("/admin/dashboard");
         } else {
             if (ref) navigate(`/plans?ref=${encodeURIComponent(ref)}`);
             else navigate("/user/dashboard");
