@@ -327,7 +327,8 @@ class InvoiceController
             $status   = strtoupper($getVal(['status', 'paymentstatus', 'state'])) ?: 'PAID';
             $notes    = $getVal(['notes', 'note', 'remarks', 'comment']);
             $userEmail= $getVal(['email', 'useremail', 'customeremail']);
-            $rowUid   = $getVal(['userid', 'uid', 'customerid']);
+            $rowUid      = $getVal(['userid', 'uid', 'customerid']);
+            $renewalStr  = $getVal(['renewaldate', 'renewalDate', 'renewal', 'nextrenewal', 'nextRenewal', 'next renewal date', 'renewal date']);
 
             // Determine user
             $uid = $targetUserId;
@@ -379,16 +380,17 @@ class InvoiceController
             try {
                 Database::insert(
                     'INSERT INTO `invoices`
-                     (userId, invoiceNumber, invoiceDate, paymentDate, planName, itemDetails,
+                     (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
                       baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
                      VALUES
-                     (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :planName, :itemDetails,
+                     (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
                       :baseAmount, :gstAmount, :totalAmount, \'INR\', :status, \'MANUAL\', :notes, :createdBy)',
                     [
                         ':userId'        => $uid,
                         ':invoiceNumber' => $invNum,
                         ':invoiceDate'   => $invDate,
                         ':paymentDate'   => ($status === 'PAID') ? $invDate : null,
+                        ':renewalDate'   => $renewalStr ? date('Y-m-d', strtotime($renewalStr)) : null,
                         ':planName'      => $planName ?: 'Cloud Storage',
                         ':itemDetails'   => $planName ?: 'Manual Imported Transaction',
                         ':baseAmount'    => $base,

@@ -168,10 +168,12 @@ export default function AdminInvoices() {
     };
 
     const downloadSampleCsv = () => {
+        const today = new Date().toISOString().slice(0, 10);
+        const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
         const csvContent =
-            "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes\n" +
-            "customer@webmydrive.com,INV-2026-001,2026-11-20,Cloud Storage - Basic,3000.00,PAID,Annual subscription\n" +
-            "viral@webmydrive.com,INV-2026-002,2026-11-15,Cloud Storage - Professional,5000.00,PAID,Initial purchase\n";
+            "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes,Renewal Date\n" +
+            `customer@webmydrive.com,INV-2026-001,${today},Cloud Storage - Basic,3000.00,PAID,Annual subscription,${nextYear}\n` +
+            `viral@webmydrive.com,INV-2026-002,${today},Cloud Storage - Professional,5000.00,PAID,Initial purchase,${nextYear}\n`;
 
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);

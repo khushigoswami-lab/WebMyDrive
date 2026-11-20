@@ -209,10 +209,12 @@ export default function UserTransactionsModal({
   };
 
   const downloadSampleCsv = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
     const csvContent =
-      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes\n" +
-      `INV-${new Date().getFullYear()}-001,${new Date().toISOString().slice(0, 10)},Cloud Storage - 5 TB,4956,PAID,Annual subscription\n` +
-      `INV-${new Date().getFullYear()}-002,${new Date().toISOString().slice(0, 10)},Cloud Storage - 50 TB,8850,PAID,Renewal payment\n`;
+      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes,renewalDate\n" +
+      `INV-${new Date().getFullYear()}-001,${today},Cloud Storage - 5 TB,4956,PAID,Annual subscription,${nextYear}\n` +
+      `INV-${new Date().getFullYear()}-002,${today},Cloud Storage - 50 TB,8850,PAID,Renewal payment,${nextYear}\n`;
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
