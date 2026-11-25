@@ -439,71 +439,32 @@ class InternalController
             }
         }
 
-        // ── 1b. Set 3-day grace period for expired manual/active accounts & send urgent reminder ───
-        $expiredWithoutGrace = Database::query(
+        // ── 1b. Expired manual/active accounts reminder ───────────────────────
+        // NOTE: Automatic suspension is permanently disabled in renewal automation.
+        // Accounts are notified but NEVER automatically suspended.
+        $expiredAccounts = Database::query(
             'SELECT w.*, u.email, u.name, p.name AS planName
                FROM `Workspace` w
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.status = \'ACTIVE\'
-                AND w.renewalDate <= :now
-                AND w.graceExpiry IS NULL',
+                AND w.renewalDate <= :now',
             [':now' => $now]
         );
-        foreach ($expiredWithoutGrace as $ewg) {
-            $graceExpiry = date('Y-m-d H:i:s', strtotime('+3 days'));
-            Database::execute(
-                'UPDATE `Workspace` SET graceExpiry=:ge, updatedAt=:now WHERE id=:id',
-                [':ge' => $graceExpiry, ':now' => $now, ':id' => (int)$ewg['id']]
-            );
-
+        foreach ($expiredAccounts as $ewg) {
             $manualLink = SITE_URL . '/user/renew';
             $subject    = "Urgent: Action Required — Your WebMyDrive Subscription Has Expired";
-            $body       = "Hi {$ewg['name']},\n\nYour WebMyDrive subscription ({$ewg['planName']}) has expired. Please renew your subscription immediately to prevent interruption of your Google Workspace storage service and suspension of your account.\n\n"
+            $body       = "Hi {$ewg['name']},\n\nYour WebMyDrive subscription ({$ewg['planName']}) has expired. Please renew your subscription to keep your account current.\n\n"
                         . "Renew your plan now (instant renewal):\n{$manualLink}\n\n"
                         . "If you have already renewed or need assistance, please contact our support team at support@edgecom.co.in.\n\nThank you,\nWebMyDrive Support Team";
             @mail($ewg['email'], $subject, $body, "From: noreply@webmydrive.com");
-            Logger::info("[Internal/Renewals] Set 3-day grace & sent urgent reminder for workspace={$ewg['id']}");
+            Logger::info("[Internal/Renewals] Sent urgent renewal reminder for workspace={$ewg['id']}");
         }
 
-        // ── 2. Suspend workspaces with expired grace period ───────────────────
-        $graceExpired = Database::query(
-            'SELECT w.*, u.email, u.name, p.name AS planName
-               FROM `Workspace` w
-               JOIN `User` u ON u.id = w.userId
-               JOIN `Plan` p ON p.id = w.planId
-              WHERE w.graceExpiry < :now
-                AND w.status = \'ACTIVE\'',
-            [':now' => $now]
-        );
-
-        Logger::info('[Internal/Renewals] Grace-expired to suspend: ' . count($graceExpired));
-
-        foreach ($graceExpired as $ws) {
-            $meta = @json_decode($ws['metadata'] ?? '', true) ?: [];
-            $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? $ws['email'] ?? null;
-            if ($wsEmail && class_exists('GoogleWorkspaceService') && GoogleWorkspaceService::isProvisioned($wsEmail)) {
-                try {
-                    GoogleWorkspaceService::suspendUser($wsEmail);
-                } catch (\Throwable $e) {
-                    Logger::error("[Internal/Renewals] Error suspending Google Workspace user $wsEmail: " . $e->getMessage());
-                }
-            }
-
-            Database::execute(
-                'UPDATE `Workspace` SET status=\'SUSPENDED\', updatedAt=:now WHERE id=:id',
-                [':now' => $now, ':id' => (int)$ws['id']]
-            );
-
-            $subject = "Your WebMyDrive account has been suspended";
-            $body    = "Hi {$ws['name']},\n\nYour WebMyDrive account ({$ws['planName']}) has been suspended due to an expired subscription.\n\n"
-                     . "To reactivate, please renew your subscription: " . SITE_URL . "/user/renew\n\n"
-                     . "Your data is safe and will be retained. If you need assistance, please contact support@edgecom.co.in.\n\nWebMyDrive Team";
-            @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
-
-            Logger::info('[Internal/Renewals] Suspended workspace=' . $ws['id']);
-            $stats['suspended']++;
-        }
+        // ── 2. Automatic suspension DISABLED ──────────────────────────────────
+        // Per requirement: Renewal automation MUST NOT automatically suspend accounts or Google Workspace.
+        // All suspensions must be manually reviewed and initiated by an administrator.
+        Logger::info('[Internal/Renewals] Automatic suspension in renewal automation is permanently disabled.');
 
         // ── 3. Reminder emails for manual-renew users ─────────────────────────
         $manual30 = Database::query(

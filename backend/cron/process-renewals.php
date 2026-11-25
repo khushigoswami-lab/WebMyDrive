@@ -155,33 +155,10 @@ foreach ($autoRenewDue as $ws) {
     }
 }
 
-// ── 2. Suspend workspaces with expired grace period ───────────────────────────
-$graceExpired = Database::query(
-    'SELECT w.*, u.email, u.name, p.name AS planName
-       FROM "Workspace" w
-       JOIN "User" u ON u.id = w.userId
-       JOIN "Plan" p ON p.id = w.planId
-      WHERE w.graceExpiry < :now
-        AND w.status = \'ACTIVE\'',
-    [':now' => $now]
-);
-
-Logger::info('[Cron] Grace-expired workspaces to suspend: ' . count($graceExpired));
-
-foreach ($graceExpired as $ws) {
-    Database::execute(
-        'UPDATE "Workspace" SET status = \'SUSPENDED\', updatedAt = :now WHERE id = :id',
-        [':now' => $now, ':id' => (int)$ws['id']]
-    );
-
-    $subject = "Your WebMyDrive account has been suspended";
-    $body    = "Hi {$ws['name']},\n\nYour WebMyDrive account ({$ws['planName']}) has been suspended due to non-payment.\n\n"
-             . "To reactivate, please renew your subscription: " . (defined('SITE_URL') ? SITE_URL . '/user/renew' : 'https://webmydrive.com/user/renew') . "\n\n"
-             . "Your data is safe and will be retained for 30 days.\n\nWebMyDrive Team";
-    @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
-
-    Logger::info('[Cron] Suspended workspace=' . $ws['id']);
-}
+// ── 2. Automatic suspension DISABLED ──────────────────────────────────────────
+// Per requirement: Renewal automation MUST NOT automatically suspend accounts or Google Workspace.
+// All suspensions must be manually reviewed and initiated by an administrator.
+Logger::info('[Cron] Automatic suspension in renewal automation is permanently disabled.');
 
 // ── 3. Reminder emails for manual-renew users ─────────────────────────────────
 // 30-day reminder
