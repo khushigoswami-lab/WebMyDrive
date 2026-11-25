@@ -139,7 +139,7 @@ $router->get('/api/admin/users', [AdminController::class, 'getUsers'], $manageme
 $router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
 $router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
 $router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'resetUserPassword'], $adminOnly);
-$router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
+$router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $superAdminOnly);
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
@@ -149,7 +149,7 @@ $router->put('/api/admin/users/:id',                    [AdminController::class,
 $router->put('/api/admin/users/:id/renewal-date',       [AdminController::class, 'updateUserRenewalDate'],    $managementAccess);
 $router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
 $router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
-$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $managementAccess);
+$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $superAdminOnly);
 $router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
 $router->post('/api/admin/users/:id/force-logout',       [AdminController::class, 'forceLogoutUser'],          $managementAccess);
 $router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);

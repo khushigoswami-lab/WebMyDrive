@@ -2020,6 +2020,11 @@ class UserController
         $id = $req->user['userId'] ?? 0;
         if (!$id) Response::error('Unauthorized', 401);
 
+        $callerRole = strtoupper($req->user['role'] ?? '');
+        if ($callerRole !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only SUPERADMIN can delete or suspend accounts', 403);
+        }
+
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot delete a SUPERADMIN account', 403);

@@ -704,10 +704,7 @@ class AdminController
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
         if ($callerRole !== 'SUPERADMIN') {
-            $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
-            if (empty($callerRights['canDeleteUser'])) {
-                Response::error('Forbidden: You do not have permission to delete users', 403);
-            }
+            Response::error('Forbidden: Only SUPERADMIN can delete or suspend accounts', 403);
         }
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
@@ -924,6 +921,12 @@ class AdminController
             Response::error('Cannot disable a SUPERADMIN account', 403);
 
         $newStatus = !(bool) $user['isDisabled'];
+        if ($newStatus) {
+            $callerRole = strtoupper($req->user['role'] ?? '');
+            if ($callerRole !== 'SUPERADMIN') {
+                Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
+            }
+        }
         
         $googleNote = null;
         if ($newStatus) { // Disabling/Suspending
@@ -992,6 +995,12 @@ class AdminController
         $renewalDate = !empty($req->body['renewalDate']) ? date('Y-m-d H:i:s', strtotime((string)$req->body['renewalDate'])) : null;
         $customPass  = trim((string) ($req->body['password'] ?? ''));
         $status      = isset($req->body['status']) ? (strtoupper(trim((string)$req->body['status'])) === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE') : null;
+        if ($status === 'SUSPENDED') {
+            $callerRole = strtoupper($req->user['role'] ?? '');
+            if ($callerRole !== 'SUPERADMIN') {
+                Response::error('Forbidden: Only SUPERADMIN can change status to SUSPENDED', 403);
+            }
+        }
 
         $now = date('Y-m-d H:i:s');
         $userUpdateSql = 'UPDATE `User` SET name = :name, phone = :phone, recoveryEmail = :re, recoveryPhone = :rp, updatedAt = :now';
@@ -1459,10 +1468,7 @@ class AdminController
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
         if ($callerRole !== 'SUPERADMIN') {
-            $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
-            if (empty($callerRights['canSuspendUser'])) {
-                Response::error('Forbidden: You do not have permission to suspend or restore users', 403);
-            }
+            Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
         }
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
@@ -1509,7 +1515,7 @@ class AdminController
         if ($callerRole !== 'SUPERADMIN') {
             $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
             if (empty($callerRights['canSuspendUser'])) {
-                Response::error('Forbidden: You do not have permission to suspend or restore users', 403);
+                Response::error('Forbidden: You do not have permission to restore users', 403);
             }
         }
 
@@ -4498,6 +4504,12 @@ class AdminController
         $planId      = !empty($req->body['planId']) ? (int) $req->body['planId'] : ($eu['activePlanId'] ? (int)$eu['activePlanId'] : null);
         $status      = strtoupper(trim((string) ($req->body['status'] ?? $eu['status'] ?? 'ACTIVE')));
         $status      = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+        if ($status === 'SUSPENDED' && ($eu['status'] ?? '') !== 'SUSPENDED') {
+            $callerRole = strtoupper($req->user['role'] ?? '');
+            if ($callerRole !== 'SUPERADMIN') {
+                Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
+            }
+        }
         $ou          = trim((string) ($req->body['ou'] ?? $eu['ou'] ?? '/')) ?: '/';
         $notes       = trim((string) ($req->body['notes'] ?? $eu['notes'] ?? ''));
         $renewalDate = !empty($req->body['renewalDate']) ? date('Y-m-d H:i:s', strtotime((string)$req->body['renewalDate'])) : null;
