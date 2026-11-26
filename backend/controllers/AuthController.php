@@ -750,10 +750,12 @@ class AuthController
             );
             if ($ws) {
                 $meta    = @json_decode($ws['metadata'] ?? '', true) ?: [];
-                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? null;
+                $wsEmail = $meta['email'] ?? $ws['googleCustomerId'] ?? $user['email'] ?? null;
                 if ($wsEmail && GoogleWorkspaceService::isProvisioned($wsEmail)) {
                     $googleUpdated = GoogleWorkspaceService::updatePassword($wsEmail, $newPassword);
                 }
+            } elseif (!empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
+                $googleUpdated = GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
             }
         }
 
@@ -784,12 +786,12 @@ class AuthController
             [':uid' => $user['id']]
         );
 
-        if (!$workspace || !$workspace['metadata']) {
+        if (!$workspace) {
             Response::error('Workspace not found or not fully provisioned yet.', 400);
         }
 
-        $wsMeta = @json_decode($workspace['metadata'], true) ?: [];
-        $workspaceEmail = $wsMeta['email'] ?? $workspace['googleCustomerId'] ?? null;
+        $wsMeta = @json_decode($workspace['metadata'] ?? '', true) ?: [];
+        $workspaceEmail = $wsMeta['email'] ?? $workspace['googleCustomerId'] ?? $user['email'] ?? null;
 
         if (!$workspaceEmail || $workspaceEmail === 'PENDING' || !str_contains($workspaceEmail, '@')) {
             if ($workspaceEmail === 'demo@' . APP_DOMAIN || !$workspaceEmail) {
