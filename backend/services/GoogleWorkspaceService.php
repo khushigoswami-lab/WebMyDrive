@@ -45,8 +45,10 @@ class GoogleWorkspaceService
         return self::getApiBase() . '/credentials.json';
     }
 
+    public const PRIMARY_ADMIN_EMAIL = 'admin@webmydrive.com';
+
     public static function getAdminEmail(): string {
-        return env('GOOGLE_ADMIN_EMAIL', 'support@' . APP_DOMAIN);
+        return self::PRIMARY_ADMIN_EMAIL;
     }
     private const SCOPES           = [
         'https://www.googleapis.com/auth/admin.directory.user',
@@ -72,14 +74,15 @@ class GoogleWorkspaceService
         self::$loaded = true;
     }
 
-    private static function getService(): object
+    private static function getService(?string $subjectEmail = null): object
     {
         self::boot();
+        $subject = $subjectEmail ?? self::getAdminEmail();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
         $client->setAuthConfig(self::getCredentialsFile());
         $client->setScopes(self::SCOPES);
-        $client->setSubject(self::getAdminEmail());
+        $client->setSubject($subject);
         return new Google_Service_Directory($client);
     }
 
@@ -271,7 +274,11 @@ class GoogleWorkspaceService
         ?string $password = null
     ): string {
         self::boot();
-        $service = self::getService();
+        $creatorAdmin = self::getAdminEmail();
+        if (strcasecmp($creatorAdmin, self::PRIMARY_ADMIN_EMAIL) !== 0) {
+            throw new RuntimeException('Google Workspace user creation is restricted to ' . self::PRIMARY_ADMIN_EMAIL . '.');
+        }
+        $service = self::getService(self::PRIMARY_ADMIN_EMAIL);
 
         $tempPassword = $password ?: self::generateTempPassword();
 
@@ -1358,6 +1365,14 @@ class GoogleWorkspaceService
     public static function suspendUser(string $workspaceEmail): bool
     {
         if (!self::isProvisioned($workspaceEmail)) return false;
+        $protected = array_unique(array_map('strtolower', array_filter([
+            self::getAdminEmail(),
+            defined('APP_DOMAIN') ? 'admin@' . APP_DOMAIN : 'admin@webmydrive.com',
+        ])));
+        if (in_array(strtolower(trim($workspaceEmail)), $protected, true)) {
+            Logger::warn("[GWS] suspendUser BLOCKED for protected admin account → $workspaceEmail");
+            return false;
+        }
         try {
             $service = self::getService();
             $patch = new Google_Service_Directory_User();
@@ -2050,6 +2065,12 @@ class GoogleWorkspaceService
 
             $targetDomain = $domain ?: (defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com');
             $targetAdmin  = $adminEmail ?: self::getAdminEmail();
+            if (strcasecmp(trim($targetAdmin), self::PRIMARY_ADMIN_EMAIL) !== 0) {
+                return [
+                    'connected' => false,
+                    'error'     => 'Only ' . self::PRIMARY_ADMIN_EMAIL . ' is permitted for Google Workspace connection.',
+                ];
+            }
 
             $client = new Google_Client();
             $client->setApplicationName('WebMyDrive');

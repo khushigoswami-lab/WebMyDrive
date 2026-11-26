@@ -1000,6 +1000,9 @@ class AdminController
             if ($callerRole !== 'SUPERADMIN') {
                 Response::error('Forbidden: Only SUPERADMIN can change status to SUSPENDED', 403);
             }
+            if (strtoupper($user['role'] ?? '') === 'SUPERADMIN') {
+                Response::error('Cannot suspend a SUPERADMIN account', 403);
+            }
         }
 
         $now = date('Y-m-d H:i:s');
@@ -4512,6 +4515,13 @@ class AdminController
             $callerRole = strtoupper($req->user['role'] ?? '');
             if ($callerRole !== 'SUPERADMIN') {
                 Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
+            }
+            $protectedEmails = array_unique(array_map('strtolower', [
+                GoogleWorkspaceService::getAdminEmail(),
+                'admin@' . APP_DOMAIN,
+            ]));
+            if (in_array(strtolower(trim((string) ($eu['username'] ?? ''))), $protectedEmails, true)) {
+                Response::error('Cannot suspend the Google Workspace admin account', 403);
             }
         }
         $ou          = trim((string) ($req->body['ou'] ?? $eu['ou'] ?? '/')) ?: '/';
@@ -8161,6 +8171,9 @@ class AdminController
         }
         if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
             Response::error('Delegated Admin Email must be a valid email address.', 400);
+        }
+        if (strcasecmp($adminEmail, GoogleWorkspaceService::PRIMARY_ADMIN_EMAIL) !== 0) {
+            Response::error('Only ' . GoogleWorkspaceService::PRIMARY_ADMIN_EMAIL . ' is allowed as the Google Workspace Admin account.', 403);
         }
 
         // If new service account JSON is provided, validate and write it
