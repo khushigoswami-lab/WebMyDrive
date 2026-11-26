@@ -5487,7 +5487,7 @@ class AdminController
             }
 
             $invPlan = Database::queryOne(
-                'SELECT priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id',
+                'SELECT * FROM `Plan` WHERE id = :id',
                 [':id' => $order['planId']]
             ) ?? [];
             if ($billingPeriod === 'monthly') {

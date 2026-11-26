@@ -11,6 +11,26 @@ declare(strict_types=1);
 
 class PaymentController
 {
+    private static function encryptCheckoutPassword(string $plain): ?string
+    {
+        if ($plain === '' || !function_exists('openssl_encrypt')) return null;
+        $key = hash('sha256', (string) JWT_SECRET, true);
+        $iv  = random_bytes(12);
+        $tag = '';
+        $ct  = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        return $ct !== false ? base64_encode($iv . $tag . $ct) : null;
+    }
+
+    private static function decryptCheckoutPassword(?string $encoded): ?string
+    {
+        if (!$encoded || !function_exists('openssl_decrypt')) return null;
+        $raw = base64_decode($encoded, true);
+        if ($raw === false || strlen($raw) <= 28) return null;
+        $key = hash('sha256', (string) JWT_SECRET, true);
+        $pt  = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return ($pt !== false && $pt !== '') ? $pt : null;
+    }
+
     // ── Create Zoho Payment Session ───────────────────────────────────────────
 
     public function createSession(Request $req): void
@@ -167,6 +187,7 @@ class PaymentController
         $checkoutMetaArr = [
             'username'          => $username,
             'passwordHash'      => $passwordHash,
+            'wsPasswordEnc'     => self::encryptCheckoutPassword($password),
             'firstName'         => $firstName,
             'lastName'          => $lastName,
             'recoveryEmail'     => $recoveryEmail,
@@ -371,13 +392,19 @@ class PaymentController
             if ($user && !GoogleWorkspaceService::userExists($user['email'])) {
                 $plan = Database::queryOne('SELECT name, googleOrgUnit FROM `Plan` WHERE id = :id', [':id' => (int) $co['planId']]);
                 $parts = explode(' ', (string) $user['name'], 2);
-                $tempPassword = GoogleWorkspaceService::createUser($user['email'], $parts[0] ?? '', $parts[1] ?? '', $plan['googleOrgUnit'] ?? '/');
+                $chosenPw = self::decryptCheckoutPassword($meta['wsPasswordEnc'] ?? null);
+                $tempPassword = GoogleWorkspaceService::createUser($user['email'], $parts[0] ?? '', $parts[1] ?? '', $plan['googleOrgUnit'] ?? '/', $chosenPw);
+                if (isset($meta['wsPasswordEnc'])) {
+                    unset($meta['wsPasswordEnc']);
+                    Database::execute('UPDATE `PendingCheckout` SET checkoutMeta = :m WHERE referenceNumber = :r', [':m' => json_encode($meta), ':r' => $ref]);
+                }
                 $ws = Database::queryOne('SELECT renewalDate FROM `Workspace` WHERE userId = :u', [':u' => $userId]);
                 self::sendWelcomeEmail(
                     toEmail: $co['customerEmail'], toName: $co['customerName'], wsEmail: $user['email'],
                     tempPassword: $tempPassword, planName: $plan['name'] ?? '',
                     renewalDate: $ws['renewalDate'] ?? date('Y-m-d H:i:s'),
-                    billingPeriod: strtoupper($co['billingPeriod'] ?? 'YEARLY')
+                    billingPeriod: strtoupper($co['billingPeriod'] ?? 'YEARLY'),
+                    usedChosenPassword: $chosenPw !== null
                 );
                 Logger::info("[PaymentStatus] Reconciled Google account for {$user['email']} ref={$ref}");
             }
@@ -739,7 +766,12 @@ class PaymentController
                 $firstName = $nameParts[0] ?? '';
                 $lastName  = $nameParts[1] ?? '';
 
-                $tempPassword = GoogleWorkspaceService::createUser($username, $firstName, $lastName, $orgUnit);
+                $chosenPw = self::decryptCheckoutPassword($meta['wsPasswordEnc'] ?? null);
+                $tempPassword = GoogleWorkspaceService::createUser($username, $firstName, $lastName, $orgUnit, $chosenPw);
+                if (isset($meta['wsPasswordEnc'])) {
+                    unset($meta['wsPasswordEnc']);
+                    Database::execute('UPDATE `PendingCheckout` SET checkoutMeta = :m WHERE referenceNumber = :r', [':m' => json_encode($meta), ':r' => $referenceNumber]);
+                }
 
                 // Set recovery email and phone on Google account
                 $recoveryEmail = $meta['recoveryEmail'] ?? '';
@@ -757,7 +789,8 @@ class PaymentController
                     tempPassword: $tempPassword,
                     planName:     $plan['name'] ?? '',
                     renewalDate:  $renewalDate,
-                    billingPeriod:$billingPeriod
+                    billingPeriod:$billingPeriod,
+                    usedChosenPassword: $chosenPw !== null
                 );
 
                 Logger::info("[ZohoWebhook] Google account created and welcome email sent → {$username}");
@@ -767,7 +800,7 @@ class PaymentController
 
             // Prepare shared Zoho Flow details (consistent customer name, pricing, discount, series)
             $invPlan = $checkout['planId']
-                ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
+                ? Database::queryOne('SELECT * FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
                 : [];
             $invPlanName   = $checkout['planName'] ?? ($invPlan['name'] ?? '');
             $billingPeriod = strtolower((string) ($checkout['billingPeriod'] ?? 'yearly'));
@@ -937,7 +970,8 @@ class PaymentController
         string $tempPassword,
         string $planName,
         string $renewalDate,
-        string $billingPeriod
+        string $billingPeriod,
+        bool   $usedChosenPassword = false
     ): void {
         $firstName    = explode(' ', trim($toName))[0] ?: 'there';
         $renewalLabel = $billingPeriod === 'MONTHLY' ? 'Monthly' : 'Annual';
@@ -946,7 +980,11 @@ class PaymentController
         $siteUrl      = SITE_URL;
         $dashUrl      = SITE_URL . '/user/dashboard';
         $subject      = "Your {$domain} account is ready - Login Details Inside";
-        $messageId    = '<wmd-' . time() . '-' . bin2hex(random_bytes(4)) . '@' . $domain . '>';
+        $pwLabel      = $usedChosenPassword ? 'Password' : 'Temporary Password';
+        $pwDisplay    = $usedChosenPassword ? 'Use the password you set during signup' : htmlspecialchars($tempPassword);
+        $pwNoteHtml   = $usedChosenPassword
+            ? "<p style='font-size:13px;color:#059669;margin:0 0 24px;'>Use your signup password to sign in to Google Drive, Photos, Gmail, and the WebMyDrive Portal.</p>"
+            : "<p style='font-size:13px;color:#ef4444;margin:0 0 24px;'>You will be asked to set a new password on your first login.</p>";
 
         $htmlBody = "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#333;'>
 <div style='background:#4a90e2;padding:24px 32px;border-radius:8px 8px 0 0;'>
@@ -958,9 +996,9 @@ class PaymentController
   <h2 style='font-size:15px;color:#1e293b;margin:0 0 16px;'>Your Login Details</h2>
   <table style='width:100%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:16px;border-spacing:0;margin-bottom:24px;'>
     <tr><td style='padding:6px 12px;color:#64748b;font-size:13px;width:140px;'>Login Email</td><td style='padding:6px 12px;font-weight:bold;font-size:13px;color:#0f172a;'>{$wsEmail}</td></tr>
-    <tr><td style='padding:6px 12px;color:#64748b;font-size:13px;'>Temporary Password</td><td style='padding:6px 12px;font-weight:bold;font-size:13px;color:#0f172a;font-family:monospace;letter-spacing:1px;'>{$tempPassword}</td></tr>
+    <tr><td style='padding:6px 12px;color:#64748b;font-size:13px;'>{$pwLabel}</td><td style='padding:6px 12px;font-weight:bold;font-size:13px;color:#0f172a;font-family:monospace;letter-spacing:0.5px;'>{$pwDisplay}</td></tr>
   </table>
-  <p style='font-size:13px;color:#ef4444;margin:0 0 24px;'>You will be asked to set a new password on your first login.</p>
+  {$pwNoteHtml}
 
   <h2 style='font-size:15px;color:#1e293b;margin:0 0 12px;'>Access Your Services</h2>
   <table style='width:100%;border-spacing:0 8px;margin-bottom:24px;'>
@@ -981,11 +1019,12 @@ class PaymentController
 </div>
 </body></html>";
 
-        $boundary = md5(uniqid());
+        $pwPlainLine = $usedChosenPassword
+            ? "PASSWORD:           Use the password you set during signup\n\n"
+            : "TEMP PASSWORD:      {$tempPassword}\n\nYou will be asked to set a new password on your first login.\n\n";
         $plainBody = "Hi {$firstName},\n\nCongratulations! Your {$domain} account is now active.\n\n"
             . "LOGIN EMAIL:        {$wsEmail}\n"
-            . "TEMP PASSWORD:      {$tempPassword}\n\n"
-            . "You will be asked to set a new password on your first login.\n\n"
+            . $pwPlainLine
             . "SERVICES:\n"
             . "  Gmail:         https://mail.google.com\n"
             . "  Google Drive:  https://drive.google.com\n"
@@ -994,22 +1033,12 @@ class PaymentController
             . "PLAN: {$planName} | {$renewalLabel} | Renewal: {$renewalShow}\n\n"
             . "Team {$domain} | support@{$domain}";
 
-        $headers  = "From: WebMyDrive <support@{$domain}>\r\n";
-        $headers .= "Reply-To: support@{$domain}\r\n";
-        $headers .= "Message-ID: {$messageId}\r\n";
-        $headers .= "MIME-Version: 1.0\r\n";
-        $headers .= "Content-Type: multipart/alternative; boundary=\"{$boundary}\"\r\n";
-
-        $body  = "--{$boundary}\r\n";
-        $body .= "Content-Type: text/plain; charset=UTF-8\r\n\r\n";
-        $body .= $plainBody . "\r\n\r\n";
-        $body .= "--{$boundary}\r\n";
-        $body .= "Content-Type: text/html; charset=UTF-8\r\n\r\n";
-        $body .= $htmlBody . "\r\n\r\n";
-        $body .= "--{$boundary}--";
-
-        mail($toEmail, $subject, $body, $headers);
-        Logger::info("[WelcomeEmail] Sent to {$toEmail}");
+        $sent = EmailService::send($toEmail, $subject, $htmlBody, $plainBody);
+        if ($sent) {
+            Logger::info("[WelcomeEmail] Sent to {$toEmail}");
+        } else {
+            Logger::error("[WelcomeEmail] FAILED to send to {$toEmail}");
+        }
     }
 
     // ── Public: Reactivation Info (public, token-authenticated) ──────────────
@@ -1599,7 +1628,7 @@ class PaymentController
         }
 
         // Post-commit: Zoho Creator & Sales Entry -> Zoho Books pipeline
-        $invPlan = $planId ? Database::queryOne('SELECT name, priceINR, priceYearlyINR, priceMonthlyINR, priceQuarterlyINR FROM `Plan` WHERE id = :id', [':id' => $planId]) : [];
+        $invPlan = $planId ? Database::queryOne('SELECT * FROM `Plan` WHERE id = :id', [':id' => $planId]) : [];
         $rnwPlanName = $invPlan['name'] ?? '500GB Cloud Storage';
         if ($billingPeriod === 'monthly') {
             $rnwPlanRate = (float)($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);

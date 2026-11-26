@@ -352,18 +352,26 @@ class GoogleWorkspaceService
         if (!self::isProvisioned($workspaceEmail)) return false;
         if (!$recoveryEmail && !$recoveryPhone) return false;
 
-        try {
-            $service   = self::getService();
-            $userPatch = new Google_Service_Directory_User();
-            if ($recoveryEmail) $userPatch->setRecoveryEmail($recoveryEmail);
-            if ($recoveryPhone) $userPatch->setRecoveryPhone($recoveryPhone);
-            $service->users->patch($workspaceEmail, $userPatch);
-            Logger::info("[GWS] updateRecovery OK → $workspaceEmail");
-            return true;
-        } catch (Throwable $e) {
-            Logger::error("[GWS] updateRecovery FAILED → $workspaceEmail: " . $e->getMessage());
-            return false;
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            try {
+                $service   = self::getService();
+                $userPatch = new Google_Service_Directory_User();
+                if ($recoveryEmail) $userPatch->setRecoveryEmail($recoveryEmail);
+                if ($recoveryPhone) $userPatch->setRecoveryPhone($recoveryPhone);
+                $service->users->patch($workspaceEmail, $userPatch);
+                Logger::info("[GWS] updateRecovery OK → $workspaceEmail");
+                return true;
+            } catch (Throwable $e) {
+                $msg = $e->getMessage();
+                if ($attempt === 1 && (str_contains($msg, '412') || str_contains($msg, 'conditionNotMet') || str_contains($msg, 'not complete'))) {
+                    sleep(2);
+                    continue;
+                }
+                Logger::error("[GWS] updateRecovery FAILED → $workspaceEmail: " . $msg);
+                return false;
+            }
         }
+        return false;
     }
 
     /**
