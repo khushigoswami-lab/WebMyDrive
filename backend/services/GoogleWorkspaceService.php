@@ -225,6 +225,30 @@ class GoogleWorkspaceService
             && str_contains($email, '@');
     }
 
+    /**
+     * Check whether a Google Workspace account already exists for this email.
+     * Returns false for unprovisioned addresses or explicit 404 responses;
+     * returns true on transient API errors so reconciliation avoids duplicate creates.
+     */
+    public static function userExists(string $workspaceEmail): bool
+    {
+        if (!self::isProvisioned($workspaceEmail)) {
+            return false;
+        }
+
+        try {
+            self::getService()->users->get($workspaceEmail, ['fields' => 'primaryEmail']);
+            return true;
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            if ((int) $e->getCode() === 404 || str_contains($msg, 'Resource Not Found') || str_contains($msg, 'notFound')) {
+                return false;
+            }
+            Logger::warn("[GWS] userExists check failed for {$workspaceEmail}: " . $msg);
+            return true;
+        }
+    }
+
     // ── Temp password generator ───────────────────────────────────────────────
 
     public static function generateTempPassword(): string
