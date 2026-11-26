@@ -93,6 +93,18 @@ function getPasswordStrength(pw: string): { score: number; label: string; color:
   return { score: 4, label: "Strong & Secure", color: "bg-emerald-500", width: "w-full" };
 }
 
+function normalizeCheckoutState(raw: any): CheckoutState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const flat = raw.formData && typeof raw.formData === "object"
+    ? { ...raw.formData, ...raw }
+    : raw;
+  if (!flat.planId || !flat.email) return null;
+  return {
+    ...flat,
+    amount: Number.isFinite(Number(flat.amount)) ? Number(flat.amount) : 0,
+  } as CheckoutState;
+}
+
 export default function SubscribeUsernamePage() {
   const { planSlug } = useParams<{ planSlug: string }>();
   const navigate = useNavigate();
@@ -101,10 +113,24 @@ export default function SubscribeUsernamePage() {
 
   const { data: availablePlans } = usePlans();
   const [checkoutData, setCheckoutData] = useState<CheckoutState | null>(() => {
-    if (navState) return navState;
+    const fromNav = normalizeCheckoutState(navState);
+    if (fromNav) {
+      try {
+        sessionStorage.setItem("wmd_checkout_state", JSON.stringify({ planSlug, ...fromNav }));
+      } catch {}
+      return fromNav;
+    }
     try {
-      const saved = sessionStorage.getItem("wmd_subscribe_form");
-      return saved ? (JSON.parse(saved) as CheckoutState) : null;
+      for (const key of ["wmd_checkout_state", "wmd_subscribe_form"]) {
+        const saved = sessionStorage.getItem(key);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.planSlug && planSlug && parsed.planSlug !== planSlug) continue;
+          const normalized = normalizeCheckoutState(parsed);
+          if (normalized) return normalized;
+        }
+      }
+      return null;
     } catch {
       return null;
     }
@@ -143,12 +169,9 @@ export default function SubscribeUsernamePage() {
       }
       return;
     }
-    // If no navigation state, try sessionStorage fallback (page refresh mid-checkout)
-    if (!state) {
-      const saved = sessionStorage.getItem("wmd_subscribe_form");
-      if (!saved) {
-        navigate(`/subscribe/${planSlug}`, { replace: true });
-      }
+    // If checkout state is missing required fields (e.g. page refresh without saved state), return to step 1
+    if (!state || !state.planId || !state.email) {
+      navigate(`/subscribe/${planSlug}`, { replace: true });
     }
   }, [state, planSlug, navigate]);
 
@@ -232,7 +255,7 @@ export default function SubscribeUsernamePage() {
     };
     setCheckoutData(updated);
     try {
-      sessionStorage.setItem("wmd_subscribe_form", JSON.stringify(updated));
+      sessionStorage.setItem("wmd_checkout_state", JSON.stringify({ planSlug, ...updated }));
     } catch {}
     setIsEditPlanOpen(false);
     toast.success(`Plan updated to ${newPlan.name} (${newPeriod === "yearly" ? "Annual" : "Monthly"})`);
@@ -245,7 +268,7 @@ export default function SubscribeUsernamePage() {
       const sessionData = await api.post("/payment/create-session", {
         planId: state.planId,
         planName: state.planName,
-        amount: state.amount,
+        amount: Number(state.amount ?? 0),
         billingPeriod: state.billingPeriod ?? "yearly",
         username: availability.email,
         password,
@@ -282,7 +305,7 @@ export default function SubscribeUsernamePage() {
           const ref = sessionData.referenceNumber;
           const successUrl = `${import.meta.env.BASE_URL}payment/success?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(state?.email || "")}&name=${encodeURIComponent(state?.firstName || "")}&ws=${encodeURIComponent(wsEmail)}`;
 
-          if (sessionData.payments_session_id === "mock_session") {
+          if (sessionData.freeOrder || sessionData.payments_session_id === "free_session" || sessionData.payments_session_id === "mock_session") {
             window.location.href = successUrl;
             return;
           }
@@ -840,7 +863,7 @@ export default function SubscribeUsernamePage() {
                   ) : (
                     <>
                       <Lock className="w-4 h-4" />
-                      <span>Confirm & Proceed to Pay</span>
+                      <span>{state.amount <= 0 ? "Confirm & Activate Account" : "Confirm & Proceed to Pay"}</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -936,7 +959,7 @@ export default function SubscribeUsernamePage() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                <span>{canProceed ? "Proceed to Pay" : "Complete Details"}</span>
+                <span>{canProceed ? (state.amount <= 0 ? "Activate Account" : "Proceed to Pay") : "Complete Details"}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

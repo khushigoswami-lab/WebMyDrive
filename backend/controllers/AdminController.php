@@ -2880,7 +2880,11 @@ class AdminController
 
         $expiresAtVal = null;
         if ($expiresAt && trim($expiresAt) !== '') {
-            $ts = strtotime($expiresAt);
+            $expTrim = trim((string)$expiresAt);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $expTrim)) {
+                $expTrim .= ' 23:59:59';
+            }
+            $ts = strtotime($expTrim);
             if ($ts) $expiresAtVal = date('Y-m-d H:i:s', $ts);
         }
 

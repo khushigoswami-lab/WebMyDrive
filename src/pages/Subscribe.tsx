@@ -193,12 +193,23 @@ export default function SubscribePage() {
       billToCompany,
       billingPeriod,
       couponInput: couponState === "applied" ? couponInput : "",
+      discountPercent,
       planId: selectedPlan.id,
       planName: selectedPlan.name,
       amount: total,
     };
 
-    saveToSession({ formData, billToCompany, billingPeriod });
+    saveToSession({
+      formData,
+      billToCompany,
+      billingPeriod,
+      planId: selectedPlan.id,
+      planName: selectedPlan.name,
+      amount: total,
+    });
+    try {
+      sessionStorage.setItem("wmd_checkout_state", JSON.stringify({ planSlug, ...checkoutState }));
+    } catch {}
 
     navigate(`/subscribe/${planSlug}/username`, { state: checkoutState });
   };

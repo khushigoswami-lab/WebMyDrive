@@ -40,7 +40,7 @@ class PaymentController
         $isPaidAd         = !empty($b['isPaidAd']);
         $useWalletAmount  = max(0, (float)($b['useWalletAmount'] ?? 0));  // amount user wants to pay from wallet
 
-        if (!$planId || $amount <= 0 || !$username || !$password || !$customerEmail) {
+        if (!$planId || $amount < 0 || !$username || !$password || !$customerEmail) {
             Response::error('planId, amount, username, password and customerEmail are required', 400);
         }
 
@@ -102,7 +102,7 @@ class PaymentController
                 } else {
                     // Check standalone promo code (not tied to a distributor)
                     $standalonePromo = Database::queryOne(
-                        'SELECT discountPercent FROM `PromoCode`
+                        'SELECT discountPercent, applicablePlans FROM `PromoCode`
                          WHERE code = :code AND LOWER(status) = \'active\'
                            AND (expiresAt IS NULL OR expiresAt > NOW())
                            AND (usesLimit IS NULL OR usesCount < usesLimit)
@@ -110,7 +110,10 @@ class PaymentController
                         [':code' => strtoupper($promoCode)]
                     );
                     if ($standalonePromo) {
-                        $discountPercent = (float) $standalonePromo['discountPercent'] / 100;
+                        $ap = !empty($standalonePromo['applicablePlans']) ? json_decode((string) $standalonePromo['applicablePlans'], true) : null;
+                        if (empty($ap) || in_array((int) $planId, array_map('intval', (array) $ap), true)) {
+                            $discountPercent = (float) $standalonePromo['discountPercent'] / 100;
+                        }
                     }
                 }
             }
@@ -210,18 +213,25 @@ class PaymentController
         // Create server-side Zoho payment session (required by widget)
         // ZOHO_BYPASS=true (env) skips Zoho and auto-succeeds the payment. OFF by default;
         // must never be enabled on production.
-        $zohoBypass = strtolower((string) env('ZOHO_BYPASS', 'false')) === 'true';
+        $zohoBypass  = strtolower((string) env('ZOHO_BYPASS', 'false')) === 'true';
+        $isFreeOrder = ($zohoChargeAmount <= 0);
         $description = "WebMyDrive - {$planName} (" . ucfirst($billingPeriod) . ")"
             . ($discountPercent > 0 ? ' [' . round($discountPercent * 100) . '% off]' : '');
         try {
-            if ($zohoBypass) {
-                $session = ['payments_session_id' => 'mock_session'];
+            if ($zohoBypass || $isFreeOrder) {
+                $paymentsSessionId = $isFreeOrder ? 'free_session' : 'mock_session';
+                $session = ['payments_session_id' => $paymentsSessionId];
+                $checkoutMetaArr['paymentsSessionId'] = $paymentsSessionId;
+                Database::execute(
+                    'UPDATE `PendingCheckout` SET checkoutMeta=:meta WHERE referenceNumber=:ref',
+                    [':meta' => json_encode($checkoutMetaArr), ':ref' => $referenceNumber]
+                );
                 $this->handlePaymentSucceeded([
                     'event_object' => [
                         'payment' => [
                             'reference_number' => $referenceNumber,
-                            'payment_id'       => 'MOCK_PAY_ID',
-                            'amount'           => max(1.0, $zohoChargeAmount)
+                            'payment_id'       => $isFreeOrder ? ('FREE_' . $referenceNumber) : 'MOCK_PAY_ID',
+                            'amount'           => $isFreeOrder ? 0.0 : max(1.0, $zohoChargeAmount),
                         ]
                     ]
                 ]);
@@ -235,7 +245,7 @@ class PaymentController
 
         // Store session ID in meta so getStatus can fallback to Zoho API
         $paymentsSessionId = $session['payments_session_id'] ?? '';
-        if ($paymentsSessionId) {
+        if ($paymentsSessionId && !$zohoBypass && !$isFreeOrder) {
             $checkoutMetaArr['paymentsSessionId'] = $paymentsSessionId;
             Database::execute(
                 'UPDATE `PendingCheckout` SET checkoutMeta=:meta WHERE referenceNumber=:ref',
@@ -245,8 +255,9 @@ class PaymentController
 
         Response::json([
             'success'             => true,
-            'account_id'          => $zohoBypass ? 'mock_account' : ZOHO_PAYMENTS_ACCOUNT_ID,
-            'api_key'             => $zohoBypass ? 'mock_api_key' : ZOHO_PAYMENTS_API_KEY,
+            'freeOrder'           => $isFreeOrder,
+            'account_id'          => ($zohoBypass || $isFreeOrder) ? 'mock_account' : ZOHO_PAYMENTS_ACCOUNT_ID,
+            'api_key'             => ($zohoBypass || $isFreeOrder) ? 'mock_api_key' : ZOHO_PAYMENTS_API_KEY,
             'payments_session_id' => $paymentsSessionId,
             'amount'              => $finalAmount,
             'zohoChargeAmount'    => $zohoChargeAmount,
@@ -672,10 +683,19 @@ class PaymentController
 
             Database::commit();
 
-            // 7. Process referral/distributor commission (non-fatal, after commit)
+            // 7. Process referral/distributor commission & promo code usage (non-fatal, after commit)
             $promoCode = $checkout['promoCode'] ?? ($meta['promoCode'] ?? null);
             if ($promoCode) {
                 try {
+                    $rawPromo = str_starts_with((string)$promoCode, 'DIST_')
+                        ? (explode(':', (string)$promoCode, 2)[1] ?? '')
+                        : (string)$promoCode;
+                    if ($rawPromo !== '') {
+                        Database::execute(
+                            'UPDATE `PromoCode` SET usesCount = usesCount + 1, updatedAt = :now WHERE code = :c',
+                            [':now' => $now, ':c' => strtoupper($rawPromo)]
+                        );
+                    }
                     if (str_starts_with((string)$promoCode, 'DIST_')) {
                         // Distributor promo code — attribute commission to the distributor
                         $parts = explode(':', (string)$promoCode, 2);
@@ -774,6 +794,9 @@ class PaymentController
                 [$metaFullName, (string) ($checkout['customerName'] ?? ''), $name ?? ''],
                 $invEmail
             );
+            if ($invBase <= 0) {
+                Logger::info("[ZohoWebhook] Skipped GST invoice & Zoho Books/Creator sync for ₹0 free/100%-promo orderId={$orderId}");
+            } else {
             $targetInvoiceNo = (
                 (defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED)
                 || (defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED)
@@ -891,6 +914,7 @@ class PaymentController
                 }
             } else {
                 Logger::info("[ZohoWebhook] Test mode active: skipped direct Zoho Books invoice generation for orderId={$orderId}");
+            }
             }
 
         } catch (Throwable $e) {
