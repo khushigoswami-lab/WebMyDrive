@@ -48,24 +48,24 @@ export default function PaymentSuccess() {
   ];
 
   if (!ref) return (
-    <div className={cn("min-h-screen bg-[#f8fbff] flex flex-col items-center justify-center gap-4 px-4", isDark && "bg-slate-950")}>
+    <div className={cn("min-h-screen bg-[#f8fbff] dark:bg-slate-950 flex flex-col items-center justify-center gap-4 px-4", isDark && "dark")}>
       <AlertCircle className="w-12 h-12 text-amber-500" />
-      <p className="text-slate-700 font-semibold text-lg">Payment reference not found</p>
-      <p className="text-slate-500 text-sm text-center max-w-sm">If you completed a payment, please check your email for confirmation. Contact support if you need help.</p>
-      <a href={`${import.meta.env.BASE_URL}`} className="mt-2 px-5 py-2 bg-blue-500 text-white rounded-lg text-sm font-semibold hover:bg-blue-600 transition-colors">Back to Home</a>
+      <p className="text-slate-800 dark:text-white font-semibold text-lg">Payment reference not found</p>
+      <p className="text-slate-600 dark:text-slate-300 text-sm text-center max-w-sm">If you completed a payment, please check your email for confirmation. Contact support if you need help.</p>
+      <a href={`${import.meta.env.BASE_URL}`} className="mt-2 px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-colors">Back to Home</a>
     </div>
   );
 
   if (!ready) return (
-    <div className={cn("min-h-screen bg-[#f8fbff] flex flex-col items-center justify-center gap-4", isDark && "bg-slate-950")}>
-      <Loader2 className="w-10 h-10 text-blue-500 animate-spin" />
-      <p className="text-slate-500 text-sm font-medium">Setting up your account…</p>
-      <p className="text-slate-400 text-xs">This usually takes just a few seconds</p>
+    <div className={cn("min-h-screen bg-[#f8fbff] dark:bg-slate-950 flex flex-col items-center justify-center gap-4", isDark && "dark")}>
+      <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
+      <p className="text-slate-700 dark:text-slate-200 text-sm font-medium">Setting up your account…</p>
+      <p className="text-slate-500 dark:text-slate-400 text-xs">This usually takes just a few seconds</p>
     </div>
   );
 
   return (
-    <div className={cn("relative min-h-screen bg-slate-50/50 flex flex-col items-center justify-center px-4 pb-20 overflow-hidden font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]", isDark && "bg-slate-950")}>
+    <div className={cn("relative min-h-screen bg-slate-50/50 flex flex-col items-center justify-center px-4 py-12 overflow-hidden font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78]", isDark && "dark bg-slate-950")}>
       {/* ── Brand Hero Background Image Layer ── */}
       <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
         <img
@@ -88,27 +88,27 @@ export default function PaymentSuccess() {
       <motion.div
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
-        className="max-w-lg w-full"
+        className="max-w-lg w-full relative z-10"
       >
         {/* Success header */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center mb-6">
-          <div className="w-20 h-20 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-5">
-            <CheckCircle2 className="w-12 h-12 text-emerald-500" />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border-2 border-slate-200 dark:border-slate-800 p-8 text-center mb-6">
+          <div className="w-20 h-20 bg-emerald-50 dark:bg-emerald-950/50 rounded-full flex items-center justify-center mx-auto mb-5">
+            <CheckCircle2 className="w-12 h-12 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-2">
+          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white mb-2">
             Congratulations, {name}! 🎉
           </h1>
-          <p className="text-slate-600 text-sm leading-relaxed">
+          <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed font-medium">
             Your WebMyDrive account has been successfully created.
             {wsEmail && (
-              <> Your login email is <span className="font-semibold text-slate-800">{wsEmail}</span>.</>
+              <> Your login email is <span className="font-bold text-slate-900 dark:text-white">{wsEmail}</span>.</>
             )}
           </p>
         </div>
 
         {/* Access links */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">
-          <h2 className="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-4">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border-2 border-slate-200 dark:border-slate-800 p-6 mb-6">
+          <h2 className="text-xs font-extrabold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-4">
             Access your services
           </h2>
           <div className="space-y-3">
@@ -120,32 +120,33 @@ export default function PaymentSuccess() {
                   href={targetUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-between p-3 rounded-lg border border-slate-100 hover:border-blue-200 hover:bg-blue-50/50 transition-all group"
+                  className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/70 dark:hover:bg-blue-950/40 transition-all group"
                 >
                   <div className="flex items-center gap-3">
                     <Icon className={cn("w-5 h-5", color)} />
-                    <span className="text-slate-700 font-medium text-sm">{label}</span>
+                    <span className="text-slate-900 dark:text-white font-semibold text-sm">{label}</span>
                   </div>
-                  <ExternalLink className="w-4 h-4 text-slate-300 group-hover:text-blue-400 transition-colors" />
+                  <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
                 </a>
               );
             })}
           </div>
         </div>
 
-        {/* Temporary password notice */}
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-6">
+        {/* Same password confirmation card */}
+        <div className="bg-emerald-50 dark:bg-emerald-950/50 border-2 border-emerald-200 dark:border-emerald-800 rounded-2xl p-5 mb-6 shadow-sm">
           <div className="flex items-start gap-3">
-            <Lock className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
+            <Lock className="w-5 h-5 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-amber-800 mb-1">Check your email for your temporary password</p>
-              <p className="text-xs text-amber-700 leading-relaxed">
-                We sent your temporary password to <span className="font-medium">{email || "your registered email"}</span>.
-                If you don't see it, check your <span className="font-medium">Spam / Junk</span> folder.
+              <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200 mb-1">Use the password you set during signup</p>
+              <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed font-medium">
+                Your signup password works directly for <span className="font-bold">Google Drive, Gmail, Google Photos</span>, and your <span className="font-bold">WebMyDrive Portal</span> — no temporary password email wait required.
               </p>
-              <p className="text-xs text-amber-700 mt-2">
-                You will be asked to set a new password when you first log in.
-              </p>
+              {email && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-2">
+                  Confirmation details have also been queued for <span className="font-semibold">{email}</span>.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -153,12 +154,12 @@ export default function PaymentSuccess() {
         {/* CTA */}
         <Button
           onClick={() => window.location.href = `${import.meta.env.BASE_URL}user/dashboard`}
-          className="w-full h-12 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl shadow-md shadow-blue-500/10"
+          className="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl shadow-lg shadow-blue-600/20"
         >
           Go to Dashboard
         </Button>
 
-        <p className="text-center text-[11px] text-slate-400 mt-4 italic">Powered by WebMyDrive Platform</p>
+        <p className="text-center text-[11px] text-slate-600 dark:text-slate-400 mt-4 font-medium">Powered by WebMyDrive Platform</p>
       </motion.div>
     </div>
   );

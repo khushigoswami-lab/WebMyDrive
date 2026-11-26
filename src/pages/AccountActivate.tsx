@@ -191,7 +191,7 @@ export default function AccountActivatePage() {
       </header>
 
       {/* Main Activation Card */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6 py-12">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-6 py-12 relative z-10">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

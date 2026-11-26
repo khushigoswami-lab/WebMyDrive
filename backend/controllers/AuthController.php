@@ -807,6 +807,11 @@ class AuthController
         );
         self::syncDistributorPassword($user['email'], $newHash, $now);
 
+        // Also sync the exact same password to Google Workspace
+        if (GoogleWorkspaceService::isProvisioned($workspaceEmail)) {
+            GoogleWorkspaceService::updatePassword($workspaceEmail, $newPassword);
+        }
+
         // Clear temp password from metadata
         $updatedMeta = json_encode(array_merge($wsMeta, ['tempPassword' => null, 'passwordSet' => true]));
         Database::execute(
@@ -868,6 +873,11 @@ class AuthController
                 ':id' => $user['id'],
             ]
         );
+
+        self::syncDistributorPassword($email, $passwordHash, $now);
+        if (GoogleWorkspaceService::isProvisioned($email)) {
+            GoogleWorkspaceService::updatePassword($email, $password);
+        }
 
         AuditService::log('SETUP_CREDENTIALS', (int) $user['id'], $req->ip, ['email' => $email]);
 
@@ -1051,6 +1061,9 @@ class AuthController
             [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
         );
         self::syncDistributorPassword($user['email'], $newHash, $now);
+        if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+            GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+        }
 
         Database::execute(
             "UPDATE \"SecurityLink\" SET status = 'USED', usedAt = :now WHERE id = :id",
