@@ -187,7 +187,7 @@ export default function ReactivateAccount() {
 
         <p className="text-center text-xs text-slate-400 mt-6">
           Need help? Contact{" "}
-          <a href="mailto:support@{APP_DOMAIN}" className="underline hover:text-slate-600">support@{APP_DOMAIN}</a>
+          <a href={`mailto:support@${APP_DOMAIN}`} className="underline hover:text-slate-600">{`support@${APP_DOMAIN}`}</a>
         </p>
       </div>
     </div>

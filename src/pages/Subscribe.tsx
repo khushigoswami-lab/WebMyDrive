@@ -215,20 +215,20 @@ export default function SubscribePage() {
   };
 
   if (isLoading) return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+    <div className={cn("min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center", isDark && "dark")}>
       <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
     </div>
   );
 
   if (!selectedPlan) return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center flex-col gap-4">
-      <div className="text-lg font-semibold text-slate-700">Plan not found</div>
+    <div className={cn("min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center flex-col gap-4", isDark && "dark")}>
+      <div className="text-lg font-semibold text-slate-700 dark:text-slate-200">Plan not found</div>
       <a href={`${import.meta.env.BASE_URL}`} className="text-sm text-blue-500 hover:underline">Back to home</a>
     </div>
   );
 
   return (
-    <div className={cn("relative min-h-screen bg-slate-50/50 pb-20 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-x-hidden", isDark && "bg-slate-950")}>
+    <div className={cn("relative min-h-screen bg-slate-50/50 pb-20 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-x-hidden", isDark && "dark bg-slate-950")}>
       {/* ── Brand Hero Background Image Layer ── */}
       <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
         <img
@@ -282,37 +282,37 @@ export default function SubscribePage() {
 
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 text-slate-400 text-sm">
+              <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 dark:text-slate-400 text-sm">
                 <th className="px-6 py-4 font-normal">Item</th>
                 <th className="px-6 py-4 font-normal text-center">Qty</th>
                 <th className="px-6 py-4 font-normal text-right">Price</th>
               </tr>
             </thead>
-            <tbody className="text-slate-700 font-medium">
-              <tr className="border-b border-slate-50">
+            <tbody className="text-slate-700 dark:text-slate-200 font-medium">
+              <tr className="border-b border-slate-50 dark:border-slate-800/70">
                 <td className="px-6 py-6 italic">{selectedPlan.name} ({billingPeriod})</td>
                 <td className="px-6 py-6 text-center">1</td>
                 <td className="px-6 py-6 text-right">{formatMoney(baseAmount)}</td>
               </tr>
               {discountPercent > 0 && (
-                <tr className="border-b border-slate-50 text-emerald-600 font-normal">
+                <tr className="border-b border-slate-50 dark:border-slate-800/70 text-emerald-600 dark:text-emerald-400 font-normal">
                   <td colSpan={2} className="px-6 py-3">Discount ({discountLabel})</td>
                   <td className="px-6 py-3 text-right">-{formatMoney(discountAmount)}</td>
                 </tr>
               )}
               {isGujarat ? (
                 <>
-                  <tr className="border-b border-slate-50 text-slate-600 font-normal">
+                  <tr className="border-b border-slate-50 dark:border-slate-800/70 text-slate-600 dark:text-slate-300 font-normal">
                     <td colSpan={2} className="px-6 py-3">CGST (9%)</td>
                     <td className="px-6 py-3 text-right">{formatMoney(cgst)}</td>
                   </tr>
-                  <tr className="border-b border-slate-50 text-slate-600 font-normal">
+                  <tr className="border-b border-slate-50 dark:border-slate-800/70 text-slate-600 dark:text-slate-300 font-normal">
                     <td colSpan={2} className="px-6 py-3">SGST (9%)</td>
                     <td className="px-6 py-3 text-right">{formatMoney(sgst)}</td>
                   </tr>
                 </>
               ) : (
-                <tr className="border-b border-slate-50 text-slate-600 font-normal">
+                <tr className="border-b border-slate-50 dark:border-slate-800/70 text-slate-600 dark:text-slate-300 font-normal">
                   <td colSpan={2} className="px-6 py-3">IGST (18%)</td>
                   <td className="px-6 py-3 text-right">{formatMoney(igst)}</td>
                 </tr>
@@ -320,7 +320,7 @@ export default function SubscribePage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200">
+                <td colSpan={3} className="px-6 py-4 border-b border-dashed border-slate-200 dark:border-slate-700">
                   <div className="flex items-center gap-2 max-w-xs">
                     <div className="relative flex-1">
                       <Input
@@ -328,7 +328,7 @@ export default function SubscribePage() {
                         value={couponInput}
                         onChange={e => { setCouponInput(e.target.value); if (couponState !== "idle") setCouponState("idle"); }}
                         className={cn(
-                          "h-10 rounded pr-8",
+                          "h-10 rounded pr-8 dark:bg-slate-950 dark:border-slate-700 dark:text-white",
                           couponState === "applied" && "border-emerald-400 focus-visible:ring-emerald-400",
                           couponState === "invalid" && "border-red-400 focus-visible:ring-red-400",
                         )}
@@ -340,16 +340,16 @@ export default function SubscribePage() {
                       type="button"
                       onClick={applyCoupon}
                       disabled={couponState === "checking" || !couponInput.trim()}
-                      className="text-blue-500 hover:text-blue-600 text-sm font-semibold transition-colors disabled:opacity-40"
+                      className="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-semibold transition-colors disabled:opacity-40"
                     >
                       {couponState === "checking" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Apply"}
                     </button>
                   </div>
                 </td>
               </tr>
-              <tr className="bg-slate-50/50">
-                <td colSpan={2} className="px-6 py-6 text-blue-600 font-bold text-lg">Total</td>
-                <td className="px-6 py-6 text-blue-600 font-bold text-lg text-right">{formatMoney(total)}</td>
+              <tr className="bg-slate-50/50 dark:bg-slate-950/60">
+                <td colSpan={2} className="px-6 py-6 text-blue-600 dark:text-blue-400 font-bold text-lg">Total</td>
+                <td className="px-6 py-6 text-blue-600 dark:text-blue-400 font-bold text-lg text-right">{formatMoney(total)}</td>
               </tr>
             </tfoot>
           </table>
@@ -360,20 +360,20 @@ export default function SubscribePage() {
 
           {/* Account Information */}
           <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
-            <h2 className="text-lg font-bold text-slate-800 mb-6">Account Information</h2>
+            <h2 className="text-lg font-bold text-slate-800 dark:text-white mb-6">Account Information</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Input
                 placeholder="First Name"
                 value={formData.firstName}
                 onChange={e => setFormData({ ...formData, firstName: e.target.value })}
-                className="h-11 border-slate-200 rounded"
+                className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 required
               />
               <Input
                 placeholder="Last Name"
                 value={formData.lastName}
                 onChange={e => setFormData({ ...formData, lastName: e.target.value })}
-                className="h-11 border-slate-200 rounded"
+                className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 required
               />
               <Input
@@ -388,12 +388,12 @@ export default function SubscribePage() {
                     ...(sameEmailAsAbove ? { recoveryEmail: val } : {}),
                   }));
                 }}
-                className="h-11 border-slate-200 rounded"
+                className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 required
               />
               <div className="flex gap-2">
                 <div className="w-24 shrink-0">
-                  <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <select className="flex h-11 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <option>+91</option>
                   </select>
                 </div>
@@ -408,14 +408,14 @@ export default function SubscribePage() {
                       ...(sameMobileAsAbove ? { whatsapp: val } : {}),
                     }));
                   }}
-                  className="h-11 border-slate-200 rounded w-full"
+                  className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded w-full"
                   required
                 />
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700">Recovery Email</span>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Recovery Email</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
                     <input
                       type="checkbox"
                       checked={sameEmailAsAbove}
@@ -426,7 +426,7 @@ export default function SubscribePage() {
                           setFormData(prev => ({ ...prev, recoveryEmail: prev.email }));
                         }
                       }}
-                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500"
                     />
                     <span>Same as above</span>
                   </label>
@@ -439,13 +439,13 @@ export default function SubscribePage() {
                     setFormData({ ...formData, recoveryEmail: e.target.value });
                     if (sameEmailAsAbove) setSameEmailAsAbove(false);
                   }}
-                  className="h-11 border-slate-200 rounded"
+                  className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 />
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700">WhatsApp Number</span>
-                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 hover:text-blue-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">WhatsApp Number</span>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
                     <input
                       type="checkbox"
                       checked={sameMobileAsAbove}
@@ -456,14 +456,14 @@ export default function SubscribePage() {
                           setFormData(prev => ({ ...prev, whatsapp: prev.mobile }));
                         }
                       }}
-                      className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500"
                     />
                     <span>Same as above</span>
                   </label>
                 </div>
                 <div className="flex gap-2">
                   <div className="w-24 shrink-0">
-                    <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <select className="flex h-11 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                       <option>+91</option>
                     </select>
                   </div>
@@ -474,7 +474,7 @@ export default function SubscribePage() {
                       setFormData({ ...formData, whatsapp: e.target.value });
                       if (sameMobileAsAbove) setSameMobileAsAbove(false);
                     }}
-                    className="h-11 border-slate-200 rounded w-full"
+                    className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded w-full"
                   />
                 </div>
               </div>
@@ -484,9 +484,9 @@ export default function SubscribePage() {
           {/* Billing Address */}
           <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl shadow-blue-950/5 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-bold text-slate-800">Billing Address</h2>
+              <h2 className="text-lg font-bold text-slate-800 dark:text-white">Billing Address</h2>
               <label className="flex items-center gap-2 cursor-pointer select-none">
-                <span className="text-sm font-semibold text-slate-700">Add Business Details</span>
+                <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Add Business Details</span>
                 <button
                   type="button"
                   role="switch"
@@ -494,7 +494,7 @@ export default function SubscribePage() {
                   onClick={() => setBillToCompany(v => !v)}
                   className={cn(
                     "relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
-                    billToCompany ? "bg-blue-500" : "bg-slate-200"
+                    billToCompany ? "bg-blue-500" : "bg-slate-200 dark:bg-slate-700"
                   )}
                 >
                   <span className={cn(
@@ -513,19 +513,19 @@ export default function SubscribePage() {
                       placeholder="Company Name"
                       value={formData.companyName}
                       onChange={e => setFormData({ ...formData, companyName: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
+                      className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                     />
                     <Input
                       placeholder="GST Number"
                       value={formData.gstNumber}
                       onChange={e => setFormData({ ...formData, gstNumber: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
+                      className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                     />
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="flex gap-2">
                       <div className="w-24 shrink-0">
-                        <select className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <select className="flex h-11 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                           <option>+91</option>
                         </select>
                       </div>
@@ -533,7 +533,7 @@ export default function SubscribePage() {
                         placeholder="Accountant Phone"
                         value={formData.accountantPhone}
                         onChange={e => setFormData({ ...formData, accountantPhone: e.target.value })}
-                        className="h-11 border-slate-200 rounded w-full"
+                        className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded w-full"
                       />
                     </div>
                     <Input
@@ -541,20 +541,20 @@ export default function SubscribePage() {
                       placeholder="Accountant Email"
                       value={formData.accountantEmail}
                       onChange={e => setFormData({ ...formData, accountantEmail: e.target.value })}
-                      className="h-11 border-slate-200 rounded"
+                      className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                     />
                   </div>
                 </>
               )}
 
               {!billToCompany && (
-                <p className="text-sm text-slate-400 italic">
+                <p className="text-sm text-slate-500 dark:text-slate-400 italic">
                   Billing to: {formData.firstName || "First Name"} {formData.lastName || "Last Name"}
                 </p>
               )}
 
               <select
-                className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex h-11 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 value={formData.billing.country}
                 onChange={e => setFormData({ ...formData, billing: { ...formData.billing, country: e.target.value } })}
               >
@@ -565,7 +565,7 @@ export default function SubscribePage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <select
-                  className="flex h-11 w-full rounded border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="flex h-11 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   value={formData.billing.state}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, state: e.target.value } })}
                 >
@@ -584,7 +584,7 @@ export default function SubscribePage() {
                   placeholder="City"
                   value={formData.billing.city}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, city: e.target.value } })}
-                  className="h-11 border-slate-200 rounded"
+                  className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 />
               </div>
 
@@ -593,13 +593,13 @@ export default function SubscribePage() {
                   placeholder="Address"
                   value={formData.billing.address}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, address: e.target.value } })}
-                  className="h-11 border-slate-200 rounded"
+                  className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 />
                 <Input
                   placeholder="ZIP Code"
                   value={formData.billing.zipCode}
                   onChange={e => setFormData({ ...formData, billing: { ...formData.billing, zipCode: e.target.value } })}
-                  className="h-11 border-slate-200 rounded"
+                  className="h-11 border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white rounded"
                 />
               </div>
             </div>

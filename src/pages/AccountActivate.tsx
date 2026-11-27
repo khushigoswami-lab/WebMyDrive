@@ -269,14 +269,14 @@ export default function AccountActivatePage() {
                     )}
                   </Button>
 
-                  <div className="pt-4 border-t border-slate-100 text-center space-y-2">
-                    <p className="text-xs text-slate-500">
+                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Haven't purchased a storage plan yet?
                     </p>
                     <button
                       type="button"
                       onClick={() => navigate("/#pricing")}
-                      className="text-xs font-bold text-blue-600 hover:underline inline-flex items-center gap-1"
+                      className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
                     >
                       <span>Explore Plans & Pricing</span>
                       <ArrowRight className="w-3 h-3" />
@@ -317,21 +317,21 @@ export default function AccountActivatePage() {
 
                     <div className="mt-2 min-h-[22px] text-xs font-semibold">
                       {idCheckStatus === "checking" && (
-                        <span className="flex items-center gap-1.5 text-slate-500">
+                        <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
                           Checking directory…
                         </span>
                       )}
                       {idCheckStatus === "available" && (
-                        <span className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-xl">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                           <span><strong>{chosenWmdEmail}</strong> is available!</span>
                         </span>
                       )}
                       {idCheckStatus === "taken" && (
-                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 space-y-1">
+                        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 space-y-1">
                           <span className="flex items-center gap-1.5">
-                            <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                             Already taken.
                           </span>
                           {suggestions.length > 0 && (
@@ -421,7 +421,7 @@ export default function AccountActivatePage() {
                   animate={{ opacity: 1, scale: 1 }}
                   className="flex flex-col items-center gap-5 text-center"
                 >
-                  <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600">
+                  <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/50 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                     <CheckCircle2 className="w-9 h-9" />
                   </div>
 
@@ -496,7 +496,7 @@ export default function AccountActivatePage() {
       </main>
 
       {/* Footer Strip */}
-      <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/60">
+      <footer className="py-6 text-center text-xs text-slate-400 border-t border-slate-200/60 dark:border-slate-800/60 relative z-10">
         <p>&copy; {new Date().getFullYear()} WebMyDrive • TechnoDoc Services. 256-Bit SSL Encrypted.</p>
       </footer>
     </div>
