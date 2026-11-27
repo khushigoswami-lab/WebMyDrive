@@ -11,7 +11,8 @@ import { api } from "@/lib/api";
 export default function PaymentSuccess() {
   const [params] = useSearchParams();
   const { isDark, toggleTheme } = useTheme();
-  const [ready, setReady] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<"PENDING" | "COMPLETED" | "FAILED" | "TIMEOUT">("PENDING");
+  const [retryCount, setRetryCount] = useState(0);
 
   // Zoho appends reference_number to the redirect URL
   const ref = params.get("reference_number") || params.get("ref") || "";
@@ -23,23 +24,39 @@ export default function PaymentSuccess() {
   const wsEmail = params.get("ws")     || stored.wsEmail  || "";
 
   useEffect(() => {
-    if (!ref) return; // stays as loading=false, will show error below
-    sessionStorage.removeItem("wmd_pending_payment");
-    localStorage.removeItem("wmd_pending_ref");
+    if (!ref) return;
+    let active = true;
     let attempts = 0;
-    const interval = setInterval(async () => {
+    const poll = async (): Promise<boolean> => {
       attempts++;
       try {
         const data = await api.get(`/payment/status?ref=${encodeURIComponent(ref)}`);
-        if (data.status === "COMPLETED" || data.status === "FAILED") {
-          clearInterval(interval);
-          setReady(true);
+        if (!active) return true;
+        if (data.status === "COMPLETED") {
+          sessionStorage.removeItem("wmd_pending_payment");
+          localStorage.removeItem("wmd_pending_ref");
+          setPaymentStatus("COMPLETED");
+          return true;
+        }
+        if (data.status === "FAILED") {
+          sessionStorage.removeItem("wmd_pending_payment");
+          setPaymentStatus("FAILED");
+          return true;
         }
       } catch { /* keep polling */ }
-      if (attempts >= 30) { clearInterval(interval); setReady(true); }
+      if (attempts >= 30) {
+        if (active) setPaymentStatus("TIMEOUT");
+        return true;
+      }
+      return false;
+    };
+
+    const interval = setInterval(async () => {
+      const done = await poll();
+      if (done) clearInterval(interval);
     }, 2000);
-    return () => clearInterval(interval);
-  }, [ref]);
+    return () => { active = false; clearInterval(interval); };
+  }, [ref, retryCount]);
 
   const services = [
     { label: "Gmail",         href: "https://mail.google.com",    icon: Mail,      color: "text-red-500" },
@@ -56,11 +73,41 @@ export default function PaymentSuccess() {
     </div>
   );
 
-  if (!ready) return (
+  if (paymentStatus === "PENDING") return (
     <div className={cn("min-h-screen bg-[#f8fbff] dark:bg-slate-950 flex flex-col items-center justify-center gap-4", isDark && "dark")}>
       <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
       <p className="text-slate-700 dark:text-slate-200 text-sm font-medium">Setting up your account…</p>
       <p className="text-slate-500 dark:text-slate-400 text-xs">This usually takes just a few seconds</p>
+    </div>
+  );
+
+  if (paymentStatus === "FAILED") return (
+    <div className={cn("min-h-screen bg-[#f8fbff] dark:bg-slate-950 flex flex-col items-center justify-center gap-4 px-4", isDark && "dark")}>
+      <AlertCircle className="w-12 h-12 text-rose-500" />
+      <p className="text-slate-800 dark:text-white font-semibold text-lg">Payment could not be completed</p>
+      <p className="text-slate-600 dark:text-slate-300 text-sm text-center max-w-sm">
+        Your payment for reference <span className="font-mono font-semibold">{ref}</span> did not succeed, so no account was activated.
+      </p>
+      <div className="flex items-center gap-3 mt-2">
+        <a href={`${import.meta.env.BASE_URL}pricing`} className="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-colors">Try Again</a>
+        <a href={`${import.meta.env.BASE_URL}`} className="px-5 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Back to Home</a>
+      </div>
+    </div>
+  );
+
+  if (paymentStatus === "TIMEOUT") return (
+    <div className={cn("min-h-screen bg-[#f8fbff] dark:bg-slate-950 flex flex-col items-center justify-center gap-4 px-4", isDark && "dark")}>
+      <AlertCircle className="w-12 h-12 text-amber-500" />
+      <p className="text-slate-800 dark:text-white font-semibold text-lg">Payment confirmation is taking longer than usual</p>
+      <p className="text-slate-600 dark:text-slate-300 text-sm text-center max-w-md">
+        We are still awaiting final confirmation from the payment gateway for reference <span className="font-mono font-semibold">{ref}</span>. Once confirmed, your login details will be emailed to {email || "your registered email"}.
+      </p>
+      <div className="flex items-center gap-3 mt-2">
+        <Button onClick={() => { setPaymentStatus("PENDING"); setRetryCount(c => c + 1); }} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">
+          Check Status Again
+        </Button>
+        <a href={`${import.meta.env.BASE_URL}login`} className="px-5 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Go to Login</a>
+      </div>
     </div>
   );
 
@@ -138,9 +185,9 @@ export default function PaymentSuccess() {
           <div className="flex items-start gap-3">
             <Lock className="w-5 h-5 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200 mb-1">Use the password you set during signup</p>
+              <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200 mb-1">Your login credentials are ready</p>
               <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed font-medium">
-                Your signup password works directly for <span className="font-bold">Google Drive, Gmail, Google Photos</span>, and your <span className="font-bold">WebMyDrive Portal</span> — no temporary password email wait required.
+                Sign in with the password you set during signup (or the temporary password sent to your email) for <span className="font-bold">Google Drive, Gmail, Google Photos</span>, and your <span className="font-bold">WebMyDrive Portal</span>.
               </p>
               {email && (
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-2">

@@ -401,15 +401,43 @@ export default function UserPlans() {
                 otherOptions: { api_key: initData.api_key },
             });
 
-            const result = await zpay.requestPaymentMethod({
-                payments_session_id: initData.payments_session_id,
-                transaction_type: "payment",
-                amount: parseFloat(initData.amount).toFixed(2),
-                currency_code: "INR",
-                reference_number: initData.referenceNumber,
-                business: "WebMyDrive",
-                description: `Upgrade to ${upgradeTargetPlan.name}`,
-            });
+            let confirmedViaPoll = false;
+            let pollStopped = false;
+            const poll = setInterval(async () => {
+                if (pollStopped) return;
+                try {
+                    const res = await api.post("/user/confirm-upgrade", { orderId: initData.orderId });
+                    if (res?.success) {
+                        confirmedViaPoll = true;
+                        pollStopped = true;
+                        clearInterval(poll);
+                        toast.success(`Upgraded to ${upgradeTargetPlan.name}!`);
+                        setUpgradeTargetPlan(null);
+                        await fetchCurrentPlan();
+                        if (refreshUser) await refreshUser();
+                    }
+                } catch { /* still pending */ }
+            }, 3000);
+
+            let result: any;
+            try {
+                result = await zpay.requestPaymentMethod({
+                    payments_session_id: initData.payments_session_id,
+                    transaction_type: "payment",
+                    amount: parseFloat(initData.amount).toFixed(2),
+                    currency_code: "INR",
+                    reference_number: initData.referenceNumber,
+                    business: "WebMyDrive",
+                    description: `Upgrade to ${upgradeTargetPlan.name}`,
+                });
+            } finally {
+                pollStopped = true;
+                clearInterval(poll);
+            }
+
+            if (confirmedViaPoll) {
+                return;
+            }
 
             if (result?.status === "success" || result?.status === "succeeded") {
                 toast.loading("Confirming upgrade…", { id: "upg-confirm" });
@@ -419,8 +447,21 @@ export default function UserPlans() {
                 setUpgradeTargetPlan(null);
                 await fetchCurrentPlan();
                 if (refreshUser) await refreshUser();
-            } else if (result?.status !== "widget_closed" && result?.status !== "cancelled") {
-                toast.error("Payment not completed");
+            } else {
+                // Final check in case UPI/QR completed right before widget closed
+                try {
+                    const res = await api.post("/user/confirm-upgrade", { orderId: initData.orderId });
+                    if (res?.success) {
+                        toast.success(`Upgraded to ${upgradeTargetPlan.name}!`);
+                        setUpgradeTargetPlan(null);
+                        await fetchCurrentPlan();
+                        if (refreshUser) await refreshUser();
+                        return;
+                    }
+                } catch {}
+                if (result?.status !== "widget_closed" && result?.status !== "cancelled") {
+                    toast.error("Payment not completed");
+                }
             }
         } catch (e: any) {
             toast.error(e.message || "Failed to initiate upgrade");
@@ -1330,7 +1371,7 @@ export default function UserPlans() {
                         {authStep === 1 ? <img src={`${import.meta.env.BASE_URL}Logo-2.png`} alt="Logo" className="w-6 h-6 object-contain" /> : <AtSign className="w-6 h-6 text-white" />}
                     </div>
                     <DialogTitle className="text-center text-xl text-gray-900">
-                        {authStep === 1 ? "Sign in to continue" : "Choose your @{APP_DOMAIN} ID"}
+                        {authStep === 1 ? "Sign in to continue" : `Choose your @${APP_DOMAIN} ID`}
                     </DialogTitle>
                     <DialogDescription className="text-center text-gray-500">
                         {authStep === 1 ? (
@@ -1390,17 +1431,17 @@ export default function UserPlans() {
                             </div>
                             <AnimatePresence>
                                 {idCheckStatus === "checking" && (
-                                    <motion.div key="checking" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-2 text-xs text-gray-500">
+                                    <motion.div key="checking" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-2 text-xs text-gray-500 overflow-hidden">
                                         <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking availability…
                                     </motion.div>
                                 )}
                                 {idCheckStatus === "available" && (
-                                    <motion.div key="avail" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-2 text-xs text-emerald-600 font-semibold">
+                                    <motion.div key="avail" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-2 text-xs text-emerald-600 font-semibold overflow-hidden">
                                         <CheckCircle2 className="w-4 h-4" /><span><strong>{chosenWmdEmail}</strong> is available!</span>
                                     </motion.div>
                                 )}
                                 {idCheckStatus === "taken" && (
-                                    <motion.div key="taken" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="space-y-2">
+                                    <motion.div key="taken" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="space-y-2 overflow-hidden">
                                         <div className="flex items-center gap-2 text-xs text-red-500 font-semibold">
                                             <XCircle className="w-4 h-4" /><span><strong>{wmdIdInput}@{APP_DOMAIN}</strong> is already taken.</span>
                                         </div>

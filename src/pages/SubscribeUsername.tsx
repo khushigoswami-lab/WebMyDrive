@@ -330,10 +330,11 @@ export default function SubscribeUsernamePage() {
             } catch {}
           }, 2000);
 
+          const zohoAmount = sessionData.zohoChargeAmount ?? sessionData.amount;
           const result = await zpay.requestPaymentMethod({
             payments_session_id: sessionData.payments_session_id,
             transaction_type: "payment",
-            amount: parseFloat(sessionData.amount).toFixed(2),
+            amount: parseFloat(String(zohoAmount)).toFixed(2),
             currency_code: "INR",
             reference_number: ref,
             business: "WebMyDrive",

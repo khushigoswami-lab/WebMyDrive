@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -107,15 +107,15 @@ export default function AccountActivatePage() {
     }
   };
 
-  let idCheckTimer: ReturnType<typeof setTimeout> | null = null;
+  const idCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleIdChange = (val: string) => {
     const clean = val.toLowerCase().replace(/[^a-z0-9._-]/g, "");
     setWmdIdInput(clean);
     setIdCheckStatus("idle");
     setChosenWmdEmail("");
-    if (idCheckTimer) clearTimeout(idCheckTimer);
+    if (idCheckTimerRef.current) clearTimeout(idCheckTimerRef.current);
     if (!clean) return;
-    idCheckTimer = setTimeout(() => checkIdAvailability(clean), 500);
+    idCheckTimerRef.current = setTimeout(() => checkIdAvailability(clean), 500);
   };
 
   // ── Step 2: Save ID + password ────────────────────────────────────────────
@@ -152,7 +152,7 @@ export default function AccountActivatePage() {
   };
 
   return (
-    <div className={cn("relative min-h-screen bg-slate-50/50 font-sans flex flex-col justify-between selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-x-hidden", isDark && "bg-slate-950")}>
+    <div className={cn("relative min-h-screen bg-slate-50/50 font-sans flex flex-col justify-between selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-x-hidden", isDark && "dark bg-slate-950")}>
       {/* ── Brand Hero Background Image Layer ── */}
       <div className="fixed inset-0 pointer-events-none select-none z-0 overflow-hidden">
         <img
@@ -169,7 +169,7 @@ export default function AccountActivatePage() {
       </div>
 
       {/* Top Header */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
+      <header className="bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 flex items-center justify-between">
           <div className="cursor-pointer" onClick={() => navigate("/")}>
             <WmdLogo size="sm" />
@@ -180,7 +180,7 @@ export default function AccountActivatePage() {
               variant="ghost"
               size="sm"
               onClick={() => navigate("/")}
-              className="text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
             >
               <Home className="w-4 h-4 mr-1.5" />
               Homepage
@@ -195,7 +195,7 @@ export default function AccountActivatePage() {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-3xl border border-slate-200/90 shadow-2xl shadow-slate-200/60 w-full max-w-lg overflow-hidden"
+          className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-200/60 dark:shadow-black/40 w-full max-w-lg overflow-hidden"
         >
           {/* Card Top Banner */}
           <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white p-8 text-center relative overflow-hidden">
@@ -233,7 +233,7 @@ export default function AccountActivatePage() {
                   className="space-y-5"
                 >
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
                       Payment / Billing Email Address
                     </label>
                     <Input
@@ -242,10 +242,10 @@ export default function AccountActivatePage() {
                       onChange={(e) => setEmail(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleFindSubscription()}
                       placeholder="name@company.com"
-                      className="h-12 rounded-xl border-slate-200 focus:border-blue-500 text-sm font-medium"
+                      className="h-12 rounded-xl border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white focus:border-blue-500 text-sm font-medium"
                       autoFocus
                     />
-                    <p className="text-xs text-slate-500 mt-2 font-medium">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 font-medium">
                       Enter the email you provided on your checkout invoice.
                     </p>
                   </div>
@@ -296,7 +296,7 @@ export default function AccountActivatePage() {
                 >
                   {/* ID Input */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
                       Choose Your Workspace Username
                     </label>
                     <div className="relative flex items-center h-12 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600 focus-within:border-blue-600 dark:focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all shadow-xs overflow-hidden">
@@ -335,21 +335,28 @@ export default function AccountActivatePage() {
                             Already taken.
                           </span>
                           {suggestions.length > 0 && (
-                            <div className="text-xs text-slate-600 pt-1">
+                            <div className="text-xs text-slate-600 dark:text-slate-300 pt-1">
                               <span>Try: </span>
-                              {suggestions.map((s) => (
-                                <button
-                                  key={s}
-                                  type="button"
-                                  onClick={() => {
-                                    setWmdIdInput(s);
-                                    handleIdChange(s);
-                                  }}
-                                  className="font-bold text-blue-600 hover:underline mx-1"
-                                >
-                                  {s}
-                                </button>
-                              ))}
+                              {suggestions.map((s) => {
+                                const localPart = s.includes("@") ? s.split("@")[0] : s;
+                                const fullEmail = s.includes("@") ? s : `${localPart}@${APP_DOMAIN}`;
+                                return (
+                                  <button
+                                    key={s}
+                                    type="button"
+                                    onClick={() => {
+                                      if (idCheckTimerRef.current) clearTimeout(idCheckTimerRef.current);
+                                      setWmdIdInput(localPart);
+                                      setIdCheckStatus("available");
+                                      setChosenWmdEmail(fullEmail);
+                                      setSuggestions([]);
+                                    }}
+                                    className="font-bold text-blue-600 dark:text-blue-400 hover:underline mx-1"
+                                  >
+                                    {s}
+                                  </button>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -362,9 +369,9 @@ export default function AccountActivatePage() {
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: "auto" }}
-                      className="space-y-1.5"
+                      className="space-y-1.5 overflow-hidden"
                     >
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1">
                         Set Password (Min 8 Characters)
                       </label>
                       <div className="relative">
@@ -373,7 +380,7 @@ export default function AccountActivatePage() {
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Create strong password"
-                          className="h-11 rounded-xl border-slate-200 pr-10 text-sm focus:border-blue-500"
+                          className="h-11 rounded-xl border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white pr-10 text-sm focus:border-blue-500"
                         />
                         <button
                           type="button"
@@ -419,21 +426,21 @@ export default function AccountActivatePage() {
                   </div>
 
                   <div>
-                    <h2 className="text-2xl font-bold font-display text-slate-900">
+                    <h2 className="text-2xl font-bold font-display text-slate-900 dark:text-white">
                       Account Activated Successfully!
                     </h2>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
                       Save your credentials below to access Google Drive and your portal.
                     </p>
                   </div>
 
-                  <div className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left space-y-3">
+                  <div className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-left space-y-3">
                     <div>
                       <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
                         Google Workspace Login
                       </p>
-                      <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm">
-                        <span className="text-sm font-mono font-bold text-slate-900 break-all">
+                      <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 shadow-sm">
+                        <span className="text-sm font-mono font-bold text-slate-900 dark:text-white break-all">
                           {finalCreds.email}
                         </span>
                         <button
@@ -452,8 +459,8 @@ export default function AccountActivatePage() {
                       <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
                         Password
                       </p>
-                      <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm">
-                        <span className="text-sm font-mono font-bold text-slate-900">
+                      <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 shadow-sm">
+                        <span className="text-sm font-mono font-bold text-slate-900 dark:text-white">
                           {finalCreds.password}
                         </span>
                         <button

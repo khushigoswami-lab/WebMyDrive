@@ -1169,10 +1169,10 @@ class AuthController
             Response::error('Valid email is required', 400);
         }
 
-        // 1. Look up user by email
+        // 1. Look up user by primary, display, or recovery/billing email
         $user = Database::queryOne(
-            'SELECT * FROM `User` WHERE email = :email',
-            [':email' => $email]
+            'SELECT * FROM `User` WHERE email = :e1 OR displayEmail = :e2 OR recoveryEmail = :e3 ORDER BY id DESC LIMIT 1',
+            [':e1' => $email, ':e2' => $email, ':e3' => $email]
         );
 
         if (!$user) {

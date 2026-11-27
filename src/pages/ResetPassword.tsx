@@ -13,7 +13,7 @@ import { APP_DOMAIN } from "@/lib/api-config";
 export default function ResetPassword() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isDark } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
 
   const token = params.get("token") || "";
 
@@ -86,7 +86,7 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-center p-4 bg-slate-50/50 dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-hidden">
+    <div className={`relative min-h-screen flex flex-col items-center justify-center p-4 bg-slate-50/50 dark:bg-slate-950 font-sans selection:bg-[#F20B78]/20 selection:text-[#F20B78] overflow-hidden ${isDark ? "dark" : ""}`}>
       {/* ── Brand Hero Background Image Layer ── */}
       <div className="absolute inset-0 pointer-events-none select-none z-0 overflow-hidden">
         <img
@@ -104,7 +104,7 @@ export default function ResetPassword() {
 
       {/* Top right theme toggle */}
       <div className="absolute top-6 right-6 z-10">
-        <ThemeSwitch />
+        <ThemeSwitch checked={isDark} onCheckedChange={toggleTheme} size={12} />
       </div>
 
       <motion.div

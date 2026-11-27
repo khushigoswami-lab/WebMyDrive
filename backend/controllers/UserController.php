@@ -1848,7 +1848,7 @@ class UserController
     public function updateProfile(Request $req): void
     {
         $userId = $req->user['userId'] ?? null;
-        $webMyDriveId = (string) ($req->body['webMyDriveId'] ?? '');
+        $webMyDriveId = strtolower(trim((string) ($req->body['webMyDriveId'] ?? '')));
         $password = (string) ($req->body['password'] ?? '');
 
         if (!$userId)
@@ -1858,13 +1858,15 @@ class UserController
 
         // Check for conflict
         $conflict = Database::queryOne(
-            'SELECT id FROM `User` WHERE id != :uid AND (email = :e OR displayEmail = :e)',
-            [':uid' => $userId, ':e' => $webMyDriveId]
+            'SELECT id FROM `User` WHERE id != :uid AND (email = :e1 OR displayEmail = :e2)',
+            [':uid' => $userId, ':e1' => $webMyDriveId, ':e2' => $webMyDriveId]
         );
         if ($conflict)
             Response::error('That ID is no longer available', 400);
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        if (!$user)
+            Response::error('User not found', 404);
         $now = date('Y-m-d H:i:s');
 
         $updateDisplay = null;
@@ -1890,8 +1892,48 @@ class UserController
         $sql = 'UPDATE `User` SET ' . implode(', ', $setClauses) . ' WHERE id = :id';
         Database::execute($sql, $params);
 
+        // Provision or sync Google Workspace only when activating with a password on a paid account
+        $googleSynced = false;
+        if ($password !== '' && GoogleWorkspaceService::isProvisioned($webMyDriveId)) {
+            $hasPaidOrder = (bool) Database::queryOne(
+                'SELECT id FROM `Order` WHERE userId = :uid AND status IN (\'COMPLETED\', \'PAID\') LIMIT 1',
+                [':uid' => $userId]
+            );
+            $hasActiveWs = (bool) Database::queryOne(
+                'SELECT id FROM `Workspace` WHERE userId = :uid AND status = \'ACTIVE\' LIMIT 1',
+                [':uid' => $userId]
+            );
+            $hasActiveSub = (bool) Database::queryOne(
+                'SELECT id FROM `Subscription` WHERE user_id = :uid AND status = \'active\' LIMIT 1',
+                [':uid' => $userId]
+            );
+
+            if ($hasPaidOrder || $hasActiveWs || $hasActiveSub) {
+                $prevEmail = strtolower(trim((string) ($user['email'] ?? '')));
+                $hadDomainAccount = str_ends_with($prevEmail, '@' . strtolower(APP_DOMAIN)) || str_ends_with($prevEmail, '@webmydrive.com');
+                try {
+                    if (GoogleWorkspaceService::userExists($webMyDriveId)) {
+                        $googleSynced = GoogleWorkspaceService::updatePassword($webMyDriveId, $password);
+                    } elseif (!$hadDomainAccount) {
+                        $wsPlan = Database::queryOne(
+                            'SELECT p.googleOrgUnit FROM `Workspace` w LEFT JOIN `Plan` p ON p.id = w.planId WHERE w.userId = :uid ORDER BY w.id DESC LIMIT 1',
+                            [':uid' => $userId]
+                        );
+                        $parts = explode(' ', trim((string) ($user['name'] ?? '')), 2);
+                        $firstName = $parts[0] ?: explode('@', $webMyDriveId)[0];
+                        $lastName  = $parts[1] ?? '.';
+                        $orgUnit   = $wsPlan['googleOrgUnit'] ?? '/';
+                        GoogleWorkspaceService::createUser($webMyDriveId, $firstName, $lastName, $orgUnit, $password);
+                        $googleSynced = true;
+                    }
+                } catch (Throwable $ge) {
+                    Logger::warn("[updateProfile] Google Workspace sync failed for {$webMyDriveId}: " . $ge->getMessage());
+                }
+            }
+        }
+
         $updated = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
-        Response::json(['success' => true, 'user' => $updated]);
+        Response::json(['success' => true, 'user' => $updated, 'googleSynced' => $googleSynced]);
     }
 
     public function renameAccount(Request $req): void

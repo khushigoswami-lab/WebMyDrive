@@ -244,9 +244,8 @@ export default function UserDashboard() {
         if (!chosenWmdEmail || idCheckStatus !== "available") return;
         setSubmittingId(true);
         try {
-            const username = chosenWmdEmail.split("@")[0];
-            await api.post("/auth/setup-webmydrive-id", { username });
-            toast.success("ID created! Please log in with your new email and password 'Test_1123'.");
+            await api.put("/user/profile", { webMyDriveId: chosenWmdEmail });
+            toast.success("WebMyDrive ID updated! Please log in again.");
             localStorage.removeItem("token");
             sessionStorage.removeItem("token");
             sessionStorage.removeItem("wmd_user_auth");
