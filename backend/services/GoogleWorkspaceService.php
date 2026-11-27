@@ -68,6 +68,25 @@ class GoogleWorkspaceService
         return self::getApiBase() . '/credentials.enc';
     }
 
+    public const PBKDF2_ITERATIONS = 310000;
+
+    private static ?string $runtimePassphrase = null;
+
+    public static function setRuntimePassphrase(?string $passphrase): void
+    {
+        self::$runtimePassphrase = ($passphrase !== null && $passphrase !== '') ? $passphrase : null;
+    }
+
+    public static function getRuntimePassphrase(): ?string
+    {
+        return self::$runtimePassphrase;
+    }
+
+    public static function clearRuntimePassphrase(): void
+    {
+        self::$runtimePassphrase = null;
+    }
+
     public static function hasCredentials(): bool
     {
         $file = self::getCredentialsFile();
@@ -83,6 +102,86 @@ class GoogleWorkspaceService
         return str_ends_with($file, '.enc');
     }
 
+    /**
+     * Inspect credentials file metadata without requiring decryption.
+     *
+     * @return array{hasCredentials:bool,encrypted:bool,credentialsPath:string,lockMode:string,passphraseLocked:bool,locked:bool,unlocked:bool}
+     */
+    public static function getLockMetadata(): array
+    {
+        $file = self::getCredentialsFile();
+        if (!$file || !file_exists($file)) {
+            return [
+                'hasCredentials'   => false,
+                'encrypted'        => false,
+                'credentialsPath'  => $file,
+                'lockMode'         => 'none',
+                'passphraseLocked' => false,
+                'locked'           => false,
+                'unlocked'         => false,
+            ];
+        }
+
+        $raw     = @file_get_contents($file);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        $isEnc   = is_array($decoded) && (($decoded['alg'] ?? '') === 'aes-256-gcm') && isset($decoded['iv'], $decoded['tag'], $decoded['ct']);
+
+        if ($isEnc && (($decoded['kdf'] ?? '') === 'pbkdf2-sha256' || (int) ($decoded['v'] ?? 1) === 2)) {
+            $unlocked = false;
+            if (self::$runtimePassphrase !== null && self::$runtimePassphrase !== '') {
+                try {
+                    self::loadAuthConfig(self::$runtimePassphrase);
+                    $unlocked = true;
+                } catch (Throwable) {
+                    $unlocked = false;
+                }
+            }
+            return [
+                'hasCredentials'   => true,
+                'encrypted'        => true,
+                'credentialsPath'  => $file,
+                'lockMode'         => 'passphrase',
+                'passphraseLocked' => true,
+                'locked'           => !$unlocked,
+                'unlocked'         => $unlocked,
+            ];
+        }
+
+        if ($isEnc) {
+            $unlocked = false;
+            try {
+                self::loadAuthConfig();
+                $unlocked = true;
+            } catch (Throwable) {
+                $unlocked = false;
+            }
+            return [
+                'hasCredentials'   => true,
+                'encrypted'        => true,
+                'credentialsPath'  => $file,
+                'lockMode'         => 'env',
+                'passphraseLocked' => false,
+                'locked'           => !$unlocked,
+                'unlocked'         => $unlocked,
+            ];
+        }
+
+        return [
+            'hasCredentials'   => true,
+            'encrypted'        => false,
+            'credentialsPath'  => $file,
+            'lockMode'         => 'plaintext',
+            'passphraseLocked' => false,
+            'locked'           => false,
+            'unlocked'         => true,
+        ];
+    }
+
+    public static function isLocked(): bool
+    {
+        return (bool) (self::getLockMetadata()['locked'] ?? false);
+    }
+
     private static function getEncryptionKey(): string
     {
         $seed = (defined('GOOGLE_CREDENTIALS_KEY') && GOOGLE_CREDENTIALS_KEY !== '')
@@ -94,42 +193,20 @@ class GoogleWorkspaceService
         return hash_hmac('sha256', 'wmd-google-service-account-v1', $seed, true);
     }
 
-    /**
-     * Encrypt and save a Google Service Account JSON payload using AES-256-GCM,
-     * and remove legacy plaintext JSON copies from disk.
-     */
-    public static function saveEncryptedCredentials(array $parsed): string
+    private static function derivePassphraseKey(string $passphrase, string $salt, int $iterations): string
     {
-        if (!function_exists('openssl_encrypt')) {
-            throw new RuntimeException('OpenSSL extension is required for encrypted credentials.');
-        }
-        if (empty($parsed['client_email']) || empty($parsed['private_key'])) {
-            throw new RuntimeException('Invalid Google Service Account payload.');
-        }
+        return hash_pbkdf2('sha256', $passphrase, $salt, $iterations, 32, true);
+    }
 
-        $plaintext = json_encode($parsed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $key       = self::getEncryptionKey();
-        $iv        = random_bytes(12);
-        $tag       = '';
-        $ct        = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-        if ($ct === false) {
-            throw new RuntimeException('Failed to encrypt Google Service Account credentials.');
-        }
-
-        $envelope = json_encode([
-            'v'   => 1,
-            'alg' => 'aes-256-gcm',
-            'iv'  => base64_encode($iv),
-            'tag' => base64_encode($tag),
-            'ct'  => base64_encode($ct),
-        ], JSON_UNESCAPED_SLASHES);
-
+    private static function writeEncryptedEnvelope(array $envelope): string
+    {
         $targetPath = self::getEncryptedTargetPath();
         $dir = dirname($targetPath);
         if (!is_dir($dir)) {
             @mkdir($dir, 0700, true);
         }
-        if (file_put_contents($targetPath, $envelope, LOCK_EX) === false) {
+        $json = json_encode($envelope, JSON_UNESCAPED_SLASHES);
+        if ($json === false || file_put_contents($targetPath, $json, LOCK_EX) === false) {
             throw new RuntimeException("Failed to write encrypted credentials file: {$targetPath}");
         }
         @chmod($targetPath, 0600);
@@ -151,9 +228,100 @@ class GoogleWorkspaceService
     }
 
     /**
+     * Encrypt and save a Google Service Account JSON payload using AES-256-GCM.
+     * When a passphrase is supplied (or an active passphrase-locked file exists),
+     * PBKDF2-SHA256 is used so no decryption key needs to exist on disk.
+     */
+    public static function saveEncryptedCredentials(array $parsed, ?string $passphrase = null): string
+    {
+        if (!function_exists('openssl_encrypt')) {
+            throw new RuntimeException('OpenSSL extension is required for encrypted credentials.');
+        }
+        if (empty($parsed['client_email']) || empty($parsed['private_key'])) {
+            throw new RuntimeException('Invalid Google Service Account payload.');
+        }
+
+        $existingMeta = self::getLockMetadata();
+        $effectivePassphrase = ($passphrase !== null && $passphrase !== '')
+            ? $passphrase
+            : ($existingMeta['passphraseLocked'] ? self::$runtimePassphrase : null);
+
+        if ($existingMeta['passphraseLocked'] && ($effectivePassphrase === null || $effectivePassphrase === '')) {
+            throw new RuntimeException('Credentials file is password-locked. Unlock or provide the lock password before overwriting.', 423);
+        }
+
+        $plaintext = json_encode($parsed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $iv        = random_bytes(12);
+        $tag       = '';
+
+        if ($effectivePassphrase !== null && $effectivePassphrase !== '') {
+            if (strlen($effectivePassphrase) < 8) {
+                throw new RuntimeException('Credentials lock password must be at least 8 characters long.', 400);
+            }
+            $salt       = random_bytes(16);
+            $iterations = self::PBKDF2_ITERATIONS;
+            $key        = self::derivePassphraseKey($effectivePassphrase, $salt, $iterations);
+            $ct         = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+            if ($ct === false) {
+                throw new RuntimeException('Failed to encrypt Google Service Account credentials with lock password.');
+            }
+            self::$runtimePassphrase = $effectivePassphrase;
+            return self::writeEncryptedEnvelope([
+                'v'          => 2,
+                'alg'        => 'aes-256-gcm',
+                'kdf'        => 'pbkdf2-sha256',
+                'iterations' => $iterations,
+                'salt'       => base64_encode($salt),
+                'iv'         => base64_encode($iv),
+                'tag'        => base64_encode($tag),
+                'ct'         => base64_encode($ct),
+            ]);
+        }
+
+        $key = self::getEncryptionKey();
+        $ct  = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($ct === false) {
+            throw new RuntimeException('Failed to encrypt Google Service Account credentials.');
+        }
+
+        return self::writeEncryptedEnvelope([
+            'v'   => 1,
+            'alg' => 'aes-256-gcm',
+            'iv'  => base64_encode($iv),
+            'tag' => base64_encode($tag),
+            'ct'  => base64_encode($ct),
+        ]);
+    }
+
+    /**
+     * Verify a human passphrase against the passphrase-locked credentials file.
+     */
+    public static function verifyPassphrase(string $passphrase): array
+    {
+        if ($passphrase === '') {
+            throw new RuntimeException('Lock password is required.', 400);
+        }
+        $parsed = self::loadAuthConfig($passphrase);
+        self::$runtimePassphrase = $passphrase;
+        return $parsed;
+    }
+
+    /**
+     * Encrypt/re-encrypt existing credentials with a PBKDF2 passphrase (removing dependency on .env keys).
+     */
+    public static function rekeyWithPassphrase(string $newPassphrase, ?string $currentPassphrase = null): string
+    {
+        if (strlen($newPassphrase) < 8) {
+            throw new RuntimeException('New lock password must be at least 8 characters long.', 400);
+        }
+        $parsed = self::loadAuthConfig($currentPassphrase);
+        return self::saveEncryptedCredentials($parsed, $newPassphrase);
+    }
+
+    /**
      * Decrypt (.enc) or read (.json fallback) the Service Account config array strictly in memory.
      */
-    public static function loadAuthConfig(): array
+    public static function loadAuthConfig(?string $passphraseOverride = null): array
     {
         $credFile = self::getCredentialsFile();
         if (!$credFile || !file_exists($credFile)) {
@@ -178,11 +346,34 @@ class GoogleWorkspaceService
             if ($iv === false || $tag === false || $ct === false) {
                 throw new RuntimeException('Corrupt encrypted Google credentials encoding.');
             }
-            $key   = self::getEncryptionKey();
-            $plain = openssl_decrypt($ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-            if ($plain === false) {
-                throw new RuntimeException('Failed to decrypt Google Service Account credentials (check GOOGLE_CREDENTIALS_KEY).');
+
+            // Passphrase-locked envelope (v2 / PBKDF2-SHA256) — zero key stored on server
+            if (($decoded['kdf'] ?? '') === 'pbkdf2-sha256' || (int) ($decoded['v'] ?? 1) === 2) {
+                $pass = ($passphraseOverride !== null && $passphraseOverride !== '')
+                    ? $passphraseOverride
+                    : self::$runtimePassphrase;
+                if (!is_string($pass) || $pass === '') {
+                    throw new RuntimeException('Google Service Account credentials are locked. Unlock in Admin Settings -> Google Admin Console.', 423);
+                }
+                $salt       = base64_decode((string) ($decoded['salt'] ?? ''), true);
+                $iterations = (int) ($decoded['iterations'] ?? self::PBKDF2_ITERATIONS);
+                if ($salt === false || $salt === '' || $iterations < 10000 || $iterations > 2000000) {
+                    throw new RuntimeException('Corrupt PBKDF2 parameters in encrypted credentials.');
+                }
+                $key   = self::derivePassphraseKey($pass, $salt, $iterations);
+                $plain = openssl_decrypt($ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+                if ($plain === false) {
+                    throw new RuntimeException('Invalid credentials lock password.', 401);
+                }
+            } else {
+                // Legacy v1 env-key envelope
+                $key   = self::getEncryptionKey();
+                $plain = openssl_decrypt($ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+                if ($plain === false) {
+                    throw new RuntimeException('Failed to decrypt Google Service Account credentials (check GOOGLE_CREDENTIALS_KEY).');
+                }
             }
+
             $parsed = json_decode($plain, true);
             if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
                 throw new RuntimeException('Decrypted Google credentials JSON is invalid.');
@@ -288,6 +479,7 @@ class GoogleWorkspaceService
     public static function canSendEmail(): bool
     {
         return self::hasCredentials()
+            && !self::isLocked()
             && file_exists(self::getApiBase() . '/vendor/autoload.php');
     }
 

@@ -322,6 +322,7 @@ export default function AdminLayout() {
 
   const handleLogout = () => {
     sessionStorage.removeItem("wmd_admin_auth");
+    sessionStorage.removeItem("wmd_gws_passphrase");
     sessionStorage.removeItem("token");
     localStorage.removeItem("token");
     navigate("/login");

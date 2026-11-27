@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
     Save, Globe, Shield, CreditCard, Cpu, Server, Palette,
-    Cloud, CheckCircle2, AlertCircle, RefreshCw, Upload, ExternalLink, Copy
+    Cloud, CheckCircle2, AlertCircle, RefreshCw, Upload, ExternalLink, Copy,
+    Lock, Unlock, KeyRound, Eye, EyeOff
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,8 +18,9 @@ import { Badge } from "@/components/ui/badge";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { useTheme } from "@/contexts/ThemeContext";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { useUser } from "@/contexts/UserContext";
 import { Navigate, useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import { api, getGwsPassphrase, setGwsPassphrase, clearGwsPassphrase } from "@/lib/api";
 
 
 const DEFAULT_FEATURES: Record<string, { enabled: boolean; description: string }> = {
@@ -33,6 +35,11 @@ interface GoogleConnectionState {
     domain: string;
     adminEmail: string;
     hasCredentials: boolean;
+    encrypted?: boolean;
+    lockMode?: "passphrase" | "env" | "plaintext" | "none";
+    passphraseLocked?: boolean;
+    locked?: boolean;
+    unlocked?: boolean;
     credentialsPath?: string;
     projectId?: string | null;
     clientEmail?: string | null;
@@ -44,8 +51,10 @@ interface GoogleConnectionState {
 
 export default function Settings() {
     const { can } = usePermissions();
+    const { user } = useUser();
     const { isDark, toggleTheme } = useTheme();
     const navigate = useNavigate();
+    const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
 
     if (!can("settings", "view")) return <Navigate to="/admin/dashboard" replace />;
     const handleThemeChange = (next: boolean) => {
@@ -58,6 +67,13 @@ export default function Settings() {
     const [googleSaving, setGoogleSaving] = useState(false);
     const [googleTesting, setGoogleTesting] = useState(false);
     const [googleSyncing, setGoogleSyncing] = useState(false);
+    const [unlockPassword, setUnlockPassword] = useState("");
+    const [showUnlockPassword, setShowUnlockPassword] = useState(false);
+    const [unlocking, setUnlocking] = useState(false);
+    const [currentLockPassword, setCurrentLockPassword] = useState("");
+    const [newLockPassword, setNewLockPassword] = useState("");
+    const [confirmLockPassword, setConfirmLockPassword] = useState("");
+    const [settingLockPassword, setSettingLockPassword] = useState(false);
     const [googleConn, setGoogleConn] = useState<GoogleConnectionState>({
         domain: "webmydrive.com",
         adminEmail: "admin@webmydrive.com",
@@ -74,6 +90,11 @@ export default function Settings() {
                 domain: data.domain || "webmydrive.com",
                 adminEmail: data.adminEmail || "admin@webmydrive.com",
                 hasCredentials: !!data.hasCredentials,
+                encrypted: !!data.encrypted,
+                lockMode: data.lockMode || "none",
+                passphraseLocked: !!data.passphraseLocked,
+                locked: !!data.locked,
+                unlocked: !!data.unlocked,
                 credentialsPath: data.credentialsPath,
                 projectId: data.projectId,
                 clientEmail: data.clientEmail,
@@ -178,6 +199,64 @@ export default function Settings() {
         }
     };
 
+    const handleUnlockGoogle = async () => {
+        if (!unlockPassword.trim()) {
+            toast.error("Please enter the Google credentials lock password");
+            return;
+        }
+        setUnlocking(true);
+        try {
+            const res = await api.post("/admin/google-connection/unlock", { password: unlockPassword });
+            setGwsPassphrase(unlockPassword);
+            setUnlockPassword("");
+            await fetchGoogleConnection();
+            if (res.connected) {
+                toast.success("Google credentials unlocked for this browser session");
+            } else {
+                toast.success("Credentials decrypted & unlocked for this session");
+            }
+        } catch (err: any) {
+            toast.error(err?.message || "Invalid lock password");
+        } finally {
+            setUnlocking(false);
+        }
+    };
+
+    const handleLockGoogleNow = async () => {
+        clearGwsPassphrase();
+        await fetchGoogleConnection();
+        toast.success("Google credentials locked for this browser session");
+    };
+
+    const handleSetLockPassword = async () => {
+        if (newLockPassword.length < 8) {
+            toast.error("Lock password must be at least 8 characters long");
+            return;
+        }
+        if (newLockPassword !== confirmLockPassword) {
+            toast.error("New lock password and confirmation do not match");
+            return;
+        }
+        setSettingLockPassword(true);
+        try {
+            const existingPass = currentLockPassword || getGwsPassphrase() || undefined;
+            await api.post("/admin/google-connection/lock-password", {
+                currentPassword: existingPass,
+                newPassword: newLockPassword,
+            });
+            setGwsPassphrase(newLockPassword);
+            setCurrentLockPassword("");
+            setNewLockPassword("");
+            setConfirmLockPassword("");
+            await fetchGoogleConnection();
+            toast.success("google_credentials.enc is now locked with your new password (key removed from server .env)");
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to update credentials lock password");
+        } finally {
+            setSettingLockPassword(false);
+        }
+    };
+
     const [general, setGeneral] = useState({
         siteName: "WebMyDrive",
         supportEmail: "support@webmydrive.com",
@@ -254,10 +333,14 @@ export default function Settings() {
                         <Card className="bg-surface-1 border-border">
                             <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                 <div>
-                                    <div className="flex items-center gap-2.5">
+                                    <div className="flex flex-wrap items-center gap-2.5">
                                         <CardTitle>Google Admin Console Connection</CardTitle>
                                         {googleLoading ? (
                                             <Badge variant="outline" className="text-xs">Checking...</Badge>
+                                        ) : googleConn.locked ? (
+                                            <Badge variant="destructive" className="gap-1">
+                                                <Lock className="w-3.5 h-3.5" /> Password Locked
+                                            </Badge>
                                         ) : googleConn.connected ? (
                                             <Badge className="bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 gap-1">
                                                 <CheckCircle2 className="w-3.5 h-3.5" /> Connected
@@ -267,23 +350,39 @@ export default function Settings() {
                                                 <AlertCircle className="w-3.5 h-3.5" /> Disconnected
                                             </Badge>
                                         )}
+                                        {!googleLoading && googleConn.passphraseLocked && !googleConn.locked && (
+                                            <Badge variant="outline" className="border-amber-500/40 text-amber-500 gap-1">
+                                                <Unlock className="w-3 h-3" /> Unlocked in Tab
+                                            </Badge>
+                                        )}
                                     </div>
                                     <CardDescription className="mt-1">
                                         Connect your Google Workspace domain via Service Account (Domain-Wide Delegation) to sync users, manage Organizational Units, Drive storage, and Gmail settings.
                                     </CardDescription>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
+                                    {googleConn.passphraseLocked && !googleConn.locked && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleLockGoogleNow}
+                                            className="gap-1.5 border-amber-500/40 text-amber-600 hover:bg-amber-500/10"
+                                        >
+                                            <Lock className="w-3.5 h-3.5" />
+                                            Lock Now
+                                        </Button>
+                                    )}
                                     <Button
                                         variant="outline"
                                         size="sm"
                                         onClick={handleTestGoogleConnection}
-                                        disabled={googleTesting || googleLoading}
+                                        disabled={googleTesting || googleLoading || !!googleConn.locked}
                                         className="gap-1.5"
                                     >
                                         <RefreshCw className={`w-3.5 h-3.5 ${googleTesting ? "animate-spin" : ""}`} />
                                         {googleTesting ? "Testing..." : "Test Connection"}
                                     </Button>
-                                    {googleConn.connected && (
+                                    {googleConn.connected && !googleConn.locked && (
                                         <Button
                                             size="sm"
                                             onClick={handleSyncUsersFromGoogle}
@@ -298,8 +397,57 @@ export default function Settings() {
                             </CardHeader>
 
                             <CardContent className="space-y-6">
+                                {/* Password-Locked Prompt */}
+                                {googleConn.hasCredentials && googleConn.locked && (
+                                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 space-y-3">
+                                        <div className="flex items-start gap-3">
+                                            <div className="p-2 rounded-md bg-amber-500/15 text-amber-500 shrink-0">
+                                                <Lock className="w-4 h-4" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <h4 className="text-sm font-semibold text-foreground">
+                                                    Google Credentials File Is Password-Locked
+                                                </h4>
+                                                <p className="text-xs text-muted-foreground">
+                                                    <code>google_credentials.enc</code> is encrypted with AES-256-GCM + PBKDF2-SHA256. No decryption key is stored on cPanel (<code>.env</code> or database). Enter your lock password to unlock Google Workspace actions in this browser session.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <div className="relative flex-1">
+                                                <Input
+                                                    type={showUnlockPassword ? "text" : "password"}
+                                                    value={unlockPassword}
+                                                    onChange={e => setUnlockPassword(e.target.value)}
+                                                    onKeyDown={e => {
+                                                        if (e.key === "Enter") handleUnlockGoogle();
+                                                    }}
+                                                    placeholder="Enter Google credentials lock password..."
+                                                    className="pr-10"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowUnlockPassword(v => !v)}
+                                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                                    aria-label={showUnlockPassword ? "Hide password" : "Show password"}
+                                                >
+                                                    {showUnlockPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                                </button>
+                                            </div>
+                                            <Button
+                                                onClick={handleUnlockGoogle}
+                                                disabled={unlocking || !unlockPassword.trim()}
+                                                className="gap-1.5"
+                                            >
+                                                <Unlock className="w-4 h-4" />
+                                                {unlocking ? "Unlocking..." : "Unlock Credentials"}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* Active Service Account Info */}
-                                {googleConn.hasCredentials && (
+                                {googleConn.hasCredentials && !googleConn.locked && (
                                     <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2 text-xs">
                                         <div className="font-semibold text-foreground flex items-center justify-between">
                                             <span>Active Service Account Credentials</span>
@@ -440,6 +588,72 @@ export default function Settings() {
                                         {googleSaving ? "Connecting & Saving..." : "Save & Connect Google Admin Console"}
                                     </Button>
                                 </div>
+
+                                {isSuperAdmin && googleConn.hasCredentials && !googleConn.locked && (
+                                    <>
+                                        <Separator />
+                                        <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-4">
+                                            <div className="flex items-start gap-3">
+                                                <KeyRound className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                                                <div>
+                                                    <h4 className="text-sm font-semibold text-foreground">
+                                                        {googleConn.passphraseLocked ? "Change Credentials Lock Password" : "Lock Credentials File with a Password"}
+                                                    </h4>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Encrypts <code>google_credentials.enc</code> with your secret password (PBKDF2-SHA256 + AES-256-GCM) and removes <code>GOOGLE_CREDENTIALS_KEY</code> from server <code>.env</code>. Even a stolen cPanel backup cannot decrypt it without this password.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                                {googleConn.passphraseLocked && (
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="currentLockPw" className="text-xs">Current Lock Password</Label>
+                                                        <Input
+                                                            id="currentLockPw"
+                                                            type="password"
+                                                            value={currentLockPassword}
+                                                            onChange={e => setCurrentLockPassword(e.target.value)}
+                                                            placeholder="Optional if unlocked"
+                                                        />
+                                                    </div>
+                                                )}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="newLockPw" className="text-xs">New Lock Password (min 8 chars)</Label>
+                                                    <Input
+                                                        id="newLockPw"
+                                                        type="password"
+                                                        value={newLockPassword}
+                                                        onChange={e => setNewLockPassword(e.target.value)}
+                                                        placeholder="Enter strong password"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="confirmLockPw" className="text-xs">Confirm New Password</Label>
+                                                    <Input
+                                                        id="confirmLockPw"
+                                                        type="password"
+                                                        value={confirmLockPassword}
+                                                        onChange={e => setConfirmLockPassword(e.target.value)}
+                                                        placeholder="Re-enter password"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="flex justify-end">
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    onClick={handleSetLockPassword}
+                                                    disabled={settingLockPassword || !newLockPassword || !confirmLockPassword}
+                                                    className="gap-1.5"
+                                                >
+                                                    <Lock className="w-3.5 h-3.5" />
+                                                    {settingLockPassword ? "Updating Lock..." : googleConn.passphraseLocked ? "Update Lock Password" : "Enable Password Lock"}
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
                             </CardContent>
                         </Card>
                     </motion.div>

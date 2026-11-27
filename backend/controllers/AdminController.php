@@ -8177,18 +8177,72 @@ class AdminController
 
     // ── Google Admin Console Connection ───────────────────────────────────────
 
+    private function updateEnvFile(array $setVars = [], array $removeKeys = []): void
+    {
+        $envFile = BASE_PATH . '/.env';
+        $lines = file_exists($envFile) ? file($envFile, FILE_IGNORE_NEW_LINES) : [];
+        if ($lines === false) {
+            $lines = [];
+        }
+
+        $handled = [];
+        $updatedLines = [];
+
+        foreach ($lines as $line) {
+            $matched = false;
+            foreach ($removeKeys as $rmKey) {
+                if (preg_match('/^\s*' . preg_quote($rmKey, '/') . '\s*=/', $line)) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if ($matched) {
+                continue;
+            }
+
+            foreach ($setVars as $key => $val) {
+                if (preg_match('/^\s*' . preg_quote($key, '/') . '\s*=/', $line)) {
+                    $updatedLines[] = "{$key}={$val}";
+                    $handled[$key] = true;
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                $updatedLines[] = $line;
+            }
+        }
+
+        foreach ($setVars as $key => $val) {
+            if (empty($handled[$key])) {
+                $updatedLines[] = "{$key}={$val}";
+            }
+            $_ENV[$key] = $val;
+            putenv("{$key}={$val}");
+        }
+
+        foreach ($removeKeys as $rmKey) {
+            unset($_ENV[$rmKey]);
+            putenv($rmKey);
+        }
+
+        file_put_contents($envFile, implode("\n", $updatedLines) . "\n", LOCK_EX);
+    }
+
     public function getGoogleConnection(Request $req): void
     {
-        $credFile = GoogleWorkspaceService::getCredentialsFile();
-        $hasCreds = GoogleWorkspaceService::hasCredentials();
-        $encrypted = GoogleWorkspaceService::isEncryptedCredentialsFile($credFile);
+        $meta        = GoogleWorkspaceService::getLockMetadata();
+        $credFile    = $meta['credentialsPath'];
+        $hasCreds    = $meta['hasCredentials'];
+        $encrypted   = $meta['encrypted'];
+        $locked      = $meta['locked'];
         $clientEmail = null;
         $projectId   = null;
         $clientId    = null;
 
-        if ($hasCreds) {
+        if ($hasCreds && !$locked) {
             try {
-                $parsed = GoogleWorkspaceService::loadAuthConfig();
+                $parsed      = GoogleWorkspaceService::loadAuthConfig();
                 $clientEmail = $parsed['client_email'] ?? null;
                 $projectId   = $parsed['project_id'] ?? null;
                 $clientId    = $parsed['client_id'] ?? null;
@@ -8199,29 +8253,44 @@ class AdminController
 
         $domain     = defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com';
         $adminEmail = GoogleWorkspaceService::getAdminEmail();
-        $testResult = $hasCreds ? GoogleWorkspaceService::testConnection($domain, $adminEmail) : ['connected' => false, 'error' => 'No credentials file configured'];
+
+        if (!$hasCreds) {
+            $testResult = ['connected' => false, 'error' => 'No credentials file configured'];
+        } elseif ($locked) {
+            $testResult = [
+                'connected' => false,
+                'error'     => 'Credentials file is password-locked. Enter the lock password to unlock this admin session.',
+            ];
+        } else {
+            $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+        }
 
         Response::json([
-            'domain'          => $domain,
-            'adminEmail'      => $adminEmail,
-            'hasCredentials'  => $hasCreds,
-            'encrypted'       => $encrypted,
-            'credentialsPath' => $credFile,
-            'projectId'       => $projectId,
-            'clientEmail'     => $clientEmail,
-            'clientId'        => $clientId,
-            'connected'       => $testResult['connected'] ?? false,
-            'sampleUsers'     => $testResult['sampleUsers'] ?? [],
-            'error'           => $testResult['error'] ?? null,
+            'domain'           => $domain,
+            'adminEmail'       => $adminEmail,
+            'hasCredentials'   => $hasCreds,
+            'encrypted'        => $encrypted,
+            'lockMode'         => $meta['lockMode'],
+            'passphraseLocked' => $meta['passphraseLocked'],
+            'locked'           => $locked,
+            'unlocked'         => $meta['unlocked'],
+            'credentialsPath'  => $credFile,
+            'projectId'        => $projectId,
+            'clientEmail'      => $clientEmail,
+            'clientId'         => $clientId,
+            'connected'        => $testResult['connected'] ?? false,
+            'sampleUsers'      => $testResult['sampleUsers'] ?? [],
+            'error'            => $testResult['error'] ?? null,
         ]);
     }
 
     public function saveGoogleConnection(Request $req): void
     {
         $this->requireRight($req, 'canConfigureGoogleConnection', 'Forbidden: You do not have permission to configure Google Workspace connection');
-        $domain     = strtolower(trim((string) ($req->body['domain'] ?? '')));
-        $adminEmail = strtolower(trim((string) ($req->body['adminEmail'] ?? '')));
-        $credsJson  = trim((string) ($req->body['credentialsJson'] ?? ''));
+        $domain       = strtolower(trim((string) ($req->body['domain'] ?? '')));
+        $adminEmail   = strtolower(trim((string) ($req->body['adminEmail'] ?? '')));
+        $credsJson    = trim((string) ($req->body['credentialsJson'] ?? ''));
+        $lockPassword = (string) ($req->body['lockPassword'] ?? '');
 
         if ($domain === '' || $adminEmail === '') {
             Response::error('Workspace Domain and Delegated Admin Email are required.', 400);
@@ -8234,64 +8303,163 @@ class AdminController
         }
 
         // If new service account JSON is provided, validate and save encrypted (.enc)
+        $removeKeys = [];
         if ($credsJson !== '') {
             $parsed = json_decode($credsJson, true);
             if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
                 Response::error('Invalid Google Service Account JSON. Must contain client_email and private_key.', 400);
             }
-            GoogleWorkspaceService::saveEncryptedCredentials($parsed);
-        }
-
-        // Update backend/.env with APP_DOMAIN and GOOGLE_ADMIN_EMAIL
-        $envFile = BASE_PATH . '/.env';
-        $lines = file_exists($envFile) ? file($envFile, FILE_IGNORE_NEW_LINES) : [];
-        $foundDomain = false;
-        $foundAdmin  = false;
-        $updatedLines = [];
-
-        foreach ($lines as $line) {
-            if (preg_match('/^\s*APP_DOMAIN\s*=/', $line)) {
-                $updatedLines[] = "APP_DOMAIN={$domain}";
-                $foundDomain = true;
-            } elseif (preg_match('/^\s*GOOGLE_ADMIN_EMAIL\s*=/', $line)) {
-                $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
-                $foundAdmin = true;
-            } else {
-                $updatedLines[] = $line;
+            if ($lockPassword !== '' && strtoupper((string) ($req->user['role'] ?? '')) !== 'SUPERADMIN') {
+                Response::error('Only SUPERADMIN can set a credentials lock password.', 403);
+            }
+            try {
+                GoogleWorkspaceService::saveEncryptedCredentials($parsed, $lockPassword !== '' ? $lockPassword : null);
+                if ($lockPassword !== '') {
+                    $removeKeys[] = 'GOOGLE_CREDENTIALS_KEY';
+                }
+            } catch (RuntimeException $e) {
+                Response::error($e->getMessage(), $e->getCode() >= 400 ? (int) $e->getCode() : 400);
             }
         }
-        if (!$foundDomain) $updatedLines[] = "APP_DOMAIN={$domain}";
-        if (!$foundAdmin)  $updatedLines[] = "GOOGLE_ADMIN_EMAIL={$adminEmail}";
 
-        file_put_contents($envFile, implode("\n", $updatedLines) . "\n");
-        $_ENV['APP_DOMAIN'] = $domain;
-        $_ENV['GOOGLE_ADMIN_EMAIL'] = $adminEmail;
-        putenv("APP_DOMAIN={$domain}");
-        putenv("GOOGLE_ADMIN_EMAIL={$adminEmail}");
+        // Update backend/.env with APP_DOMAIN and GOOGLE_ADMIN_EMAIL (and purge GOOGLE_CREDENTIALS_KEY if password-locked)
+        $this->updateEnvFile([
+            'APP_DOMAIN'         => $domain,
+            'GOOGLE_ADMIN_EMAIL' => $adminEmail,
+        ], $removeKeys);
 
-        // Test connection immediately
-        $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+        $meta = GoogleWorkspaceService::getLockMetadata();
+        $testResult = $meta['locked']
+            ? ['connected' => false, 'error' => 'Credentials file is password-locked. Unlock to verify connection.']
+            : GoogleWorkspaceService::testConnection($domain, $adminEmail);
 
         AuditService::log('ADMIN_UPDATED_GOOGLE_CONNECTION', $req->user['userId'] ?? null, $req->ip, [
             'domain'      => $domain,
             'adminEmail'  => $adminEmail,
             'updatedJson' => $credsJson !== '',
+            'lockMode'    => $meta['lockMode'],
             'connected'   => $testResult['connected'] ?? false,
         ]);
 
         Response::json([
-            'success'     => true,
-            'domain'      => $domain,
-            'adminEmail'  => $adminEmail,
+            'success'          => true,
+            'domain'           => $domain,
+            'adminEmail'       => $adminEmail,
+            'lockMode'         => $meta['lockMode'],
+            'passphraseLocked' => $meta['passphraseLocked'],
+            'locked'           => $meta['locked'],
+            'unlocked'         => $meta['unlocked'],
+            'connected'        => $testResult['connected'] ?? false,
+            'sampleUsers'      => $testResult['sampleUsers'] ?? [],
+            'error'            => $testResult['error'] ?? null,
+        ]);
+    }
+
+    public function unlockGoogleCredentials(Request $req): void
+    {
+        $password = (string) ($req->body['password'] ?? '');
+        if ($password === '') {
+            Response::error('Lock password is required.', 400);
+        }
+
+        $meta = GoogleWorkspaceService::getLockMetadata();
+        if (!$meta['hasCredentials']) {
+            Response::error('No credentials file found on server.', 404);
+        }
+
+        try {
+            $parsed = GoogleWorkspaceService::verifyPassphrase($password);
+        } catch (Throwable $e) {
+            AuditService::log('ADMIN_GOOGLE_UNLOCK_FAILED', $req->user['userId'] ?? null, $req->ip, [
+                'reason' => $e->getMessage(),
+            ]);
+            Response::error('Invalid credentials lock password.', 401);
+        }
+
+        $domain     = defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com';
+        $adminEmail = GoogleWorkspaceService::getAdminEmail();
+        $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+
+        AuditService::log('ADMIN_UNLOCKED_GOOGLE_CREDENTIALS', $req->user['userId'] ?? null, $req->ip, [
+            'connected' => $testResult['connected'] ?? false,
+        ]);
+
+        Response::json([
+            'unlocked'    => true,
+            'locked'      => false,
+            'projectId'   => $parsed['project_id'] ?? null,
+            'clientEmail' => $parsed['client_email'] ?? null,
+            'clientId'    => $parsed['client_id'] ?? null,
             'connected'   => $testResult['connected'] ?? false,
             'sampleUsers' => $testResult['sampleUsers'] ?? [],
             'error'       => $testResult['error'] ?? null,
         ]);
     }
 
+    public function setGoogleLockPassword(Request $req): void
+    {
+        if (strtoupper((string) ($req->user['role'] ?? '')) !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only SUPERADMIN can set or change the credentials lock password.', 403);
+        }
+        $this->requireRight($req, 'canConfigureGoogleConnection', 'Forbidden: Missing Google Connection permission');
+
+        $newPassword     = (string) ($req->body['newPassword'] ?? '');
+        $currentPassword = (string) ($req->body['currentPassword'] ?? '');
+
+        if (strlen($newPassword) < 8) {
+            Response::error('Lock password must be at least 8 characters long.', 400);
+        }
+
+        $meta = GoogleWorkspaceService::getLockMetadata();
+        if (!$meta['hasCredentials']) {
+            Response::error('No Google credentials file found on server.', 404);
+        }
+
+        try {
+            GoogleWorkspaceService::rekeyWithPassphrase(
+                $newPassword,
+                $currentPassword !== '' ? $currentPassword : null
+            );
+        } catch (Throwable $e) {
+            $code = (int) $e->getCode();
+            Response::error($e->getMessage(), ($code >= 400 && $code < 500) ? $code : 400);
+        }
+
+        // Strip GOOGLE_CREDENTIALS_KEY from .env so zero decryption key remains on cPanel disk
+        $this->updateEnvFile([], ['GOOGLE_CREDENTIALS_KEY']);
+
+        $domain     = defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com';
+        $adminEmail = GoogleWorkspaceService::getAdminEmail();
+        $testResult = GoogleWorkspaceService::testConnection($domain, $adminEmail);
+
+        AuditService::log('ADMIN_SET_GOOGLE_LOCK_PASSWORD', $req->user['userId'] ?? null, $req->ip, [
+            'lockMode'  => 'passphrase',
+            'connected' => $testResult['connected'] ?? false,
+        ]);
+
+        Response::json([
+            'success'          => true,
+            'lockMode'         => 'passphrase',
+            'passphraseLocked' => true,
+            'locked'           => false,
+            'unlocked'         => true,
+            'connected'        => $testResult['connected'] ?? false,
+            'sampleUsers'      => $testResult['sampleUsers'] ?? [],
+            'error'            => $testResult['error'] ?? null,
+        ]);
+    }
+
     public function testGoogleConnection(Request $req): void
     {
         $this->requireRight($req, 'canConfigureGoogleConnection', 'Forbidden: You do not have permission to test Google Workspace connection');
+        $meta = GoogleWorkspaceService::getLockMetadata();
+        if ($meta['locked']) {
+            Response::json([
+                'connected' => false,
+                'locked'    => true,
+                'error'     => 'Credentials file is password-locked. Unlock it first with your lock password.',
+            ]);
+        }
         $domain     = trim((string) ($req->body['domain'] ?? '')) ?: null;
         $adminEmail = trim((string) ($req->body['adminEmail'] ?? '')) ?: null;
         $result     = GoogleWorkspaceService::testConnection($domain, $adminEmail);

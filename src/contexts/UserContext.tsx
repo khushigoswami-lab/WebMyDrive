@@ -208,6 +208,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem("wmd_user_email");
         sessionStorage.removeItem("wmd_user_role");
         sessionStorage.removeItem("wmd_admin_auth");
+        sessionStorage.removeItem("wmd_gws_passphrase");
         localStorage.removeItem("wmd_pending_ref");
     };
 

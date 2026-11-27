@@ -74,6 +74,13 @@ class AuthMiddleware
         }
 
         $request->user = ['userId' => $userId, 'role' => $role];
+
+        if (str_starts_with($request->path, '/api/admin/') && class_exists('GoogleWorkspaceService')) {
+            $gwsPassphrase = $request->header('x-gws-passphrase');
+            if ($gwsPassphrase !== null && $gwsPassphrase !== '') {
+                GoogleWorkspaceService::setRuntimePassphrase($gwsPassphrase);
+            }
+        }
     }
 
     /**

@@ -239,6 +239,8 @@ $router->post('/api/admin/users/:id/sync-storage',          [AdminController::cl
 $router->get('/api/admin/google-connection',                [AdminController::class, 'getGoogleConnection'],     $adminOnly);
 $router->post('/api/admin/google-connection',               [AdminController::class, 'saveGoogleConnection'],    $adminOnly);
 $router->post('/api/admin/google-connection/test',          [AdminController::class, 'testGoogleConnection'],    $adminOnly);
+$router->post('/api/admin/google-connection/unlock',        [AdminController::class, 'unlockGoogleCredentials'], [...$adminOnly, RateLimiter::limit('GWS_UNLOCK', 10, 900)]);
+$router->post('/api/admin/google-connection/lock-password', [AdminController::class, 'setGoogleLockPassword'],   $superAdminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────
 $superAdminOnly = [

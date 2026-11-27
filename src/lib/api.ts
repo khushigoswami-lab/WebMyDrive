@@ -2,13 +2,45 @@
  * API utility for making authenticated requests to the backend server.
  */
 
-const getHeaders = () => {
+const GWS_PASSPHRASE_KEY = "wmd_gws_passphrase";
+
+export const getGwsPassphrase = (): string => {
+    try {
+        return sessionStorage.getItem(GWS_PASSPHRASE_KEY) || "";
+    } catch {
+        return "";
+    }
+};
+
+export const setGwsPassphrase = (passphrase: string): void => {
+    try {
+        if (passphrase) {
+            sessionStorage.setItem(GWS_PASSPHRASE_KEY, passphrase);
+        } else {
+            sessionStorage.removeItem(GWS_PASSPHRASE_KEY);
+        }
+    } catch {
+        // Ignore storage restrictions
+    }
+};
+
+export const clearGwsPassphrase = (): void => {
+    try {
+        sessionStorage.removeItem(GWS_PASSPHRASE_KEY);
+    } catch {
+        // Ignore storage restrictions
+    }
+};
+
+const getHeaders = (endpoint: string) => {
     // User token is in localStorage; admin token is in sessionStorage
     // Checking sessionStorage first ensures Admin tokens override old User tokens
     const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    const gwsPassphrase = endpoint.startsWith("/admin") ? getGwsPassphrase() : "";
     return {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(gwsPassphrase ? { "X-GWS-Passphrase": gwsPassphrase } : {}),
     };
 };
 
@@ -54,7 +86,7 @@ export const api = {
     async get(endpoint: string) {
         const res = await fetch(getApiUrl(endpoint), {
             method: "GET",
-            headers: getHeaders(),
+            headers: getHeaders(endpoint),
         });
         return handleResponse(res);
     },
@@ -62,7 +94,7 @@ export const api = {
     async post(endpoint: string, data: any) {
         const res = await fetch(getApiUrl(endpoint), {
             method: "POST",
-            headers: getHeaders(),
+            headers: getHeaders(endpoint),
             body: JSON.stringify(data),
         });
         return handleResponse(res);
@@ -71,7 +103,7 @@ export const api = {
     async put(endpoint: string, data: any) {
         const res = await fetch(getApiUrl(endpoint), {
             method: "PUT",
-            headers: getHeaders(),
+            headers: getHeaders(endpoint),
             body: JSON.stringify(data),
         });
         return handleResponse(res);
@@ -82,7 +114,7 @@ export const api = {
         const bodyData = optionsOrData?.data !== undefined ? optionsOrData.data : optionsOrData;
         const res = await fetch(getApiUrl(endpoint), {
             method: "DELETE",
-            headers: getHeaders(),
+            headers: getHeaders(endpoint),
             ...(hasBody && bodyData !== undefined ? { body: JSON.stringify(bodyData) } : {}),
         });
         return handleResponse(res);
@@ -91,7 +123,7 @@ export const api = {
     async patch(endpoint: string, data: any) {
         const res = await fetch(getApiUrl(endpoint), {
             method: "PATCH",
-            headers: getHeaders(),
+            headers: getHeaders(endpoint),
             body: JSON.stringify(data),
         });
         return handleResponse(res);
