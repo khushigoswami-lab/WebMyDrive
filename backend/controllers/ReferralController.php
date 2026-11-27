@@ -313,7 +313,7 @@ class ReferralController
             $referenceNumber,
             "{$plan['name']} — {$billingPeriod}"
         );
-        $zohoSessionId = $session['id'] ?? '';
+        $zohoSessionId = $session['payments_session_id'] ?? ($session['id'] ?? '');
         Database::execute('UPDATE `Order` SET gatewayTxId = :sid WHERE id = :id', [':sid' => $zohoSessionId, ':id' => $orderId]);
 
         Response::json([
@@ -373,9 +373,7 @@ class ReferralController
             try {
                 $userRecord = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
                 $wsEmail = $userRecord['email'] ?? "user$userId@webmydrive.com";
-                $emailPrefix = explode('@', $wsEmail)[0];
-                $basePass = preg_replace('/[^a-z0-9]/i', '', $emailPrefix);
-                $tempPassword = ucfirst(strtolower($basePass)) . date('Y');
+                $tempPassword = bin2hex(random_bytes(8)) . '!Aa1';
                 $renewalDate = date('Y-m-d H:i:s', strtotime('+1 year'));
 
                 $existingWs = Database::queryOne(
@@ -385,8 +383,7 @@ class ReferralController
 
                 $metaJson = json_encode([
                     'email' => $wsEmail,
-                    'tempPassword' => $tempPassword,
-                    'provisioned' => 'demo',
+                    'provisioned' => 'pending',
                     'orderId' => $orderIdNum,
                     'provisionedAt' => $now,
                 ]);

@@ -177,8 +177,8 @@ class ZohoPaymentService
     {
         $signingKey = ZOHO_PAYMENTS_WEBHOOK_SECRET; // use the webhook-specific secret
         if (!$signingKey || !$signatureHeader) {
-            Logger::warn('[ZohoPayments] Webhook signature verification skipped — no signing key configured');
-            return true;
+            Logger::warn('[ZohoPayments] Webhook signature verification rejected — missing signing key or signature header');
+            return false;
         }
 
         // Parse "t=1234567890,v=abc123..."

@@ -73,7 +73,7 @@ class AdminController
 
     public function updateConfig(Request $req): void
     {
-        $type = $req->body['type'] ?? '';
+        $type = (string) ($req->body['type'] ?? '');
         $data = $req->body['data'] ?? null;
 
         if (!$type || !$data)
@@ -81,8 +81,33 @@ class AdminController
         if (!is_array($data))
             Response::error('data must be an object', 400);
 
-        ConfigService::setConfig((string) $type, $data);
+        $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
+        if (in_array($type, ['USER_RIGHTS_SETTINGS', 'ROLE_PERMISSIONS', 'FEATURES', 'GOOGLE_PROVISIONING'], true) && $callerRole !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only SUPERADMIN can modify rights, permissions, or Google Workspace controls', 403);
+        }
+
+        ConfigService::setConfig($type, $data);
+        AuditService::log('ADMIN_CONFIG_UPDATED', $req->user['userId'] ?? null, $req->ip, ['type' => $type]);
         Response::json(['success' => true, 'message' => "$type updated."]);
+    }
+
+    /**
+     * Enforce a granular or master Google Workspace right for non-SUPERADMIN callers.
+     */
+    private function requireRight(Request $req, string $rightKey, ?string $message = null): void
+    {
+        $caller = $req->user;
+        $callerRole = strtoupper((string) ($caller['role'] ?? ''));
+        if ($callerRole === 'SUPERADMIN') {
+            return;
+        }
+        $rights = ConfigService::getEffectiveUserRights((int) ($caller['userId'] ?? 0), $callerRole);
+        if (in_array($rightKey, ConfigService::googleWorkspaceRightKeys(), true) && empty($rights['googleWorkspaceMasterEnabled'])) {
+            Response::error('Forbidden: Google Workspace operations are disabled by the Superadmin', 403);
+        }
+        if (empty($rights[$rightKey])) {
+            Response::error($message ?: "Forbidden: You do not have the '{$rightKey}' permission", 403);
+        }
     }
 
     // ── KPIs ──────────────────────────────────────────────────────────────────
@@ -464,6 +489,7 @@ class AdminController
 
     public function createUser(Request $req): void
     {
+        $this->requireRight($req, 'canCreateGoogleUser', 'Forbidden: You do not have permission to create Google Workspace users');
         $name = (string) ($req->body['name'] ?? '');
         $rawEmail = strtolower(trim((string) ($req->body['email'] ?? '')));
         $password = (string) ($req->body['password'] ?? '');
@@ -701,11 +727,11 @@ class AdminController
         if (!$id)
             Response::error('User ID required', 400);
 
+        $this->requireRight($req, 'canDeleteGoogleUser', 'Forbidden: You do not have permission to delete Google Workspace accounts');
+        $this->requireRight($req, 'canDeleteUser', 'Forbidden: You do not have permission to delete users');
+
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
-        if ($callerRole !== 'SUPERADMIN') {
-            Response::error('Forbidden: Only SUPERADMIN can delete or suspend accounts', 403);
-        }
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
@@ -713,7 +739,7 @@ class AdminController
 
         if ($user['role'] === 'SUPERADMIN')
             Response::error('Cannot delete a SUPERADMIN account', 403);
-        if ($user['role'] === 'ADMIN' && ($req->user['role'] ?? '') !== 'SUPERADMIN')
+        if ($user['role'] === 'ADMIN' && $callerRole !== 'SUPERADMIN')
             Response::error('Only SUPERADMIN can delete an ADMIN account', 403);
         if (!empty($user['deletedAt']))
             Response::error('User is already pending deletion', 409);
@@ -745,6 +771,9 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id)
             Response::error('User ID required', 400);
+
+        $this->requireRight($req, 'canDeleteGoogleUser', 'Forbidden: You do not have permission to reactivate deleted Google Workspace accounts');
+        $this->requireRight($req, 'canDeleteUser', 'Forbidden: You do not have permission to reactivate deleted accounts');
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
@@ -914,19 +943,19 @@ class AdminController
     public function toggleUserStatus(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
+        $this->requireRight($req, 'canSuspendGoogleUser', 'Forbidden: You do not have permission to suspend/unsuspend Google Workspace accounts');
+        $this->requireRight($req, 'canSuspendUser', 'Forbidden: You do not have permission to suspend/unsuspend users');
+
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN')
             Response::error('Cannot disable a SUPERADMIN account', 403);
+        $callerRole = strtoupper($req->user['role'] ?? '');
+        if ($user['role'] === 'ADMIN' && $callerRole !== 'SUPERADMIN')
+            Response::error('Only SUPERADMIN can suspend or enable an ADMIN account', 403);
 
         $newStatus = !(bool) $user['isDisabled'];
-        if ($newStatus) {
-            $callerRole = strtoupper($req->user['role'] ?? '');
-            if ($callerRole !== 'SUPERADMIN') {
-                Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
-            }
-        }
         
         $googleNote = null;
         if ($newStatus) { // Disabling/Suspending
@@ -1407,6 +1436,11 @@ class AdminController
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
+        $targetRole = strtoupper((string) ($user['role'] ?? 'USER'));
+        if (in_array($targetRole, ['ADMIN', 'SUPERADMIN'], true) && $callerRole !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only a SUPERADMIN can change administrator passwords', 403);
+        }
+
         $newPassword  = (string) ($req->body['password'] ?? '');
         $requireReset = !empty($req->body['requireReset']);
 
@@ -1468,15 +1502,16 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
+        $this->requireRight($req, 'canSuspendGoogleUser', 'Forbidden: You do not have permission to suspend Google Workspace accounts');
+        $this->requireRight($req, 'canSuspendUser', 'Forbidden: You do not have permission to suspend accounts');
+
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
-        if ($callerRole !== 'SUPERADMIN') {
-            Response::error('Forbidden: Only SUPERADMIN can suspend accounts', 403);
-        }
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
         if ($user['role'] === 'SUPERADMIN') Response::error('Cannot suspend a SUPERADMIN account', 403);
+        if ($user['role'] === 'ADMIN' && $callerRole !== 'SUPERADMIN') Response::error('Only SUPERADMIN can suspend an ADMIN account', 403);
 
         $now = date('Y-m-d H:i:s');
         Database::execute(
@@ -1513,14 +1548,8 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $caller = $req->user;
-        $callerRole = strtoupper($caller['role'] ?? '');
-        if ($callerRole !== 'SUPERADMIN') {
-            $callerRights = ConfigService::getEffectiveUserRights((int)$caller['userId'], $callerRole);
-            if (empty($callerRights['canSuspendUser'])) {
-                Response::error('Forbidden: You do not have permission to restore users', 403);
-            }
-        }
+        $this->requireRight($req, 'canSuspendGoogleUser', 'Forbidden: You do not have permission to restore Google Workspace accounts');
+        $this->requireRight($req, 'canSuspendUser', 'Forbidden: You do not have permission to restore users');
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
@@ -3079,6 +3108,7 @@ class AdminController
 
     public function changePlan(Request $req): void
     {
+        $this->requireRight($req, 'canMoveGoogleOrgUnit', 'Forbidden: You do not have permission to change user plans or Google Workspace Org Units');
         $userId        = (int)($req->params['id'] ?? 0);
         $body          = $req->body ?? [];
         $planId        = (int)($body['planId'] ?? 0);
@@ -3496,6 +3526,7 @@ class AdminController
 
     public function syncFromGoogle(Request $req): void
     {
+        $this->requireRight($req, 'canSyncGoogleWorkspace', 'Forbidden: You do not have permission to sync Google Workspace users');
         $googleUsers = GoogleWorkspaceService::listAllDomainUsers();
 
         $created = 0;
@@ -3662,6 +3693,7 @@ class AdminController
 
     public function importExistingUser(Request $req): void
     {
+        $this->requireRight($req, 'canCreateGoogleUser', 'Forbidden: You do not have permission to import or provision Google Workspace users');
         $existingId = (int) ($req->params['id'] ?? 0);
 
         $eu = Database::queryOne(
@@ -3820,6 +3852,7 @@ class AdminController
 
     public function bulkImportExistingUsers(Request $req): void
     {
+        $this->requireRight($req, 'canCreateGoogleUser', 'Forbidden: You do not have permission to import or provision Google Workspace users');
         $ids = $req->body['ids'] ?? [];
         if (!is_array($ids) || count($ids) === 0)
             Response::error('No IDs provided', 400);
@@ -4299,6 +4332,7 @@ class AdminController
 
         public function createManualExistingUser(Request $req): void
     {
+        $this->requireRight($req, 'canCreateGoogleUser', 'Forbidden: You do not have permission to create Google Workspace users');
         $rawEmail = strtolower(trim((string) ($req->body['email'] ?? $req->body['username'] ?? '')));
         if (!$rawEmail) {
             Response::error('Username or email is required', 400);
@@ -4824,6 +4858,7 @@ class AdminController
 
     public function provisionGoogleAccount(Request $req): void
     {
+        $this->requireRight($req, 'canCreateGoogleUser', 'Forbidden: You do not have permission to provision Google Workspace accounts');
         $userId = (int) ($req->params['id'] ?? 0);
 
         $user = Database::queryOne('SELECT id, name, email, recoveryEmail FROM `User` WHERE id = :id', [':id' => $userId]);
@@ -6654,6 +6689,12 @@ class AdminController
         }
         if (!$user) Response::error('User not found', 404);
 
+        $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
+        $targetRole = strtoupper((string) ($user['role'] ?? 'USER'));
+        if (in_array($targetRole, ['ADMIN', 'SUPERADMIN'], true) && $callerRole !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only a SUPERADMIN can impersonate administrator accounts', 403);
+        }
+
         $token = JwtHelper::encode([
             'userId' => (int) $user['id'],
             'role'   => $user['role'] ?? 'USER',
@@ -6675,6 +6716,7 @@ class AdminController
 
     public function getUserSharedDrives(Request $req): void
     {
+        $this->requireRight($req, 'canManageSharedDrives', 'Forbidden: You do not have permission to manage shared drives');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -6705,6 +6747,7 @@ class AdminController
 
     public function syncSharedDrives(Request $req): void
     {
+        $this->requireRight($req, 'canSyncGoogleWorkspace', 'Forbidden: You do not have permission to sync Google Workspace shared drives');
         $drivesRes  = GoogleWorkspaceService::syncSharedDrivesToDb();
         $membersRes = GoogleWorkspaceService::syncMembersToDb(true, 45);
         $storageRes = GoogleWorkspaceService::syncStorageToDb(45, true);
@@ -6870,6 +6913,7 @@ class AdminController
 
     public function getUserEmailForwarding(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace email forwarding');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -6892,6 +6936,7 @@ class AdminController
 
     public function addUserEmailForwarding(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace email forwarding');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -6947,6 +6992,7 @@ class AdminController
 
     public function updateUserAutoForwarding(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace email forwarding');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -7012,6 +7058,7 @@ class AdminController
 
     public function deleteUserEmailForwarding(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace email forwarding');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -7062,6 +7109,7 @@ class AdminController
 
     public function updateUserDefaultRecipients(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace default CC/BCC');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -7103,6 +7151,7 @@ class AdminController
 
     public function addUserDefaultRecipient(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace default CC/BCC');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -7154,6 +7203,7 @@ class AdminController
 
     public function deleteUserDefaultRecipient(Request $req): void
     {
+        $this->requireRight($req, 'canManageGoogleForwarding', 'Forbidden: You do not have permission to manage Google Workspace default CC/BCC');
         $userId = (int)($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
@@ -7731,6 +7781,8 @@ class AdminController
         $userId = (int) ($req->params['id'] ?? 0);
         if (!$userId) Response::error('Invalid user ID', 400);
 
+        $this->requireRight($req, 'canSyncGoogleWorkspace', 'Forbidden: You do not have permission to sync Google Workspace storage');
+
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
         $adminId = (int) ($caller['userId'] ?? 0);
@@ -7791,6 +7843,7 @@ class AdminController
 
     public function syncAllUsersStorage(Request $req): void
     {
+        $this->requireRight($req, 'canSyncGoogleWorkspace', 'Forbidden: You do not have permission to sync Google Workspace storage');
         $caller = $req->user;
         $callerRole = strtoupper($caller['role'] ?? '');
         $adminId = (int) ($caller['userId'] ?? 0);
@@ -8162,6 +8215,7 @@ class AdminController
 
     public function saveGoogleConnection(Request $req): void
     {
+        $this->requireRight($req, 'canConfigureGoogleConnection', 'Forbidden: You do not have permission to configure Google Workspace connection');
         $domain     = strtolower(trim((string) ($req->body['domain'] ?? '')));
         $adminEmail = strtolower(trim((string) ($req->body['adminEmail'] ?? '')));
         $credsJson  = trim((string) ($req->body['credentialsJson'] ?? ''));
@@ -8242,6 +8296,7 @@ class AdminController
 
     public function testGoogleConnection(Request $req): void
     {
+        $this->requireRight($req, 'canConfigureGoogleConnection', 'Forbidden: You do not have permission to test Google Workspace connection');
         $domain     = trim((string) ($req->body['domain'] ?? '')) ?: null;
         $adminEmail = trim((string) ($req->body['adminEmail'] ?? '')) ?: null;
         $result     = GoogleWorkspaceService::testConnection($domain, $adminEmail);

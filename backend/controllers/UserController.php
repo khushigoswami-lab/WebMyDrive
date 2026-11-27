@@ -1000,13 +1000,15 @@ class UserController
         $currentDailyRate   = $currentBase > 0 ? $currentBase / $currentBillingDays : 0;
         $remainingValue     = round($currentDailyRate * $daysRemaining, 2);
 
-        // New plan cost for remaining days
+        // New plan cost: if switching from monthly -> yearly, bill a full new yearly cycle minus remaining credit; otherwise prorate remaining days
         $newPlanFullBase = ($billingPeriod === 'monthly')
             ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
             : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
 
-        $newDailyRateFull     = $newPlanFullBase / $billingDays;
-        $newPlanRemainingFull = round($newDailyRateFull * $daysRemaining, 2);
+        $switchingMonthlyToYearly = (strtolower((string) ($ws['billingPeriod'] ?? 'yearly')) === 'monthly' && $billingPeriod === 'yearly');
+        $newPlanRemainingFull = $switchingMonthlyToYearly
+            ? round($newPlanFullBase, 2)
+            : round(($newPlanFullBase / $billingDays) * $daysRemaining, 2);
         $discountAmt          = round($newPlanRemainingFull * ($effectiveDiscount / 100), 2);
         $newPlanRemaining     = max(0.0, round($newPlanRemainingFull - $discountAmt, 2));
 
@@ -1081,7 +1083,10 @@ class UserController
             ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
             : (float)($targetPlan['priceYearlyINR'] ?? $targetPlan['priceINR'] ?? $targetPlan['price'] ?? ((float)($targetPlan['yearlyPrice'] ?? 0) * 12));
         $newPlanDiscounted = round($newPlanFull * (1 - $effectiveDisc / 100), 2);
-        $newPlanRemaining  = round(($newPlanDiscounted / $billingDays) * $daysRemaining, 2);
+        $switchingMonthlyToYearly = (strtolower((string) ($ws['billingPeriod'] ?? 'yearly')) === 'monthly' && $billingPeriod === 'yearly');
+        $newPlanRemaining  = $switchingMonthlyToYearly
+            ? $newPlanDiscounted
+            : round(($newPlanDiscounted / $billingDays) * $daysRemaining, 2);
 
         $upgradeBase  = max(0.0, round($newPlanRemaining - $remainingValue, 2));
         $upgradeGST   = round($upgradeBase * 0.18, 2);
@@ -1103,7 +1108,9 @@ class UserController
         $amountToPay = round($upgradeTotal - $walletDeduction, 2);
 
         $now = date('Y-m-d H:i:s');
-        $newRenewal = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
+        $newRenewal = $switchingMonthlyToYearly
+            ? date('Y-m-d H:i:s', strtotime('+1 year'))
+            : ($ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year')));
 
         // 100% Paid with wallet credits!
         if ($useWallet && $amountToPay <= 0 && $walletDeduction > 0) {
@@ -1166,9 +1173,9 @@ class UserController
 
                 Database::execute(
                     'UPDATE `Workspace` SET planId = :pid, billingPeriod = :bp,
-                     baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
+                     renewalDate = :rd, baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
                     [':pid' => $targetPlan['id'], ':bp' => $billingPeriod,
-                     ':base' => $newPlanDiscounted, ':wid' => $ws['id']]
+                     ':rd' => $newRenewal, ':base' => $newPlanDiscounted, ':wid' => $ws['id']]
                 );
 
                 Database::execute(
@@ -1208,7 +1215,7 @@ class UserController
             $referenceNumber,
             "Upgrade to {$targetPlan['name']}"
         );
-        $zohoSessionId = $session['id'] ?? '';
+        $zohoSessionId = $session['payments_session_id'] ?? ($session['id'] ?? '');
 
         $gatewayTxId = $walletDeduction > 0 ? ('WD:' . $walletDeduction . '|' . $zohoSessionId) : $zohoSessionId;
 
@@ -1299,7 +1306,11 @@ class UserController
                 'SELECT * FROM `Order` WHERE id = :id AND userId = :uid FOR UPDATE',
                 [':id' => $orderId, ':uid' => $userId]
             );
-            if (!$order || $order['status'] === 'COMPLETED') {
+            if (!$order) {
+                Database::rollback();
+                Response::error('Order not found', 404);
+            }
+            if ($order['status'] === 'COMPLETED') {
                 Database::rollback();
                 Response::json(['success' => true, 'alreadyCompleted' => true]);
                 return;
@@ -1352,9 +1363,12 @@ class UserController
                 Logger::error("[Plans] confirmUpgrade: Plan {$targetPlan['id']} has no googleOrgUnit set — OU not changed");
             }
 
-            // Update Workspace — keep discount_percent and renewalDate unchanged (pro-rata model)
-            $newRenewal      = $ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year'));
+            // Update Workspace — keep renewalDate unchanged for same-cycle pro-rata, or set +1 year when upgrading monthly -> yearly
             $billingPeriod   = $order['billingPeriod'] ?? 'yearly';
+            $switchingMonthlyToYearly = (strtolower((string) ($ws['billingPeriod'] ?? 'yearly')) === 'monthly' && strtolower((string) $billingPeriod) === 'yearly');
+            $newRenewal      = $switchingMonthlyToYearly
+                ? date('Y-m-d H:i:s', strtotime('+1 year'))
+                : ($ws['renewalDate'] ?? date('Y-m-d H:i:s', strtotime('+1 year')));
             $lockedDisc      = (float)($ws['discount_percent'] ?? 0);
             $newPeriodBase   = ($billingPeriod === 'monthly')
                 ? (float)($targetPlan['priceMonthlyINR'] ?? $targetPlan['monthlyPrice'] ?? ((float)($targetPlan['priceINR'] ?? $targetPlan['price'] ?? 0) / 12))
@@ -1363,9 +1377,9 @@ class UserController
 
             Database::execute(
                 'UPDATE `Workspace` SET planId = :pid, billingPeriod = :bp,
-                 baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
+                 renewalDate = :rd, baseAmountPaid = :base, nextPlanId = NULL, updatedAt = NOW() WHERE id = :wid',
                 [':pid' => $targetPlan['id'], ':bp' => $billingPeriod,
-                 ':base' => $discountedBase, ':wid' => $ws['id']]
+                 ':rd' => $newRenewal, ':base' => $discountedBase, ':wid' => $ws['id']]
             );
 
             // Update Subscription
@@ -1931,6 +1945,9 @@ class UserController
         }
 
         $updated = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]);
+        if ($updated) {
+            unset($updated['passwordHash']);
+        }
         Response::json(['success' => true, 'user' => $updated, 'googleSynced' => $googleSynced]);
     }
 

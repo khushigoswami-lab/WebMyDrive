@@ -1,19 +1,34 @@
 import { useEffect, useState, useMemo } from "react";
+import { Navigate } from "react-router-dom";
 import {
   Edit2, ArrowRightLeft, AtSign, Lock, ShieldAlert,
   KeyRound, Trash2, FolderOpen, UserX, LogOut, Shield,
   RefreshCw, Grid, HardDrive, Gift, Wallet, Save,
-  Loader2, CheckSquare, Square
+  Loader2, CheckSquare, Square, UserPlus, Cloud,
+  Forward, Layers, Settings2, Ban
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
+import { useUser } from "@/contexts/UserContext";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export interface UserRightsConfig {
-  // 12 User Actions (from Admin Users `···` Menu)
+  // Google Workspace Master & Granular Controls
+  googleWorkspaceMasterEnabled: boolean;
+  canCreateGoogleUser: boolean;
+  canDeleteGoogleUser: boolean;
+  canSuspendGoogleUser: boolean;
+  canMoveGoogleOrgUnit: boolean;
+  canSyncGoogleWorkspace: boolean;
+  canManageGoogleForwarding: boolean;
+  canConfigureGoogleConnection: boolean;
+
+  // User Actions (from Admin Users `···` Menu)
   canEditProfile: boolean;
   canRenameId: boolean;
   canManageAliases: boolean;
@@ -41,6 +56,15 @@ export interface UserRightsConfig {
 }
 
 const DEFAULT_RIGHTS: UserRightsConfig = {
+  googleWorkspaceMasterEnabled: true,
+  canCreateGoogleUser: true,
+  canDeleteGoogleUser: true,
+  canSuspendGoogleUser: true,
+  canMoveGoogleOrgUnit: true,
+  canSyncGoogleWorkspace: true,
+  canManageGoogleForwarding: true,
+  canConfigureGoogleConnection: true,
+
   canEditProfile: true,
   canRenameId: true,
   canManageAliases: true,
@@ -73,19 +97,29 @@ interface RightItem {
   iconColor: string;
 }
 
+const GOOGLE_WORKSPACE_RIGHTS: RightItem[] = [
+  { key: "canCreateGoogleUser", title: "Create / Provision Google User", icon: UserPlus, iconColor: "text-emerald-600" },
+  { key: "canSuspendGoogleUser", title: "Suspend / Unsuspend Google User", icon: Ban, iconColor: "text-amber-600" },
+  { key: "canDeleteGoogleUser", title: "Delete / Reactivate Google User", icon: Trash2, iconColor: "text-red-500" },
+  { key: "canRenameId", title: "Rename Primary Workspace Email", icon: ArrowRightLeft, iconColor: "text-amber-500" },
+  { key: "canManageAliases", title: "Manage Email Aliases", icon: AtSign, iconColor: "text-blue-500" },
+  { key: "canSetNewPassword", title: "Set / Sync Google Password", icon: Lock, iconColor: "text-foreground" },
+  { key: "canGenerateResetLink", title: "Send Password Reset Link", icon: ShieldAlert, iconColor: "text-foreground" },
+  { key: "canMoveGoogleOrgUnit", title: "Change Plan / Move Org Unit", icon: Layers, iconColor: "text-violet-600" },
+  { key: "canManage2FABackupCodes", title: "2FA Backup Codes", icon: KeyRound, iconColor: "text-blue-600" },
+  { key: "canForceLogout", title: "Force Google Sign-Out", icon: LogOut, iconColor: "text-muted-foreground" },
+  { key: "canDriveBinRecovery", title: "Drive Bin Recovery", icon: Trash2, iconColor: "text-amber-600" },
+  { key: "canManageSendAs", title: "Gmail Send-As Addresses", icon: AtSign, iconColor: "text-indigo-600" },
+  { key: "canManageSharedDrives", title: "Shared Drives & Members", icon: FolderOpen, iconColor: "text-emerald-600" },
+  { key: "canManageGoogleForwarding", title: "Email Forwarding & CC/BCC", icon: Forward, iconColor: "text-emerald-600" },
+  { key: "canSyncGoogleWorkspace", title: "Sync Directory & Live Storage", icon: RefreshCw, iconColor: "text-sky-600" },
+  { key: "canConfigureGoogleConnection", title: "Configure Google Connection", icon: Settings2, iconColor: "text-slate-600" },
+];
+
 const USER_ACTIONS: RightItem[] = [
   { key: "canEditProfile", title: "Edit Profile", icon: Edit2, iconColor: "text-blue-500" },
-  { key: "canRenameId", title: "Rename ID", icon: ArrowRightLeft, iconColor: "text-amber-500" },
-  { key: "canManageAliases", title: "Manage Aliases", icon: AtSign, iconColor: "text-blue-500" },
-  { key: "canSetNewPassword", title: "Set New Password", icon: Lock, iconColor: "text-muted-foreground" },
-  { key: "canGenerateResetLink", title: "Generate Reset Link", icon: ShieldAlert, iconColor: "text-muted-foreground" },
-  { key: "canManage2FABackupCodes", title: "2FA Backup Codes", icon: KeyRound, iconColor: "text-blue-600" },
-  { key: "canDriveBinRecovery", title: "Drive Bin Recovery", icon: Trash2, iconColor: "text-amber-600" },
-  { key: "canManageSendAs", title: "Send-As Addresses", icon: AtSign, iconColor: "text-indigo-600" },
-  { key: "canManageSharedDrives", title: "Shared Drives & Storage", icon: FolderOpen, iconColor: "text-emerald-600" },
-  { key: "canSuspendUser", title: "Suspend User", icon: UserX, iconColor: "text-amber-600" },
-  { key: "canForceLogout", title: "Force Logout", icon: LogOut, iconColor: "text-muted-foreground" },
-  { key: "canDeleteUser", title: "Delete User", icon: Trash2, iconColor: "text-red-500" },
+  { key: "canSuspendUser", title: "Portal Account Suspend", icon: UserX, iconColor: "text-amber-600" },
+  { key: "canDeleteUser", title: "Portal Account Delete", icon: Trash2, iconColor: "text-red-500" },
 ];
 
 const PORTAL_FEATURES: RightItem[] = [
@@ -98,14 +132,23 @@ const PORTAL_FEATURES: RightItem[] = [
 ];
 
 export default function UserRightsPermissions() {
+  const { user } = useUser();
+  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
+
   const [rights, setRights] = useState<UserRightsConfig>(DEFAULT_RIGHTS);
   const [initialRights, setInitialRights] = useState<UserRightsConfig>(DEFAULT_RIGHTS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetchRights();
-  }, []);
+    if (isSuperAdmin) {
+      fetchRights();
+    }
+  }, [isSuperAdmin]);
+
+  if (!isSuperAdmin) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
 
   const fetchRights = async () => {
     setLoading(true);
@@ -136,6 +179,16 @@ export default function UserRightsPermissions() {
       updated[k] = val;
     });
     setRights(updated);
+  };
+
+  const setAllGoogleWorkspace = (val: boolean) => {
+    setRights((prev) => {
+      const updated = { ...prev, googleWorkspaceMasterEnabled: val };
+      GOOGLE_WORKSPACE_RIGHTS.forEach((item) => {
+        updated[item.key] = val;
+      });
+      return updated;
+    });
   };
 
   const handleSave = async () => {
@@ -203,11 +256,89 @@ export default function UserRightsPermissions() {
         </div>
       </div>
 
-      {/* Section 1: User Actions */}
+      {/* Section 1: Google Workspace Master & Granular Rights */}
+      <Card className="border-border shadow-xs">
+        <CardHeader className="py-3.5 px-5 border-b border-border bg-muted/20">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-sm font-semibold text-foreground">
+                    Google Workspace Rights (Superadmin Control)
+                  </CardTitle>
+                  <Badge variant={rights.googleWorkspaceMasterEnabled ? "default" : "secondary"} className="text-[10px]">
+                    {rights.googleWorkspaceMasterEnabled ? "Enabled" : "Master Disabled"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Enable or disable create, suspend, delete, and all Google Workspace admin controls.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-background">
+                <span className="text-xs font-medium text-foreground">Master Switch</span>
+                <Switch
+                  checked={Boolean(rights.googleWorkspaceMasterEnabled)}
+                  onCheckedChange={(checked) => setRights((prev) => ({ ...prev, googleWorkspaceMasterEnabled: Boolean(checked) }))}
+                />
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setAllGoogleWorkspace(true)} className="h-8 text-xs px-2.5">
+                Enable All
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setAllGoogleWorkspace(false)} className="h-8 text-xs px-2.5">
+                Disable All
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4 sm:p-5 space-y-3">
+          {!rights.googleWorkspaceMasterEnabled && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-700 dark:text-amber-300">
+              Master switch is OFF: all Google Workspace operations below are disabled for support admins (only SUPERADMIN bypasses).
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            {GOOGLE_WORKSPACE_RIGHTS.map((item) => {
+              const isChecked = Boolean(rights[item.key]);
+              const Icon = item.icon;
+
+              return (
+                <label
+                  key={item.key}
+                  className={cn(
+                    "flex items-center gap-3 p-3 rounded-lg cursor-pointer select-none transition-all border",
+                    isChecked && rights.googleWorkspaceMasterEnabled
+                      ? "bg-card hover:bg-muted/40 border-border shadow-2xs hover:border-primary/40"
+                      : "bg-muted/15 border-transparent opacity-60 hover:opacity-100 hover:border-border"
+                  )}
+                >
+                  <Checkbox
+                    checked={isChecked}
+                    onCheckedChange={() => toggle(item.key)}
+                  />
+                  <div className="w-7 h-7 rounded-md bg-muted/60 border border-border flex items-center justify-center shrink-0">
+                    <Icon className={cn("w-3.5 h-3.5", item.iconColor)} />
+                  </div>
+                  <span className="text-xs font-medium text-foreground truncate">
+                    {item.title}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Section 2: User Actions */}
       <Card className="border-border shadow-xs">
         <CardHeader className="py-3 px-5 border-b border-border bg-muted/20">
           <CardTitle className="text-sm font-semibold text-foreground flex items-center justify-between">
-            <span>User Actions</span>
+            <span>Portal User Actions</span>
             <span className="text-xs font-normal text-muted-foreground">
               {USER_ACTIONS.filter((r) => rights[r.key]).length} / {USER_ACTIONS.length} selected
             </span>

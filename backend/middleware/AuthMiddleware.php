@@ -43,8 +43,27 @@ class AuthMiddleware
             Response::error('Invalid token', 401);
         }
 
-        // For regular USERs (not ADMIN/SUPERADMIN/DISTRIBUTOR), check isDisabled
-        if (!in_array($role, ['DISTRIBUTOR', 'ADMIN', 'SUPERADMIN'], true)) {
+        // Check disabled / suspended state across all roles
+        if ($role === 'DISTRIBUTOR') {
+            $distId = $userId < 0 ? abs($userId) : ($userId > 1000000 ? ($userId - 1000000) : null);
+            if ($distId !== null) {
+                $dist = Database::queryOne(
+                    'SELECT status FROM "Distributor" WHERE id = :id',
+                    [':id' => $distId]
+                );
+                if ($dist && strtoupper((string) $dist['status']) !== 'ACTIVE') {
+                    Response::error('Your distributor account has been suspended. Please contact support.', 403);
+                }
+            } else {
+                $user = Database::queryOne(
+                    'SELECT isDisabled FROM "User" WHERE id = :id',
+                    [':id' => $userId]
+                );
+                if ($user && (bool) $user['isDisabled']) {
+                    Response::error('Your account has been suspended. Please contact support.', 403);
+                }
+            }
+        } else {
             $user = Database::queryOne(
                 'SELECT isDisabled FROM "User" WHERE id = :id',
                 [':id' => $userId]

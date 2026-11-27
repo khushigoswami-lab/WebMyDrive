@@ -56,6 +56,14 @@ const LEVEL_CONFIG: Record<PermLevel, { label: string; badgeCls: string }> = {
 };
 
 const OPERATIONAL_RIGHTS = [
+  { key: "googleWorkspaceMasterEnabled", label: "Google Workspace Master Access", desc: "Master switch allowing any Google Workspace operations for this admin", category: "Google Workspace" },
+  { key: "canCreateGoogleUser", label: "Create / Provision Google Users", desc: "Create, import, and provision Google Workspace accounts", category: "Google Workspace" },
+  { key: "canSuspendGoogleUser", label: "Suspend / Unsuspend Google Users", desc: "Suspend or unsuspend Google Workspace user access", category: "Google Workspace" },
+  { key: "canDeleteGoogleUser", label: "Delete / Reactivate Google Users", desc: "Soft-delete or reactivate Google Workspace accounts", category: "Google Workspace" },
+  { key: "canMoveGoogleOrgUnit", label: "Change Plan / Move Org Unit", desc: "Switch customer plan and move Google Workspace Org Unit", category: "Google Workspace" },
+  { key: "canManageGoogleForwarding", label: "Email Forwarding & CC/BCC", desc: "Configure Gmail forwarding rules and default CC/BCC", category: "Google Workspace" },
+  { key: "canSyncGoogleWorkspace", label: "Sync Directory & Live Storage", desc: "Sync Google Workspace directory, shared drives, and quotas", category: "Google Workspace" },
+  { key: "canConfigureGoogleConnection", label: "Google Connection Settings", desc: "Modify or test Google Workspace service account connection", category: "Google Workspace" },
   { key: "canEditProfile", label: "Edit Profile", desc: "Change user names, recovery phone & email details", category: "Account Management" },
   { key: "canRenameId", label: "Rename ID", desc: "Change primary Google Workspace / WebMyDrive email", category: "Account Management" },
   { key: "canManageAliases", label: "Manage Aliases", desc: "Add, update, and remove email aliases", category: "Account Management" },
@@ -299,7 +307,7 @@ export default function AdminRightsModal({ open, user, onClose, onSaved }: Admin
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-primary" />
-                      12 User Account Operations (Dropdown Actions)
+                      Google Workspace &amp; Account Operations
                     </h3>
                     <span className="text-[11px] text-muted-foreground">
                       Controls which actions this admin can execute on accounts

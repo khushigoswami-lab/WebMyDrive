@@ -74,14 +74,14 @@ class JwtHelper
 
     private static function getSecret(): string
     {
-        $secret = JWT_SECRET;
+        $secret = trim((string) JWT_SECRET);
         if (
             APP_ENV === 'production' &&
-            in_array($secret, ['default_secret', 'super_secret_key_change_me_in_prod'], true)
+            ($secret === '' || in_array($secret, ['default_secret', 'super_secret_key_change_me_in_prod'], true))
         ) {
             throw new RuntimeException('JWT_SECRET is not set to a secure value in production');
         }
-        return $secret ?: 'default_secret';
+        return $secret !== '' ? $secret : 'default_secret';
     }
 
     private static function base64UrlEncode(string $data): string

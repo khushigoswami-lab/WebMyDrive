@@ -147,6 +147,9 @@ class DistributorController
 
     public function simulateSale(Request $req): void
     {
+        if (strtoupper((string) ($req->user['role'] ?? '')) !== 'SUPERADMIN') {
+            Response::error('Forbidden: SUPERADMIN access required', 403);
+        }
         $distributorId = $this->requireDistributor($req);
         $userId = (int) ($req->body['userId'] ?? 0);
         $orderId = (int) ($req->body['orderId'] ?? 0);

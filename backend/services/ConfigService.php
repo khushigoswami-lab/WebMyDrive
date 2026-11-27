@@ -184,18 +184,28 @@ class ConfigService
     {
         return [
             // User Operations (from Admin Users dropdown)
-            'canEditProfile'          => true,
-            'canRenameId'             => true,
-            'canManageAliases'        => true,
-            'canSetNewPassword'       => true,
-            'canGenerateResetLink'    => true,
-            'canManage2FABackupCodes' => true,
-            'canDriveBinRecovery'     => true,
-            'canManageSendAs'         => true,
-            'canManageSharedDrives'   => true,
-            'canSuspendUser'          => true,
-            'canForceLogout'          => true,
-            'canDeleteUser'           => true,
+            'canEditProfile'               => true,
+            'canRenameId'                  => true,
+            'canManageAliases'             => true,
+            'canSetNewPassword'            => true,
+            'canGenerateResetLink'         => true,
+            'canManage2FABackupCodes'      => true,
+            'canDriveBinRecovery'          => true,
+            'canManageSendAs'              => true,
+            'canManageSharedDrives'        => true,
+            'canSuspendUser'               => true,
+            'canForceLogout'               => true,
+            'canDeleteUser'                => true,
+
+            // Google Workspace Master & Granular Rights (Superadmin-controlled)
+            'googleWorkspaceMasterEnabled' => true,
+            'canCreateGoogleUser'          => true,
+            'canDeleteGoogleUser'          => true,
+            'canSuspendGoogleUser'         => true,
+            'canMoveGoogleOrgUnit'         => true,
+            'canSyncGoogleWorkspace'       => true,
+            'canManageGoogleForwarding'    => true,
+            'canConfigureGoogleConnection' => true,
 
             // Self-Service & Portal Privileges
             'canManage2FA'            => true,
@@ -216,6 +226,33 @@ class ConfigService
         return self::getConfig('USER_RIGHTS_SETTINGS', self::defaultUserRightsConfig());
     }
 
+    /**
+     * All Google Workspace operational rights controlled by the master GWS toggle.
+     *
+     * @return string[]
+     */
+    public static function googleWorkspaceRightKeys(): array
+    {
+        return [
+            'canCreateGoogleUser',
+            'canDeleteGoogleUser',
+            'canSuspendGoogleUser',
+            'canRenameId',
+            'canManageAliases',
+            'canSetNewPassword',
+            'canGenerateResetLink',
+            'canManage2FABackupCodes',
+            'canForceLogout',
+            'canDriveBinRecovery',
+            'canManageSendAs',
+            'canManageSharedDrives',
+            'canMoveGoogleOrgUnit',
+            'canSyncGoogleWorkspace',
+            'canManageGoogleForwarding',
+            'canConfigureGoogleConnection',
+        ];
+    }
+
     public static function getEffectiveUserRights(?int $userId = null, string $role = 'USER'): array
     {
         if (strtoupper($role) === 'SUPERADMIN') {
@@ -227,18 +264,27 @@ class ConfigService
         }
 
         $base = array_merge(self::defaultUserRightsConfig(), self::getUserRightsConfig());
+        $resolved = $base;
 
         if ($userId) {
             $u = Database::queryOne('SELECT rights FROM `User` WHERE id = :id', [':id' => $userId]);
             if ($u && !empty($u['rights'])) {
                 $decoded = json_decode($u['rights'], true);
                 if (is_array($decoded)) {
-                    return array_merge($base, $decoded);
+                    $resolved = array_merge($base, $decoded);
                 }
             }
         }
 
-        return $base;
+        // If Superadmin disabled Google Workspace globally or for this admin, lock all GWS rights
+        if (empty($base['googleWorkspaceMasterEnabled']) || empty($resolved['googleWorkspaceMasterEnabled'])) {
+            $resolved['googleWorkspaceMasterEnabled'] = false;
+            foreach (self::googleWorkspaceRightKeys() as $gwsKey) {
+                $resolved[$gwsKey] = false;
+            }
+        }
+
+        return $resolved;
     }
 
     public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array

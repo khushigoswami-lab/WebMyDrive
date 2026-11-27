@@ -58,20 +58,20 @@ define('JWT_EXPIRY',         (int) env('JWT_EXPIRY', 86400 * 7)); // 7 days in s
 define('GOOGLE_CLIENT_ID',   env('GOOGLE_CLIENT_ID', ''));
 
 // ── Zoho Payments ─────────────────────────────────────────────────────────────
-define('ZOHO_PAYMENTS_API_KEY',        env('ZOHO_PAYMENTS_API_KEY',        '1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0'));
-define('ZOHO_PAYMENTS_ACCOUNT_ID',     env('ZOHO_PAYMENTS_ACCOUNT_ID',     '60035396803'));
-define('ZOHO_PAYMENTS_SIGNING_KEY',    env('ZOHO_PAYMENTS_SIGNING_KEY',    'c6661699ecc6d8671b58c6c6ac5ebedf3c76ba3d3b53e050715a85d550a6cda86ac4e27d9527a04796eea9e7c4d7e1ebccb7a972e98ff7c6e421810fe4bb15d960ce747724e979588d9745e20d658331'));
+define('ZOHO_PAYMENTS_API_KEY',        env('ZOHO_PAYMENTS_API_KEY',        ''));
+define('ZOHO_PAYMENTS_ACCOUNT_ID',     env('ZOHO_PAYMENTS_ACCOUNT_ID',     ''));
+define('ZOHO_PAYMENTS_SIGNING_KEY',    env('ZOHO_PAYMENTS_SIGNING_KEY',    ''));
 define('ZOHO_PAYMENTS_WEBHOOK_SECRET', env('ZOHO_PAYMENTS_WEBHOOK_SECRET', ''));
 // OAuth for server-side Payment Sessions API
-define('ZOHO_OAUTH_CLIENT_ID',     env('ZOHO_OAUTH_CLIENT_ID',     '1000.0XGGBEHRRV8OEQL6XOCX6GGQZFL1PW'));
-define('ZOHO_OAUTH_CLIENT_SECRET', env('ZOHO_OAUTH_CLIENT_SECRET', '5272e02f141e6f13d180e266ac4081216a47cdacc6'));
-define('ZOHO_OAUTH_REFRESH_TOKEN', env('ZOHO_OAUTH_REFRESH_TOKEN', '1000.9ae9c9d4de88f98eb60fb2aa547cc453.8aa99cec1697326ed481c60a856dbfaa'));
+define('ZOHO_OAUTH_CLIENT_ID',     env('ZOHO_OAUTH_CLIENT_ID',     ''));
+define('ZOHO_OAUTH_CLIENT_SECRET', env('ZOHO_OAUTH_CLIENT_SECRET', ''));
+define('ZOHO_OAUTH_REFRESH_TOKEN', env('ZOHO_OAUTH_REFRESH_TOKEN', ''));
 
 // ── Zoho Books ────────────────────────────────────────────────────────────────
-define('ZOHO_BOOKS_ORG_ID',        env('ZOHO_BOOKS_ORG_ID',        '60034597554'));
-define('ZOHO_BOOKS_CLIENT_ID',     env('ZOHO_BOOKS_CLIENT_ID',     '1000.0XGGBEHRRV8OEQL6XOCX6GGQZFL1PW'));
-define('ZOHO_BOOKS_CLIENT_SECRET', env('ZOHO_BOOKS_CLIENT_SECRET', '5272e02f141e6f13d180e266ac4081216a47cdacc6'));
-define('ZOHO_BOOKS_REFRESH_TOKEN', env('ZOHO_BOOKS_REFRESH_TOKEN', '1000.07dcb62e7a09168bcd79203fbf8c6db2.042530dbb4d5b80d326353895299d990'));
+define('ZOHO_BOOKS_ORG_ID',        env('ZOHO_BOOKS_ORG_ID',        ''));
+define('ZOHO_BOOKS_CLIENT_ID',     env('ZOHO_BOOKS_CLIENT_ID',     ''));
+define('ZOHO_BOOKS_CLIENT_SECRET', env('ZOHO_BOOKS_CLIENT_SECRET', ''));
+define('ZOHO_BOOKS_REFRESH_TOKEN', env('ZOHO_BOOKS_REFRESH_TOKEN', ''));
 define('ZOHO_BOOKS_INVOICE_PREFIX',        env('ZOHO_BOOKS_INVOICE_PREFIX', 'INV'));  // Zoho Books Default series INV-YY-YY-
 // Default Zoho Books "Default" group = INV-%FYS_YY%-%FYE_YY%- (INV-26-27-…).
 // Do NOT use the WebMyDrive (WMD-26-27-) group for live invoices.
@@ -115,9 +115,9 @@ $useWorkspaceSmtp    = $workspaceSmtpPass !== '';
 
 define('SMTP_HOST',      env('SMTP_HOST', 'smtp.gmail.com'));
 define('SMTP_PORT',      (int) env('SMTP_PORT', 587));
-define('SMTP_USER',      env('SMTP_USER', $useWorkspaceSmtp ? $workspaceAdminEmail : 'umesh@kaivalyaguru.com'));
-define('SMTP_PASS',      env('SMTP_PASS', $useWorkspaceSmtp ? $workspaceSmtpPass : 'efutivinzgaztjza'));
-define('SMTP_FROM',      env('SMTP_FROM', $useWorkspaceSmtp ? $workspaceAdminEmail : 'umesh@kaivalyaguru.com'));
+define('SMTP_USER',      env('SMTP_USER', $useWorkspaceSmtp ? $workspaceAdminEmail : ''));
+define('SMTP_PASS',      env('SMTP_PASS', $useWorkspaceSmtp ? $workspaceSmtpPass : ''));
+define('SMTP_FROM',      env('SMTP_FROM', $useWorkspaceSmtp ? $workspaceAdminEmail : ('support@' . APP_DOMAIN)));
 define('SMTP_FROM_NAME', env('SMTP_FROM_NAME', 'WebMyDrive Support'));
 
 // ── Logging ───────────────────────────────────────────────────────────────────

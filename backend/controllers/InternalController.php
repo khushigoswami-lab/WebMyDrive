@@ -294,7 +294,7 @@ class InternalController
         // ── 1. Auto-renew: charge mandates due within 7 days ─────────────────
         $autoRenewDue = Database::query(
             'SELECT w.*, u.email, u.name, p.name AS planName, p.price AS planPrice,
-                    p.monthlyPrice, p.id AS planId
+                    p.monthlyPrice, p.priceQuarterlyINR, p.id AS planId
                FROM `Workspace` w
                JOIN `User`      u ON u.id = w.userId
                JOIN `Plan`      p ON p.id = w.planId
@@ -313,11 +313,19 @@ class InternalController
             $userId        = (int) $ws['userId'];
             $workspaceId   = (int) $ws['id'];
             $mandateId     = $ws['mandateId'];
-            $billingPeriod = $ws['billingPeriod'] ?? 'yearly';
+            $billingPeriod = strtolower((string) ($ws['billingPeriod'] ?? 'yearly'));
 
-            $amount = $billingPeriod === 'monthly'
-                ? (float)($ws['monthlyPrice'] ?? round($ws['planPrice'] / 12, 2))
-                : (float)$ws['planPrice'];
+            if ($billingPeriod === 'monthly') {
+                $amount = (float) ($ws['monthlyPrice'] ?? round((float) $ws['planPrice'] / 12, 2));
+                $periodExpr = '+1 month';
+            } elseif ($billingPeriod === 'quarterly') {
+                $monthly = (float) ($ws['monthlyPrice'] ?? round((float) $ws['planPrice'] / 12, 2));
+                $amount = (float) ($ws['priceQuarterlyINR'] ?? round($monthly * 3 * 0.9, 2));
+                $periodExpr = '+3 months';
+            } else {
+                $amount = (float) $ws['planPrice'];
+                $periodExpr = '+1 year';
+            }
 
             $referenceNumber = 'WMD-RNW-' . strtoupper(bin2hex(random_bytes(4)));
             $description     = "WebMyDrive renewal — {$ws['planName']}";
@@ -327,8 +335,7 @@ class InternalController
             $result = ZohoMandateService::chargeMandate($mandateId, $amount, $referenceNumber, $description);
 
             if ($result['success']) {
-                $billingDays = $billingPeriod === 'monthly' ? 30 : 365;
-                $newRenewal  = date('Y-m-d H:i:s', strtotime($ws['renewalDate']) + $billingDays * 86400);
+                $newRenewal  = date('Y-m-d H:i:s', strtotime($periodExpr, strtotime($ws['renewalDate'])));
 
                 Database::execute(
                     'UPDATE `Workspace` SET renewalDate=:rd, graceExpiry=NULL, updatedAt=:now WHERE id=:id',

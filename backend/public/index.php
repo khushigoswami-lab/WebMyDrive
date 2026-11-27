@@ -117,18 +117,18 @@ $router->get('/api/health', function (Request $req) {
 // ── Auth ──────────────────────────────────────────────────────────────────────
 $router->post('/api/auth/register', [AuthController::class, 'register'], [RateLimiter::limit('REGISTER', 5, 900)]);
 $router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter::limit('LOGIN_ATTEMPT', 10, 900)]);
-$router->post('/api/auth/google-login', [AuthController::class, 'googleLogin']);
-$router->post('/api/auth/temp-login', [AuthController::class, 'tempLogin']);
+$router->post('/api/auth/google-login', [AuthController::class, 'googleLogin'], [RateLimiter::limit('GOOGLE_LOGIN', 15, 900)]);
 $router->get('/api/auth/me', [AuthController::class, 'me'], $auth);
 $router->get('/api/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
 $router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 900)]);
 $router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 5, 900)]);
 $router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 10, 900)]);
 $router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], $auth);
+$router->post('/api/auth/complete-password-reset', [AuthController::class, 'completePasswordReset'], $auth);
 $router->post('/api/auth/setup-workspace-password', [AuthController::class, 'setupWorkspacePassword'], $auth);
-$router->post('/api/auth/setup-credentials', [AuthController::class, 'setupCredentials']);
+$router->post('/api/auth/setup-credentials', [AuthController::class, 'setupCredentials'], $auth);
 $router->post('/api/auth/setup-webmydrive-id', [AuthController::class, 'setupWmdId'], $auth);
-$router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLookup']); // Public
+$router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLookup'], [RateLimiter::limit('ACTIVATE_LOOKUP', 10, 900)]);
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 $router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
@@ -139,7 +139,7 @@ $router->get('/api/admin/users', [AdminController::class, 'getUsers'], $manageme
 $router->get('/api/admin/users/:id', [AdminController::class, 'getUser'], $managementAccess);
 $router->post('/api/admin/users', [AdminController::class, 'createUser'], $adminOnly);
 $router->post('/api/admin/users/:id/reset-password', [AdminController::class, 'resetUserPassword'], $adminOnly);
-$router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $superAdminOnly);
+$router->delete('/api/admin/users/:id', [AdminController::class, 'deleteUser'], $adminOnly);
 $router->post('/api/admin/users/:id/adjust-wallet', [AdminController::class, 'adjustWallet'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-status', [AdminController::class, 'toggleUserStatus'], $adminOnly);
 $router->post('/api/admin/users/:id/toggle-management-access', [AdminController::class, 'toggleManagementAccess'], $adminOnly);
@@ -149,7 +149,7 @@ $router->put('/api/admin/users/:id',                    [AdminController::class,
 $router->put('/api/admin/users/:id/renewal-date',       [AdminController::class, 'updateUserRenewalDate'],    $managementAccess);
 $router->patch('/api/admin/users/:id/rename',           [AdminController::class, 'renameUser'],               $managementAccess);
 $router->post('/api/admin/users/:id/change-password',   [AdminController::class, 'changeUserPassword'],       $managementAccess);
-$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $superAdminOnly);
+$router->post('/api/admin/users/:id/suspend',           [AdminController::class, 'suspendUser'],              $adminOnly);
 $router->post('/api/admin/users/:id/unsuspend',         [AdminController::class, 'unsuspendUser'],            $managementAccess);
 $router->post('/api/admin/users/:id/force-logout',       [AdminController::class, 'forceLogoutUser'],          $managementAccess);
 $router->get('/api/admin/users/:id/aliases',            [AdminController::class, 'getUserAliases'],           $managementAccess);
@@ -248,13 +248,13 @@ $superAdminOnly = [
 $router->get('/api/admin/users-with-plans',       [AdminController::class, 'getUsersWithPlans'], $adminOnly);
 $router->get('/api/admin/users/:id/change-plan-quote', [AdminController::class, 'getChangePlanQuote'], $adminOnly);
 $router->post('/api/admin/users/:id/change-plan', [AdminController::class, 'changePlan'],        $adminOnly);
-$router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $superAdminOnly);
-$router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $superAdminOnly);
-$router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $superAdminOnly);
-$router->delete('/api/admin/users/:id/email/forwarding',           [AdminController::class, 'deleteUserEmailForwarding'],      $superAdminOnly);
-$router->put('/api/admin/users/:id/email/default-recipients',      [AdminController::class, 'updateUserDefaultRecipients'],      $superAdminOnly);
-$router->post('/api/admin/users/:id/email/default-recipients',    [AdminController::class, 'addUserDefaultRecipient'],        $superAdminOnly);
-$router->delete('/api/admin/users/:id/email/default-recipients',   [AdminController::class, 'deleteUserDefaultRecipient'],       $superAdminOnly);
+$router->get('/api/admin/users/:id/email/forwarding',              [AdminController::class, 'getUserEmailForwarding'],       $adminOnly);
+$router->post('/api/admin/users/:id/email/forwarding',             [AdminController::class, 'addUserEmailForwarding'],         $adminOnly);
+$router->put('/api/admin/users/:id/email/forwarding/auto',         [AdminController::class, 'updateUserAutoForwarding'],       $adminOnly);
+$router->delete('/api/admin/users/:id/email/forwarding',           [AdminController::class, 'deleteUserEmailForwarding'],      $adminOnly);
+$router->put('/api/admin/users/:id/email/default-recipients',      [AdminController::class, 'updateUserDefaultRecipients'],      $adminOnly);
+$router->post('/api/admin/users/:id/email/default-recipients',    [AdminController::class, 'addUserDefaultRecipient'],        $adminOnly);
+$router->delete('/api/admin/users/:id/email/default-recipients',   [AdminController::class, 'deleteUserDefaultRecipient'],       $adminOnly);
 
 // ── User ──────────────────────────────────────────────────────────────────────
 $router->get('/api/user/workspace', [UserController::class, 'getWorkspace'], $auth);
@@ -341,7 +341,7 @@ $router->get('/api/admin/distributor-applications/:id/files/:type', [Distributor
 $router->post('/api/distributor/onboard', [DistributorController::class, 'onboard'], $auth);
 $router->get('/api/distributor/dashboard', [DistributorController::class, 'getDashboard'], $auth);
 $router->get('/api/distributor/history', [DistributorController::class, 'getHistory'], $auth);
-$router->post('/api/distributor/qa-sale', [DistributorController::class, 'simulateSale'], $auth);
+$router->post('/api/distributor/qa-sale', [DistributorController::class, 'simulateSale'], $superAdminOnly);
 $router->post('/api/distributor/request-payout', [DistributorController::class, 'requestPayout'], $auth);
 $router->get('/api/distributor/payouts', [DistributorController::class, 'getPayouts'], $auth);
 $router->get('/api/distributor/wallet', [DistributorController::class, 'getWallet'], $auth);
@@ -384,5 +384,6 @@ try {
     $router->dispatch();
 } catch (Throwable $e) {
     Logger::error('[Fatal] Unhandled exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-    Response::error($e->getMessage() ?: 'Internal Server Error', 500);
+    $msg = APP_ENV === 'production' ? 'Internal Server Error' : ($e->getMessage() ?: 'Internal Server Error');
+    Response::error($msg, 500);
 }

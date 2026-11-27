@@ -21,6 +21,8 @@ class Request
     public array $params = [];
     /** @var array{userId:int,role:string}|null Set by auth middleware */
     public ?array $user = null;
+    /** @var array<string,mixed>|null Set by subscription middleware */
+    public ?array $subscription = null;
 
     public function __construct()
     {
@@ -33,9 +35,7 @@ class Request
         } else {
             $this->path = $rawPath;
         }
-        $this->ip = $_SERVER['HTTP_X_FORWARDED_FOR']
-            ?? $_SERVER['REMOTE_ADDR']
-            ?? null;
+        $this->ip = self::resolveClientIp();
 
         // Raw body (read once)
         $this->rawBody = file_get_contents('php://input') ?: '';
@@ -123,5 +123,31 @@ class Request
             $headers['content_type'] = $_SERVER['CONTENT_TYPE'];
         }
         return $headers;
+    }
+
+    /**
+     * Resolve the client IP without blindly trusting spoofable X-Forwarded-For headers.
+     * Forwarded headers are only honored when REMOTE_ADDR is a local/private reverse proxy.
+     */
+    private static function resolveClientIp(): ?string
+    {
+        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? null;
+        $isTrustedProxy = is_string($remoteAddr) && $remoteAddr !== '' && filter_var(
+            $remoteAddr,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        ) === false;
+
+        if ($isTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            $parts = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']);
+            $candidate = trim($parts[0]);
+            if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+                return $candidate;
+            }
+        }
+
+        return is_string($remoteAddr) && filter_var($remoteAddr, FILTER_VALIDATE_IP) !== false
+            ? $remoteAddr
+            : $remoteAddr;
     }
 }

@@ -25,19 +25,13 @@ export function GoogleSignInButton({
         onSuccess: async (tokenResponse) => {
             setLoading(true);
             try {
-                // Exchange the access_token for a user info object from Google, then
-                // send the id_token to our backend. With the implicit flow we get
-                // an access token, so we fetch userinfo ourselves.
-                const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-                });
-                if (!infoRes.ok) throw new Error("Failed to get user info from Google.");
-                const userInfo = await infoRes.json();
+                if (!tokenResponse.access_token) {
+                    throw new Error("Google access token missing.");
+                }
 
-                // Send the verified email + name directly to our backend
+                // Send the verified Google OAuth access_token for server-side verification
                 const res = await api.post("/auth/google-login", {
-                    googleEmail: userInfo.email,
-                    name: userInfo.name || userInfo.email.split("@")[0],
+                    accessToken: tokenResponse.access_token,
                     distributorId,
                 });
 

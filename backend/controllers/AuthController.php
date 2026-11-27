@@ -320,19 +320,16 @@ class AuthController
     public function googleLogin(Request $req): void
     {
         $idToken = $req->body['idToken'] ?? null;
-        $googleEmail = $req->body['googleEmail'] ?? null;
-        $googleName = $req->body['name'] ?? null;
+        $accessToken = $req->body['accessToken'] ?? null;
         $distributorId = $req->body['distributorId'] ?? null;
 
         try {
-            if ($googleEmail) {
-                $email = strtolower(trim((string) $googleEmail));
-                $name = $googleName ?: explode('@', $email)[0];
-            } elseif ($idToken) {
-                // Verify Google ID token via tokeninfo endpoint (no SDK needed)
+            if ($idToken) {
                 [$email, $name] = self::verifyGoogleToken((string) $idToken);
+            } elseif ($accessToken) {
+                [$email, $name] = self::verifyGoogleAccessToken((string) $accessToken);
             } else {
-                Response::error('Either idToken or googleEmail is required', 400);
+                Response::error('Verified Google idToken or accessToken is required', 400);
             }
 
             // Admin check
@@ -435,60 +432,7 @@ class AuthController
 
     public function tempLogin(Request $req): void
     {
-        $email = strtolower(trim((string) ($req->body['email'] ?? '')));
-        $distributorId = $req->body['distributorId'] ?? null;
-
-        if (!$email)
-            Response::error('Email is required', 400);
-
-        $name = explode('@', $email)[0];
-        $user = Database::queryOne('SELECT * FROM `User` WHERE email = :e', [':e' => $email]);
-
-        if (!$user) {
-            $tempPassword = bin2hex(random_bytes(8)) . 'Aa1!';
-            $passwordHash = password_hash($tempPassword, PASSWORD_BCRYPT);
-            $referralCode = self::uniqueReferralCode($name, $email);
-            $now = date('Y-m-d H:i:s');
-
-            $id = Database::insert(
-                'INSERT INTO `User`
-                 (name, email, passwordHash, role, referralCode, walletBalance, first_login, distributorId, createdAt, updatedAt)
-                 VALUES (:name, :email, :hash, \'USER\', :code, 0, 1, :dist, :now1, :now2)',
-                [
-                    ':name' => $name,
-                    ':email' => $email,
-                    ':hash' => $passwordHash,
-                    ':code' => $referralCode,
-                    ':dist' => $distributorId ? (int) $distributorId : null,
-                    ':now1' => $now, ':now2' => $now,
-                ]
-            );
-            $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
-            AuditService::log('TEMP_REGISTER', (int) $user['id'], $req->ip, ['email' => $email]);
-        }
-
-        if ($user['isDisabled'])
-            Response::error('Your account has been suspended.', 403);
-
-        AuditService::log('TEMP_LOGIN', (int) $user['id'], $req->ip, ['email' => $email]);
-        $token = JwtHelper::generateToken((int) $user['id'], $user['role']);
-
-        Response::json([
-            'token' => $token,
-            'requiresPasswordChange' => (bool) $user['first_login'],
-            'first_login' => (bool) $user['first_login'],
-            'user' => [
-                'id' => (int) $user['id'],
-                'name' => $user['name'],
-                'email' => $user['email'],
-                'role' => $user['role'],
-                'referralCode' => $user['referralCode'],
-                'walletBalance' => (float) $user['walletBalance'],
-                'hasAdminAccess' => (bool) ($user['hasAdminAccess'] ?? false),
-                'userRights' => ConfigService::getEffectiveUserRights((int)$user['id'], (string)$user['role']),
-                'rolePermissions' => ConfigService::getEffectiveRolePermissions((int)$user['id'], (string)$user['role']),
-            ],
-        ]);
+        Response::error('Temporary passwordless login has been disabled.', 410);
     }
 
     public function me(Request $req): void
@@ -608,85 +552,108 @@ class AuthController
         Response::json([
             'valid' => true,
             'email' => $masked,
-            'fullEmail' => $email,
             'role' => $link['role'],
         ]);
     }
 
     public function forgotPassword(Request $req): void
     {
-        $email = (string) ($req->body['email'] ?? '');
         $newPassword = (string) ($req->body['newPassword'] ?? '');
-        $token = (string) ($req->body['token'] ?? '');
+        $token = trim((string) ($req->body['token'] ?? ''));
 
-        if (!$newPassword || (!$email && !$token)) {
-            Response::error('Email/token and new password are required', 400);
+        if (!$newPassword || !$token) {
+            Response::error('Reset token and new password are required', 400);
         }
-        if (strlen($newPassword) < 8)
+        if (strlen($newPassword) < 8) {
             Response::error('Password must be at least 8 characters', 400);
-
-        if ($token) {
-            $link = Database::queryOne(
-                'SELECT * FROM "SecurityLink" WHERE token = :t',
-                [':t' => $token]
-            );
-            if (!$link || $link['status'] !== 'ACTIVE' || strtotime($link['expiresAt']) < time()) {
-                Response::error('Invalid or expired reset link', 400);
-            }
-
-            $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-            $now = date('Y-m-d H:i:s');
-
-            if ($link['role'] === 'USER') {
-                Database::execute(
-                    'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
-                    [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
-                );
-                $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
-                if ($u) {
-                    self::syncDistributorPassword($u['email'], $newHash, $now);
-                    GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
-                }
-            } else {
-                Database::execute(
-                    'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
-                    [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
-                );
-            }
-
-            Database::execute(
-                'UPDATE "SecurityLink" SET status = \'USED\', usedAt = :now WHERE id = :id',
-                [':now' => $now, ':id' => $link['id']]
-            );
-            Response::json(['success' => true, 'message' => 'Password updated successfully via security link']);
         }
 
-        // Legacy email-based reset
+        $link = Database::queryOne(
+            'SELECT * FROM "SecurityLink" WHERE token = :t',
+            [':t' => $token]
+        );
+        if (!$link || $link['status'] !== 'ACTIVE' || strtotime($link['expiresAt']) < time()) {
+            Response::error('Invalid or expired reset link', 400);
+        }
+
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
         $now = date('Y-m-d H:i:s');
 
-        $user = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $email]);
-        if ($user) {
+        if ($link['role'] === 'USER') {
             Database::execute(
                 'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
-                [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
+                [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
             );
-            self::syncDistributorPassword($email, $newHash, $now);
-            AuditService::log('FORGOT_PASSWORD_RESET', (int) $user['id'], $req->ip, ['email' => $email]);
-            Response::json(['success' => true, 'message' => 'Password updated successfully']);
+            $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
+            if ($u) {
+                self::syncDistributorPassword($u['email'], $newHash, $now);
+                GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
+            }
+            AuditService::log('FORGOT_PASSWORD_RESET', (int) $link['userId'], $req->ip, ['method' => 'security_link']);
+        } else {
+            Database::execute(
+                'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
+                [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
+            );
+            AuditService::log('FORGOT_PASSWORD_RESET', null, $req->ip, ['method' => 'security_link', 'role' => $link['role']]);
         }
 
-        $dist = Database::queryOne('SELECT id FROM "Distributor" WHERE email = :e', [':e' => $email]);
-        if ($dist) {
+        Database::execute(
+            'UPDATE "SecurityLink" SET status = \'USED\', usedAt = :now WHERE id = :id',
+            [':now' => $now, ':id' => $link['id']]
+        );
+        Response::json(['success' => true, 'message' => 'Password updated successfully via security link']);
+    }
+
+    public function completePasswordReset(Request $req): void
+    {
+        $reqUser = $req->user;
+        $newPassword = (string) ($req->body['newPassword'] ?? '');
+
+        if (!$reqUser) {
+            Response::error('Unauthorized', 401);
+        }
+        if (strlen($newPassword) < 8) {
+            Response::error('Password must be at least 8 characters', 400);
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        $now = date('Y-m-d H:i:s');
+        $isDistributor = ($reqUser['role'] ?? '') === 'DISTRIBUTOR' || (int) $reqUser['userId'] < 0;
+
+        if ($isDistributor) {
+            $distId = (int) $reqUser['userId'] > 1000000
+                ? ((int) $reqUser['userId'] - 1000000)
+                : abs((int) $reqUser['userId']);
+            $dist = Database::queryOne('SELECT * FROM "Distributor" WHERE id = :id', [':id' => $distId]);
+            if (!$dist) {
+                Response::error('Account not found', 404);
+            }
             Database::execute(
                 'UPDATE "Distributor" SET passwordHash = :h, passwordResetRequired = 0, updatedAt = :now WHERE id = :id',
                 [':h' => $newHash, ':now' => $now, ':id' => $dist['id']]
             );
-            AuditService::log('FORGOT_PASSWORD_RESET', null, $req->ip, ['email' => $email, 'role' => 'DISTRIBUTOR']);
+            self::syncDistributorPassword($dist['email'], $newHash, $now);
+            AuditService::log('FORCE_PASSWORD_CHANGED', null, $req->ip, ['email' => $dist['email'], 'role' => 'DISTRIBUTOR']);
             Response::json(['success' => true, 'message' => 'Password updated successfully']);
         }
 
-        Response::error('Account not found', 404);
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => (int) $reqUser['userId']]);
+        if (!$user) {
+            Response::error('User not found', 404);
+        }
+
+        Database::execute(
+            'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
+            [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
+        );
+        self::syncDistributorPassword($user['email'], $newHash, $now);
+        if (!empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
+            GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+        }
+
+        AuditService::log('FORCE_PASSWORD_CHANGED', (int) $user['id'], $req->ip, ['email' => $user['email']]);
+        Response::json(['success' => true, 'message' => 'Password updated successfully']);
     }
 
     public function changePassword(Request $req): void
@@ -857,8 +824,13 @@ class AuthController
             Response::error('User not found. Please contact support if this is your first time.', 404);
         }
 
+        $reqUserId = (int) ($req->user['userId'] ?? 0);
+        if (!$reqUserId || $reqUserId !== (int) $user['id']) {
+            Response::error('Forbidden: You can only configure credentials for your own account.', 403);
+        }
+
         // Check if this user has already set credentials
-        if ($user['passwordResetRequired'] === 0 && $user['first_login'] === 0) {
+        if ((int) ($user['passwordResetRequired'] ?? 0) === 0 && (int) ($user['first_login'] ?? 0) === 0) {
             Response::error('This user has already set up credentials. Please log in instead.', 400);
         }
 
@@ -1025,7 +997,6 @@ class AuthController
         AuditService::log('FORGOT_OTP_REQUESTED', (int) $user['id'], $req->ip, ['email' => $email]);
         Response::json([
             'maskedEmail' => self::maskEmail($recoveryEmail),
-            'otp' => $otp,
         ]);
     }
 
@@ -1145,14 +1116,64 @@ class AuthController
         if (!isset($data['email'])) {
             throw new RuntimeException('Invalid Google token');
         }
+        if (isset($data['email_verified']) && !filter_var($data['email_verified'], FILTER_VALIDATE_BOOLEAN)) {
+            throw new RuntimeException('Google email is not verified');
+        }
 
-        // Optionally verify audience matches our CLIENT_ID
+        // Verify audience matches our CLIENT_ID when configured
         $clientId = GOOGLE_CLIENT_ID;
-        if ($clientId && isset($data['aud']) && $data['aud'] !== $clientId) {
+        if ($clientId && (($data['aud'] ?? '') !== $clientId)) {
             throw new RuntimeException('Google token audience mismatch');
         }
 
         return [strtolower($data['email']), $data['name'] ?? $data['email']];
+    }
+
+    /**
+     * Verify a Google OAuth2 access token server-side via Google's userinfo + tokeninfo endpoints.
+     * Returns [email, name].
+     */
+    private static function verifyGoogleAccessToken(string $accessToken): array
+    {
+        if (trim($accessToken) === '') {
+            throw new RuntimeException('Invalid Google access token');
+        }
+
+        // Verify token audience/scope via tokeninfo if GOOGLE_CLIENT_ID is configured
+        $clientId = GOOGLE_CLIENT_ID;
+        if ($clientId) {
+            $tiCh = curl_init('https://oauth2.googleapis.com/tokeninfo?access_token=' . urlencode($accessToken));
+            curl_setopt_array($tiCh, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+            $tiResp = curl_exec($tiCh);
+            $tiCode = curl_getinfo($tiCh, CURLINFO_HTTP_CODE);
+            curl_close($tiCh);
+            $tiData = json_decode((string) $tiResp, true) ?: [];
+            $aud = (string) ($tiData['aud'] ?? $tiData['azp'] ?? $tiData['issued_to'] ?? '');
+            if ($tiCode !== 200 || ($aud !== '' && $aud !== $clientId)) {
+                throw new RuntimeException('Google access token verification failed');
+            }
+        }
+
+        $ch = curl_init('https://www.googleapis.com/oauth2/v3/userinfo');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $accessToken],
+        ]);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($httpCode !== 200) {
+            throw new RuntimeException('Invalid Google access token');
+        }
+
+        $data = json_decode((string) $response, true);
+        if (!is_array($data) || empty($data['email']) || empty($data['email_verified'])) {
+            throw new RuntimeException('Unverified Google account email');
+        }
+
+        return [strtolower(trim((string) $data['email'])), (string) ($data['name'] ?? $data['email'])];
     }
 
     /**
@@ -1207,7 +1228,61 @@ class AuthController
             Response::error('No completed purchase found for this email. Please complete payment first.', 404);
         }
 
-        // 4. Generate a short-lived token for credential setup
+        $userRole = strtoupper((string) ($user['role'] ?? 'USER'));
+        if (in_array($userRole, ['ADMIN', 'SUPERADMIN', 'DISTRIBUTOR'], true)) {
+            Response::error('Please sign in through the standard login portal.', 403);
+        }
+
+        // Reject accounts that are already activated with a workspace domain ID and password
+        $hasDomainEmail = str_contains((string) ($user['email'] ?? ''), '@' . APP_DOMAIN)
+            || str_contains((string) ($user['email'] ?? ''), '@webmydrive.com');
+        $needsCreds = empty($user['passwordHash'])
+            || (int) ($user['passwordResetRequired'] ?? 0) === 1
+            || (int) ($user['first_login'] ?? 0) === 1
+            || !$hasDomainEmail;
+
+        if (!$needsCreds) {
+            Response::error('This account is already activated. Please log in instead.', 409);
+        }
+
+        $otpInput = trim((string) ($req->body['otp'] ?? ''));
+        $verifyEmail = (string) ($user['recoveryEmail'] ?: $email);
+
+        if ($otpInput === '') {
+            Database::execute(
+                "UPDATE \"SecurityLink\" SET status = 'USED' WHERE userId = :uid AND status = 'ACTIVE' AND role = 'ACTIVATE_OTP'",
+                [':uid' => $user['id']]
+            );
+            $otp = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+            $expiresAt = date('Y-m-d H:i:s', time() + 600);
+            Database::insert(
+                "INSERT INTO \"SecurityLink\" (userId, token, role, status, expiresAt)
+                 VALUES (:uid, :otp, 'ACTIVATE_OTP', 'ACTIVE', :exp)",
+                [':uid' => $user['id'], ':otp' => $otp, ':exp' => $expiresAt]
+            );
+            EmailService::sendOtpEmail($verifyEmail, (string) ($user['name'] ?: 'User'), $otp);
+            AuditService::log('ACTIVATE_OTP_REQUESTED', (int) $user['id'], $req->ip ?? null, ['email' => $email]);
+            Response::json([
+                'success' => true,
+                'requiresOtp' => true,
+                'maskedEmail' => self::maskEmail($verifyEmail),
+                'message' => 'Verification code sent to your email.',
+            ]);
+        }
+
+        $link = Database::queryOne(
+            "SELECT * FROM \"SecurityLink\" WHERE userId = :uid AND token = :otp AND role = 'ACTIVATE_OTP' AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1",
+            [':uid' => $user['id'], ':otp' => $otpInput]
+        );
+        if (!$link || strtotime((string) $link['expiresAt']) < time()) {
+            Response::error('Invalid or expired verification code.', 400);
+        }
+        Database::execute(
+            "UPDATE \"SecurityLink\" SET status = 'USED', usedAt = :now WHERE id = :id",
+            [':now' => date('Y-m-d H:i:s'), ':id' => $link['id']]
+        );
+
+        // 4. Generate a token after OTP ownership verification
         $token = JwtHelper::generateToken((int) $user['id'], $user['role'] ?? 'USER');
 
         Logger::info('[Auth] Activate lookup for: ' . $email);

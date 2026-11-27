@@ -158,14 +158,31 @@ class PaymentController
         $gstAmount      = round($discountedBase * 0.18, 2);
         $finalAmount    = round($discountedBase + $gstAmount, 2);
 
-        // Wallet deduction — check existing user's balance
+        // Wallet deduction — only allowed for authenticated user spending their own wallet
         $walletDeduction  = 0.0;
         $existingUserId   = null;
-        $existingUserRow  = Database::queryOne(
-            'SELECT id, walletBalance FROM `User` WHERE email = :e OR recoveryEmail = :re',
-            [':e' => $username, ':re' => $customerEmail]
-        );
-        if ($existingUserRow && $useWalletAmount > 0) {
+        if ($useWalletAmount > 0) {
+            $authToken = $req->bearerToken();
+            if (!$authToken) {
+                Response::error('Authentication required to use wallet balance.', 401);
+            }
+            try {
+                $tokenPayload = JwtHelper::decode($authToken);
+            } catch (RuntimeException $e) {
+                Response::error('Invalid session. Please sign in again.', 401);
+            }
+            $authUid  = (int) ($tokenPayload['userId'] ?? 0);
+            $authRole = strtoupper((string) ($tokenPayload['role'] ?? ''));
+            if ($authUid <= 0 || $authRole === 'DISTRIBUTOR') {
+                Response::error('Only authenticated user accounts can use wallet balance here.', 403);
+            }
+            $existingUserRow = Database::queryOne(
+                'SELECT id, walletBalance FROM `User` WHERE id = :id AND isDisabled = 0',
+                [':id' => $authUid]
+            );
+            if (!$existingUserRow) {
+                Response::error('Authenticated user account not found.', 404);
+            }
             $availableWallet = (float) $existingUserRow['walletBalance'];
             $walletDeduction = min($useWalletAmount, $availableWallet, $finalAmount);
             // Minimum chargeable via Zoho is ₹1; if partial deduction leaves < ₹1, cap deduction so ₹1 remains
@@ -228,7 +245,7 @@ class PaymentController
         AuditService::log('PAYMENT_SESSION_CREATED', null, $req->ip, [
             'referenceNumber' => $referenceNumber,
             'planId'          => $planId,
-            'amount'          => $amount,
+            'amount'          => $finalAmount,
         ]);
 
         // Create server-side Zoho payment session (required by widget)
@@ -677,28 +694,42 @@ class PaymentController
                 }
             }
 
-            // 5. Deduct wallet if used (strictly consistent inside transaction)
+            // 5. Deduct wallet if used (strictly consistent inside transaction + race guard)
             $walletDeduction = (float)($meta['walletDeduction'] ?? 0);
-            if ($walletDeduction > 0 && $userId > 0) {
-                $u = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id FOR UPDATE', [':id' => $userId]);
+            $walletTargetId  = !empty($meta['existingUserId']) ? (int) $meta['existingUserId'] : $userId;
+            if ($walletDeduction > 0 && $walletTargetId > 0) {
+                $u = Database::queryOne('SELECT walletBalance FROM `User` WHERE id = :id FOR UPDATE', [':id' => $walletTargetId]);
                 $currentBal = (float)($u['walletBalance'] ?? 0);
                 $actualDed = min($walletDeduction, $currentBal);
+                $expectedShortfall = (float) $checkout['amount'] - $actualDed;
+                if ($actualDed < ($walletDeduction - 0.01) && $paidAmount < ($expectedShortfall - 0.01)) {
+                    Database::rollback();
+                    Database::execute(
+                        'UPDATE `PendingCheckout` SET status=\'FAILED\', updatedAt=:now WHERE referenceNumber=:ref',
+                        [':now' => $now, ':ref' => $referenceNumber]
+                    );
+                    Logger::error("[ZohoWebhook] Wallet race detected for ref={$referenceNumber}: needed ₹{$walletDeduction}, available ₹{$currentBal}, paid ₹{$paidAmount}");
+                    return;
+                }
                 if ($actualDed > 0) {
                     $dedAffected = Database::execute(
                         'UPDATE `User` SET walletBalance = walletBalance - :amt, updatedAt = :now WHERE id = :id AND walletBalance >= :amt',
-                        [':amt' => $actualDed, ':now' => $now, ':id' => $userId]
+                        [':amt' => $actualDed, ':now' => $now, ':id' => $walletTargetId]
                     );
-                    if ($dedAffected > 0) {
-                        Database::insert(
-                            "INSERT INTO `WalletTransaction`
-                             (userId, amount, type, source, description, orderId, createdAt)
-                             VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, :now)",
-                            [':uid' => $userId, ':amt' => $actualDed,
-                             ':desc' => "Wallet used for order #{$orderId}",
-                             ':oid' => $orderId, ':now' => $now]
-                        );
-                        Logger::info("[ZohoWebhook] Wallet ₹{$actualDed} deducted from user {$userId} for order #{$orderId}");
+                    if ($dedAffected === 0) {
+                        Database::rollback();
+                        Logger::error("[ZohoWebhook] Concurrent wallet debit failed for ref={$referenceNumber}");
+                        return;
                     }
+                    Database::insert(
+                        "INSERT INTO `WalletTransaction`
+                         (userId, amount, type, source, description, orderId, createdAt)
+                         VALUES (:uid, :amt, 'DEBIT', 'SPEND', :desc, :oid, :now)",
+                        [':uid' => $walletTargetId, ':amt' => $actualDed,
+                         ':desc' => "Wallet used for order #{$orderId}",
+                         ':oid' => $orderId, ':now' => $now]
+                    );
+                    Logger::info("[ZohoWebhook] Wallet ₹{$actualDed} deducted from user {$walletTargetId} for order #{$orderId}");
                 }
             }
 
@@ -1301,7 +1332,7 @@ class PaymentController
                     u.storageUsed, u.storageLimit,
                     w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
                     p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
-                    p.priceYearlyINR, p.priceMonthlyINR
+                    p.priceYearlyINR, p.priceQuarterlyINR, p.priceMonthlyINR
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
@@ -1404,7 +1435,7 @@ class PaymentController
             "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
                     w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
                     p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
-                    p.priceYearlyINR, p.priceMonthlyINR
+                    p.priceYearlyINR, p.priceQuarterlyINR, p.priceMonthlyINR
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
@@ -1486,7 +1517,7 @@ class PaymentController
             ]
         );
 
-        $zohoBypass = defined('ZOHO_BYPASS') && ZOHO_BYPASS;
+        $zohoBypass = strtolower((string) env('ZOHO_BYPASS', 'false')) === 'true';
         if ($zohoBypass) {
             $paymentsSessionId = 'mock_session';
         } else {

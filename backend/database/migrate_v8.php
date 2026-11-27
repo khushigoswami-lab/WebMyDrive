@@ -5,4 +5,4 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../public/migrate_v8.php';
+require_once __DIR__ . '/scripts/migrate_v8.php';

@@ -36,6 +36,9 @@ export default function AccountActivatePage() {
   const { isDark, toggleTheme } = useTheme();
   const [email, setEmail] = useState("");
   const [finding, setFinding] = useState(false);
+  const [otpRequired, setOtpRequired] = useState(false);
+  const [otpMaskedEmail, setOtpMaskedEmail] = useState("");
+  const [otpInput, setOtpInput] = useState("");
   const [step, setStep] = useState<Step>("find");
   const [foundUser, setFoundUser] = useState<{ userId: number; token: string; email: string } | null>(null);
 
@@ -49,20 +52,34 @@ export default function AccountActivatePage() {
   const [saving, setSaving] = useState(false);
   const [finalCreds, setFinalCreds] = useState<{ email: string; password: string } | null>(null);
 
-  // ── Step 1: Find subscription by email ────────────────────────────────────
+  // ── Step 1: Find subscription by email (+ OTP ownership verification) ──────
   const handleFindSubscription = async () => {
     if (!email || !email.includes("@")) {
       return toast.error("Please enter a valid email address.");
     }
+    if (otpRequired && otpInput.trim().length < 6) {
+      return toast.error("Please enter the 6-digit verification code sent to your email.");
+    }
     setFinding(true);
     try {
+      const payload: Record<string, string> = { email: email.trim().toLowerCase() };
+      if (otpRequired && otpInput.trim()) {
+        payload.otp = otpInput.trim();
+      }
       const res = await fetch(getApiUrl("/auth/activate-lookup"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Subscription not found");
+
+      if (data.requiresOtp) {
+        setOtpRequired(true);
+        setOtpMaskedEmail(data.maskedEmail || email);
+        toast.success(`Verification code sent to ${data.maskedEmail || "your email"}.`);
+        return;
+      }
 
       // Store token and move to setup
       if (data.token) localStorage.setItem("token", data.token);
@@ -73,7 +90,7 @@ export default function AccountActivatePage() {
       setWmdIdInput(prefix);
       setTimeout(() => checkIdAvailability(prefix), 100);
       setStep("setup");
-      toast.success("Subscription found! Choose your credentials.");
+      toast.success("Subscription verified! Choose your credentials.");
     } catch (err: any) {
       toast.error(err.message || "No subscription found for this email.");
     } finally {
@@ -239,6 +256,7 @@ export default function AccountActivatePage() {
                     <Input
                       type="email"
                       value={email}
+                      disabled={otpRequired}
                       onChange={(e) => setEmail(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleFindSubscription()}
                       placeholder="name@company.com"
@@ -250,6 +268,32 @@ export default function AccountActivatePage() {
                     </p>
                   </div>
 
+                  {otpRequired && (
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
+                        6-Digit Verification Code ({otpMaskedEmail})
+                      </label>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otpInput}
+                        onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        onKeyDown={(e) => e.key === "Enter" && handleFindSubscription()}
+                        placeholder="Enter 6-digit OTP"
+                        className="h-12 rounded-xl border-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white focus:border-blue-500 text-sm font-mono tracking-widest"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { setOtpRequired(false); setOtpInput(""); }}
+                        className="text-xs text-blue-600 dark:text-blue-400 hover:underline mt-2 font-medium"
+                      >
+                        Change email address
+                      </button>
+                    </div>
+                  )}
+
                   <Button
                     onClick={handleFindSubscription}
                     disabled={finding}
@@ -258,12 +302,12 @@ export default function AccountActivatePage() {
                     {finding ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Searching Subscription Directory…</span>
+                        <span>{otpRequired ? "Verifying Code…" : "Searching Subscription Directory…"}</span>
                       </>
                     ) : (
                       <>
                         <Search className="w-4 h-4" />
-                        <span>Find My Subscription</span>
+                        <span>{otpRequired ? "Verify Code & Continue" : "Find My Subscription"}</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}

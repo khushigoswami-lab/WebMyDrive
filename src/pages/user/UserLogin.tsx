@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUser } from "@/contexts/UserContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { api } from "@/lib/api";
+import { api, getApiUrl } from "@/lib/api";
 import { toast } from "sonner";
 import { ThemeSwitch } from "@/components/ui/theme-switch";
 import { APP_DOMAIN } from "@/lib/api-config";
@@ -185,9 +185,7 @@ export default function Login() {
             const res = await api.post("/auth/forgot-otp-request", { wmdId: getLoginEmail() });
             if (res.noRecovery) { setForgotNoRecovery(true); return; }
             setForgotMaskedEmail(res.maskedEmail || "");
-            if (res.otp) {
-                toast.info(`Verification code: ${res.otp}`, { duration: 15000 });
-            }
+            toast.success("Verification code sent to your recovery email.");
             setForgotStep(2);
         } catch (err: any) {
             setError(err.message || "Account not found. Check your WebMyDrive ID.");
@@ -235,10 +233,22 @@ export default function Login() {
         if (newPassword !== confirmPassword) { setError("Passwords do not match."); triggerShake(); return; }
         setLoading(true);
         try {
-            await api.post("/auth/forgot-password", {
-                email: pendingLoginData?.user?.email,
-                newPassword,
+            const authToken = pendingLoginData?.token;
+            if (!authToken) {
+                throw new Error("Session expired. Please sign in again.");
+            }
+            const resp = await fetch(getApiUrl("/auth/complete-password-reset"), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${authToken}`,
+                },
+                body: JSON.stringify({ newPassword }),
             });
+            const errData = resp.ok ? null : await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                throw new Error(errData?.error || `Request failed with status ${resp.status}`);
+            }
             toast.success(isFirstLogin ? "Welcome! Password set. Logging you in…" : "Password updated successfully!");
             const { token, user, userToken: pendingUserToken } = pendingLoginData;
             finishLoginProcessing(token, user, user.role, pendingUserToken);

@@ -66,19 +66,24 @@ class Response
             }
         }
 
-        if (APP_ENV !== 'production' || $isSameOrigin || empty($allowedOrigins) || in_array($origin, $allowedOrigins, true)) {
-            $allowed = $origin ?: '*';
-        } else {
-            // Not in allowed list — don't set the header (browser will block)
-            $allowed = '';
+        $allowed = '';
+        if ($origin !== '') {
+            if ($isSameOrigin || (!empty($allowedOrigins) && in_array($origin, $allowedOrigins, true))) {
+                $allowed = $origin;
+            } elseif (APP_ENV !== 'production') {
+                $originHost = parse_url($origin, PHP_URL_HOST) ?: '';
+                if (in_array($originHost, ['localhost', '127.0.0.1'], true)) {
+                    $allowed = $origin;
+                }
+            }
         }
 
         if ($allowed !== '') {
             header("Access-Control-Allow-Origin: $allowed");
+            header('Access-Control-Allow-Credentials: true');
         }
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
         header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-        header('Access-Control-Allow-Credentials: true');
         header('Vary: Origin');
     }
 }

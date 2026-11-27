@@ -7,18 +7,15 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 
-$isCli = (php_sapi_name() === 'cli');
-if (!$isCli) {
-    $expected = 'WMD_MIGRATE_V8_ADMIN_RIGHTS';
-    $given    = $_GET['token'] ?? '';
-    if (!hash_equals($expected, $given)) {
-        http_response_code(403);
-        echo json_encode(['error' => 'Forbidden']);
-        exit;
-    }
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    echo json_encode(['error' => 'CLI only']);
+    exit;
 }
 
-define('BASE_PATH', dirname(__DIR__));
+if (!defined('BASE_PATH')) {
+    define('BASE_PATH', dirname(__DIR__, 2));
+}
 require_once BASE_PATH . '/config/env.php';
 require_once BASE_PATH . '/config/database.php';
 

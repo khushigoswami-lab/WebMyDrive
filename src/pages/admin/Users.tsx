@@ -631,18 +631,20 @@ export default function UsersPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
             <span>Sync Directory</span>
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSyncAllStorage}
-            disabled={syncingAllStorage || loading}
-            className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
-            title="Fetch real-time storage quotas from Google Workspace"
-          >
-            <HardDrive className={`w-3.5 h-3.5 ${syncingAllStorage ? "animate-spin text-primary" : "text-indigo-500"}`} />
-            <span>{syncingAllStorage ? "Syncing Storage..." : "Sync Live Storage"}</span>
-          </Button>
-          {can("users", "create") && (
+          {(isSuperAdmin || userRights?.canSyncGoogleWorkspace !== false) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSyncAllStorage}
+              disabled={syncingAllStorage || loading}
+              className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+              title="Fetch real-time storage quotas from Google Workspace"
+            >
+              <HardDrive className={`w-3.5 h-3.5 ${syncingAllStorage ? "animate-spin text-primary" : "text-indigo-500"}`} />
+              <span>{syncingAllStorage ? "Syncing Storage..." : "Sync Live Storage"}</span>
+            </Button>
+          )}
+          {can("users", "create") && (isSuperAdmin || userRights?.canCreateGoogleUser !== false) && (
             <Button
               size="sm"
               onClick={() => setShowAddUser(true)}
@@ -1018,14 +1020,16 @@ export default function UsersPage() {
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Mark as Renewed
                                 </DropdownMenuItem>
                               )}
-                              <DropdownMenuItem
-                                className="gap-2 text-xs cursor-pointer font-semibold text-indigo-600 focus:text-indigo-600"
-                                onClick={() => handleSyncStorage(user)}
-                                disabled={syncingStorageId === user.id}
-                              >
-                                <RefreshCw className={cn("w-3.5 h-3.5 text-indigo-600", syncingStorageId === user.id && "animate-spin")} />
-                                Sync Live Storage
-                              </DropdownMenuItem>
+                              {(isSuperAdmin || userRights?.canSyncGoogleWorkspace !== false) && (
+                                <DropdownMenuItem
+                                  className="gap-2 text-xs cursor-pointer font-semibold text-indigo-600 focus:text-indigo-600"
+                                  onClick={() => handleSyncStorage(user)}
+                                  disabled={syncingStorageId === user.id}
+                                >
+                                  <RefreshCw className={cn("w-3.5 h-3.5 text-indigo-600", syncingStorageId === user.id && "animate-spin")} />
+                                  Sync Live Storage
+                                </DropdownMenuItem>
+                              )}
                               {userRights?.canManageSharedDrives !== false && (
                                 <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => setUserSharedDrivesModal(user)}>
                                   <FolderOpen className="w-3.5 h-3.5 text-blue-500" /> View Shared Drives
@@ -1085,7 +1089,7 @@ export default function UsersPage() {
                             </DropdownMenuItem>
                           )}
 
-                          {isSuperAdmin && (
+                          {(isSuperAdmin || userRights?.canManageGoogleForwarding !== false) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setEmailForwardingModal(user)}>
                               <Forward className="w-3.5 h-3.5" /> Email Forwarding & CC/BCC
                             </DropdownMenuItem>
@@ -1118,7 +1122,7 @@ export default function UsersPage() {
 
                           <DropdownMenuSeparator />
 
-                          {userRights?.canSuspendUser !== false && can("users", "edit") && (
+                          {(isSuperAdmin || (userRights?.canSuspendUser !== false && userRights?.canSuspendGoogleUser !== false)) && can("users", "edit") && (
                             user.isDisabled ? (
                               <DropdownMenuItem className="text-emerald-600 focus:text-emerald-600 focus:bg-emerald-50 gap-2 text-xs cursor-pointer"
                                 onClick={() => handleAction(user, "activate")}>
@@ -1138,7 +1142,7 @@ export default function UsersPage() {
                             </DropdownMenuItem>
                           )}
 
-                          {userRights?.canDeleteUser !== false && can("users", "delete") && (
+                          {(isSuperAdmin || (userRights?.canDeleteUser !== false && userRights?.canDeleteGoogleUser !== false)) && can("users", "delete") && (
                             <>
                               <DropdownMenuSeparator />
                               {user.deletedAt ? (

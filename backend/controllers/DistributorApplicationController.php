@@ -253,8 +253,9 @@ class DistributorApplicationController
         if (!$row) Response::error('Not found', 404);
         $row['hasPanFile'] = !empty($row['panFilePath']) && file_exists($row['panFilePath']);
         $row['hasAadharFile'] = !empty($row['aadharFilePath']) && file_exists($row['aadharFilePath']);
+        $row['hasGstFile'] = !empty($row['gstFilePath']) && file_exists($row['gstFilePath']);
         // Never leak server paths to client
-        unset($row['panFilePath'], $row['aadharFilePath']);
+        unset($row['panFilePath'], $row['aadharFilePath'], $row['gstFilePath']);
         Response::json(['application' => $row]);
     }
 
@@ -354,16 +355,21 @@ class DistributorApplicationController
     {
         $id   = (int) ($req->params['id'] ?? 0);
         $type = (string) ($req->params['type'] ?? '');
-        if (!in_array($type, ['pan', 'aadhar'], true)) Response::error('Invalid file type', 400);
-        $row = Database::queryOne('SELECT panFilePath, aadharFilePath FROM "DistributorApplication" WHERE id = :id', [':id' => $id]);
+        if (!in_array($type, ['pan', 'aadhar', 'gst'], true)) Response::error('Invalid file type', 400);
+        $row = Database::queryOne('SELECT panFilePath, aadharFilePath, gstFilePath FROM "DistributorApplication" WHERE id = :id', [':id' => $id]);
         if (!$row) Response::error('Not found', 404);
-        $path = $type === 'pan' ? $row['panFilePath'] : $row['aadharFilePath'];
+        $path = match ($type) {
+            'pan'    => $row['panFilePath'],
+            'aadhar' => $row['aadharFilePath'],
+            'gst'    => $row['gstFilePath'],
+        };
         if (!$path || !file_exists($path)) Response::error('File not found', 404);
 
         $mime = mime_content_type($path) ?: 'application/octet-stream';
         header_remove('Content-Type');
+        header('X-Content-Type-Options: nosniff');
         header('Content-Type: ' . $mime);
-        header('Content-Disposition: inline; filename="' . basename($path) . '"');
+        header('Content-Disposition: attachment; filename="' . basename($path) . '"');
         header('Content-Length: ' . filesize($path));
         readfile($path);
         exit;

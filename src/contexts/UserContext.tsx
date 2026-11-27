@@ -54,6 +54,16 @@ export interface UserRights {
     canForceLogout?: boolean;
     canDeleteUser?: boolean;
 
+    // ── Google Workspace Master & Granular Rights ──
+    googleWorkspaceMasterEnabled?: boolean;
+    canCreateGoogleUser?: boolean;
+    canDeleteGoogleUser?: boolean;
+    canSuspendGoogleUser?: boolean;
+    canMoveGoogleOrgUnit?: boolean;
+    canSyncGoogleWorkspace?: boolean;
+    canManageGoogleForwarding?: boolean;
+    canConfigureGoogleConnection?: boolean;
+
     // ── Self-Service & Portal Privileges ──
     canManage2FA?: boolean;
     canChangePassword?: boolean;
