@@ -1909,12 +1909,10 @@ class UserController
             );
 
             if ($hasPaidOrder || $hasActiveWs || $hasActiveSub) {
-                $prevEmail = strtolower(trim((string) ($user['email'] ?? '')));
-                $hadDomainAccount = str_ends_with($prevEmail, '@' . strtolower(APP_DOMAIN)) || str_ends_with($prevEmail, '@webmydrive.com');
                 try {
                     if (GoogleWorkspaceService::userExists($webMyDriveId)) {
                         $googleSynced = GoogleWorkspaceService::updatePassword($webMyDriveId, $password);
-                    } elseif (!$hadDomainAccount) {
+                    } else {
                         $wsPlan = Database::queryOne(
                             'SELECT p.googleOrgUnit FROM `Workspace` w LEFT JOIN `Plan` p ON p.id = w.planId WHERE w.userId = :uid ORDER BY w.id DESC LIMIT 1',
                             [':uid' => $userId]

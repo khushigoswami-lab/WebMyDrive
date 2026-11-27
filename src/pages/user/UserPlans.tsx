@@ -407,6 +407,7 @@ export default function UserPlans() {
                 if (pollStopped) return;
                 try {
                     const res = await api.post("/user/confirm-upgrade", { orderId: initData.orderId });
+                    if (pollStopped || confirmedViaPoll) return;
                     if (res?.success) {
                         confirmedViaPoll = true;
                         pollStopped = true;
@@ -458,7 +459,7 @@ export default function UserPlans() {
                         if (refreshUser) await refreshUser();
                         return;
                     }
-                } catch {}
+                } catch { /* not paid */ }
                 if (result?.status !== "widget_closed" && result?.status !== "cancelled") {
                     toast.error("Payment not completed");
                 }
