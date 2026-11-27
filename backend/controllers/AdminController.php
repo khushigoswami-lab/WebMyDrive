@@ -8180,18 +8180,20 @@ class AdminController
     public function getGoogleConnection(Request $req): void
     {
         $credFile = GoogleWorkspaceService::getCredentialsFile();
-        $hasCreds = file_exists($credFile);
+        $hasCreds = GoogleWorkspaceService::hasCredentials();
+        $encrypted = GoogleWorkspaceService::isEncryptedCredentialsFile($credFile);
         $clientEmail = null;
         $projectId   = null;
         $clientId    = null;
 
         if ($hasCreds) {
-            $raw = @file_get_contents($credFile);
-            $parsed = $raw ? json_decode($raw, true) : null;
-            if (is_array($parsed)) {
+            try {
+                $parsed = GoogleWorkspaceService::loadAuthConfig();
                 $clientEmail = $parsed['client_email'] ?? null;
                 $projectId   = $parsed['project_id'] ?? null;
                 $clientId    = $parsed['client_id'] ?? null;
+            } catch (Throwable $e) {
+                Logger::warn('[AdminController] Unable to read Google credentials metadata: ' . $e->getMessage());
             }
         }
 
@@ -8203,6 +8205,7 @@ class AdminController
             'domain'          => $domain,
             'adminEmail'      => $adminEmail,
             'hasCredentials'  => $hasCreds,
+            'encrypted'       => $encrypted,
             'credentialsPath' => $credFile,
             'projectId'       => $projectId,
             'clientEmail'     => $clientEmail,
@@ -8230,21 +8233,13 @@ class AdminController
             Response::error('Only ' . GoogleWorkspaceService::PRIMARY_ADMIN_EMAIL . ' is allowed as the Google Workspace Admin account.', 403);
         }
 
-        // If new service account JSON is provided, validate and write it
+        // If new service account JSON is provided, validate and save encrypted (.enc)
         if ($credsJson !== '') {
             $parsed = json_decode($credsJson, true);
             if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
                 Response::error('Invalid Google Service Account JSON. Must contain client_email and private_key.', 400);
             }
-            $customCredPath = BASE_PATH . '/config/google_credentials.json';
-            file_put_contents($customCredPath, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-            @chmod($customCredPath, 0600);
-
-            $localGapiCred = BASE_PATH . '/google_api/credentials.json';
-            if (is_dir(dirname($localGapiCred))) {
-                @file_put_contents($localGapiCred, json_encode($parsed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-                @chmod($localGapiCred, 0600);
-            }
+            GoogleWorkspaceService::saveEncryptedCredentials($parsed);
         }
 
         // Update backend/.env with APP_DOMAIN and GOOGLE_ADMIN_EMAIL

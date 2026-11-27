@@ -54,8 +54,9 @@ define('DB_CHARSET',  env('DB_CHARSET', 'utf8mb4'));
 define('JWT_SECRET',         env('JWT_SECRET', 'default_secret'));
 define('JWT_EXPIRY',         (int) env('JWT_EXPIRY', 86400 * 7)); // 7 days in seconds
 
-// ── Google OAuth ──────────────────────────────────────────────────────────────
-define('GOOGLE_CLIENT_ID',   env('GOOGLE_CLIENT_ID', ''));
+// ── Google OAuth & Encrypted Credentials Key ──────────────────────────────────
+define('GOOGLE_CLIENT_ID',       env('GOOGLE_CLIENT_ID', ''));
+define('GOOGLE_CREDENTIALS_KEY', env('GOOGLE_CREDENTIALS_KEY', ''));
 
 // ── Zoho Payments ─────────────────────────────────────────────────────────────
 define('ZOHO_PAYMENTS_API_KEY',        env('ZOHO_PAYMENTS_API_KEY',        ''));

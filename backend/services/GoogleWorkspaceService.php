@@ -34,15 +34,167 @@ class GoogleWorkspaceService
     }
 
     public static function getCredentialsFile(): string {
-        $customPath = defined('BASE_PATH') ? BASE_PATH . '/config/google_credentials.json' : '';
-        if ($customPath && file_exists($customPath)) {
-            return $customPath;
+        $candidates = [
+            defined('BASE_PATH') ? dirname(BASE_PATH, 2) . '/secure_config/google_credentials.enc' : '',
+            '/home1/wmdadmin/secure_config/google_credentials.enc',
+            defined('BASE_PATH') ? BASE_PATH . '/config/google_credentials.enc' : '',
+            self::getApiBase() . '/credentials.enc',
+            defined('BASE_PATH') ? BASE_PATH . '/config/google_credentials.json' : '',
+            defined('BASE_PATH') ? BASE_PATH . '/google_api/credentials.json' : '',
+            self::getApiBase() . '/credentials.json',
+        ];
+        foreach ($candidates as $path) {
+            if ($path && file_exists($path)) {
+                return $path;
+            }
         }
-        $localGapi = defined('BASE_PATH') ? BASE_PATH . '/google_api/credentials.json' : '';
-        if ($localGapi && file_exists($localGapi)) {
-            return $localGapi;
+        return self::getEncryptedTargetPath();
+    }
+
+    public static function getEncryptedTargetPath(): string
+    {
+        if (defined('BASE_PATH')) {
+            $outsidePublicHtml = dirname(BASE_PATH, 2) . '/secure_config';
+            if (is_dir($outsidePublicHtml) && is_writable($outsidePublicHtml)) {
+                return $outsidePublicHtml . '/google_credentials.enc';
+            }
         }
-        return self::getApiBase() . '/credentials.json';
+        if (is_dir('/home1/wmdadmin/secure_config') && is_writable('/home1/wmdadmin/secure_config')) {
+            return '/home1/wmdadmin/secure_config/google_credentials.enc';
+        }
+        if (defined('BASE_PATH')) {
+            return BASE_PATH . '/config/google_credentials.enc';
+        }
+        return self::getApiBase() . '/credentials.enc';
+    }
+
+    public static function hasCredentials(): bool
+    {
+        $file = self::getCredentialsFile();
+        return $file !== '' && file_exists($file);
+    }
+
+    public static function isEncryptedCredentialsFile(?string $path = null): bool
+    {
+        $file = $path ?: self::getCredentialsFile();
+        if (!$file || !file_exists($file)) {
+            return false;
+        }
+        return str_ends_with($file, '.enc');
+    }
+
+    private static function getEncryptionKey(): string
+    {
+        $seed = (defined('GOOGLE_CREDENTIALS_KEY') && GOOGLE_CREDENTIALS_KEY !== '')
+            ? (string) GOOGLE_CREDENTIALS_KEY
+            : (defined('JWT_SECRET') ? (string) JWT_SECRET : '');
+        if ($seed === '' || $seed === 'default_secret') {
+            throw new RuntimeException('GOOGLE_CREDENTIALS_KEY is not configured for encrypting/decrypting Google credentials.');
+        }
+        return hash_hmac('sha256', 'wmd-google-service-account-v1', $seed, true);
+    }
+
+    /**
+     * Encrypt and save a Google Service Account JSON payload using AES-256-GCM,
+     * and remove legacy plaintext JSON copies from disk.
+     */
+    public static function saveEncryptedCredentials(array $parsed): string
+    {
+        if (!function_exists('openssl_encrypt')) {
+            throw new RuntimeException('OpenSSL extension is required for encrypted credentials.');
+        }
+        if (empty($parsed['client_email']) || empty($parsed['private_key'])) {
+            throw new RuntimeException('Invalid Google Service Account payload.');
+        }
+
+        $plaintext = json_encode($parsed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $key       = self::getEncryptionKey();
+        $iv        = random_bytes(12);
+        $tag       = '';
+        $ct        = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($ct === false) {
+            throw new RuntimeException('Failed to encrypt Google Service Account credentials.');
+        }
+
+        $envelope = json_encode([
+            'v'   => 1,
+            'alg' => 'aes-256-gcm',
+            'iv'  => base64_encode($iv),
+            'tag' => base64_encode($tag),
+            'ct'  => base64_encode($ct),
+        ], JSON_UNESCAPED_SLASHES);
+
+        $targetPath = self::getEncryptedTargetPath();
+        $dir = dirname($targetPath);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        if (file_put_contents($targetPath, $envelope, LOCK_EX) === false) {
+            throw new RuntimeException("Failed to write encrypted credentials file: {$targetPath}");
+        }
+        @chmod($targetPath, 0600);
+
+        // Purge plaintext copies if present
+        $plaintextPaths = array_filter([
+            defined('BASE_PATH') ? BASE_PATH . '/config/google_credentials.json' : '',
+            defined('BASE_PATH') ? BASE_PATH . '/google_api/credentials.json' : '',
+            self::getApiBase() . '/credentials.json',
+            self::getApiBase() . '/service-account.json',
+        ]);
+        foreach ($plaintextPaths as $plain) {
+            if ($plain && file_exists($plain)) {
+                @unlink($plain);
+            }
+        }
+
+        return $targetPath;
+    }
+
+    /**
+     * Decrypt (.enc) or read (.json fallback) the Service Account config array strictly in memory.
+     */
+    public static function loadAuthConfig(): array
+    {
+        $credFile = self::getCredentialsFile();
+        if (!$credFile || !file_exists($credFile)) {
+            throw new RuntimeException('Google Service Account credentials file not found on server.');
+        }
+
+        $raw = @file_get_contents($credFile);
+        if ($raw === false || trim($raw) === '') {
+            throw new RuntimeException('Google Service Account credentials file is empty or unreadable.');
+        }
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            throw new RuntimeException('Invalid Google Service Account credentials format.');
+        }
+
+        // Encrypted AES-256-GCM envelope
+        if (($decoded['alg'] ?? '') === 'aes-256-gcm' && isset($decoded['iv'], $decoded['tag'], $decoded['ct'])) {
+            $iv  = base64_decode((string) $decoded['iv'], true);
+            $tag = base64_decode((string) $decoded['tag'], true);
+            $ct  = base64_decode((string) $decoded['ct'], true);
+            if ($iv === false || $tag === false || $ct === false) {
+                throw new RuntimeException('Corrupt encrypted Google credentials encoding.');
+            }
+            $key   = self::getEncryptionKey();
+            $plain = openssl_decrypt($ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+            if ($plain === false) {
+                throw new RuntimeException('Failed to decrypt Google Service Account credentials (check GOOGLE_CREDENTIALS_KEY).');
+            }
+            $parsed = json_decode($plain, true);
+            if (!is_array($parsed) || empty($parsed['client_email']) || empty($parsed['private_key'])) {
+                throw new RuntimeException('Decrypted Google credentials JSON is invalid.');
+            }
+            return $parsed;
+        }
+
+        // Legacy plaintext JSON fallback
+        if (empty($decoded['client_email']) || empty($decoded['private_key'])) {
+            throw new RuntimeException('Google Service Account JSON is missing required fields.');
+        }
+        return $decoded;
     }
 
     public const PRIMARY_ADMIN_EMAIL = 'admin@webmydrive.com';
@@ -80,7 +232,7 @@ class GoogleWorkspaceService
         $subject = $subjectEmail ?? self::getAdminEmail();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setAuthConfig(self::loadAuthConfig());
         $client->setScopes(self::SCOPES);
         $client->setSubject($subject);
         return new Google_Service_Directory($client);
@@ -91,7 +243,7 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setAuthConfig(self::loadAuthConfig());
         $client->setScopes([$writeAccess ? self::DRIVE_FULL_SCOPE : self::DRIVE_SCOPE]);
         $client->setSubject($userEmail);
         return new Google_Service_Drive($client);
@@ -102,7 +254,7 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setAuthConfig(self::loadAuthConfig());
         $client->setScopes([self::DRIVE_FULL_SCOPE]);
         $client->setSubject($adminEmail ?: self::getAdminEmail());
         return new Google_Service_Drive($client);
@@ -113,7 +265,7 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setAuthConfig(self::loadAuthConfig());
         $client->setScopes([
             self::GMAIL_SETTINGS_BASIC,
             self::GMAIL_SETTINGS_SHARING,
@@ -127,7 +279,7 @@ class GoogleWorkspaceService
         self::boot();
         $client = new Google_Client();
         $client->setApplicationName('WebMyDrive');
-        $client->setAuthConfig(self::getCredentialsFile());
+        $client->setAuthConfig(self::loadAuthConfig());
         $client->setScopes([self::GMAIL_SEND]);
         $client->setSubject($senderEmail ?: self::getAdminEmail());
         return new Google_Service_Gmail($client);
@@ -135,7 +287,7 @@ class GoogleWorkspaceService
 
     public static function canSendEmail(): bool
     {
-        return file_exists(self::getCredentialsFile())
+        return self::hasCredentials()
             && file_exists(self::getApiBase() . '/vendor/autoload.php');
     }
 
@@ -1247,7 +1399,7 @@ class GoogleWorkspaceService
             self::boot();
             $client = new Google_Client();
             $client->setApplicationName('WebMyDrive');
-            $client->setAuthConfig(self::getCredentialsFile());
+            $client->setAuthConfig(self::loadAuthConfig());
             $client->setScopes(['https://www.googleapis.com/auth/admin.directory.user']);
             $client->setSubject(self::getAdminEmail());
             $service = new Google_Service_Directory($client);
@@ -2058,9 +2210,8 @@ class GoogleWorkspaceService
     {
         try {
             self::boot();
-            $credFile = self::getCredentialsFile();
-            if (!file_exists($credFile)) {
-                return ['connected' => false, 'error' => 'Service account credentials.json file not found on server.'];
+            if (!self::hasCredentials()) {
+                return ['connected' => false, 'error' => 'Service account credentials file not found on server.'];
             }
 
             $targetDomain = $domain ?: (defined('APP_DOMAIN') ? APP_DOMAIN : 'webmydrive.com');
@@ -2074,7 +2225,7 @@ class GoogleWorkspaceService
 
             $client = new Google_Client();
             $client->setApplicationName('WebMyDrive');
-            $client->setAuthConfig($credFile);
+            $client->setAuthConfig(self::loadAuthConfig());
             $client->setScopes(['https://www.googleapis.com/auth/admin.directory.user']);
             $client->setSubject($targetAdmin);
 

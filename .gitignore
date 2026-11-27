@@ -54,6 +54,8 @@ backend/database/dev.db
 
 # Google API Credentials & Service Account Secrets
 backend/google_api/
+backend/config/google_credentials*
+*.enc
 credentials.json
 *.pem
 *.key
