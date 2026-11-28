@@ -38,6 +38,7 @@ const MODULE_OPTIONS: { key: string; label: string; description: string }[] = [
   { key: "changePlan",              label: "Change Plan",              description: "Manually change a user's subscription plan" },
   { key: "plans",                   label: "Subscription Plans",       description: "Manage subscription plans and storage tiers" },
   { key: "orders",                  label: "Orders & Billing",         description: "View customer billing transactions and order logs" },
+  { key: "invoices",                label: "Invoices",                 description: "View, create, edit, and manage customer invoices" },
   { key: "referralEngine",          label: "Referral Engine",          description: "Configure referral reward rates and vanity codes" },
   { key: "vouchers",                label: "Vouchers & Promos",        description: "Create and manage promotional discount vouchers" },
   { key: "distributors",            label: "Distributors",             description: "View and manage distributor partner accounts" },

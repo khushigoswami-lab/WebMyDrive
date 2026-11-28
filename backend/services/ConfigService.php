@@ -177,7 +177,14 @@ class ConfigService
 
     public static function getRolePermissions(): array
     {
-        return self::getConfig('ROLE_PERMISSIONS', self::defaultRolePermissions());
+        $defaults = self::defaultRolePermissions();
+        $stored   = self::getConfig('ROLE_PERMISSIONS', $defaults);
+        if (isset($defaults['ADMIN']) && is_array($stored['ADMIN'] ?? null)) {
+            $stored['ADMIN'] = array_merge($defaults['ADMIN'], $stored['ADMIN']);
+        } elseif (!isset($stored['ADMIN']) && isset($defaults['ADMIN'])) {
+            $stored['ADMIN'] = $defaults['ADMIN'];
+        }
+        return $stored;
     }
 
     public static function defaultUserRightsConfig(): array

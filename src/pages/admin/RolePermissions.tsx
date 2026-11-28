@@ -14,6 +14,7 @@ const MODULES: { key: ModuleKey; label: string; description: string }[] = [
   { key: "googleUsers",             label: "Google Workspace Users",   description: "View, suspend, delete Google org users" },
   { key: "plans",                   label: "Plans",                    description: "Manage subscription plans" },
   { key: "orders",                  label: "Orders",                   description: "View billing and order history" },
+  { key: "invoices",                label: "Invoices",                 description: "View, create, edit, and manage customer invoices" },
   { key: "referralEngine",          label: "Referral Engine",          description: "Configure referral rewards and rules" },
   { key: "vouchers",                label: "Vouchers",                 description: "Create and manage discount vouchers" },
   { key: "distributors",            label: "Distributors",             description: "View and manage distributor partners" },
@@ -38,7 +39,7 @@ type AdminPerms = Record<ModuleKey, PermLevel>;
 
 const DEFAULT_ADMIN: AdminPerms = {
   dashboard: "full", users: "limited", googleUsers: "limited",
-  plans: "read", orders: "read", referralEngine: "read",
+  plans: "read", orders: "read", invoices: "full", referralEngine: "read",
   vouchers: "full", distributors: "limited", distributorApplications: "full",
   distributorPayouts: "full", importUsers: "limited", assignDistributor: "full",
   auditLogs: "read", settings: "none", changePlan: "none", renewals: "full",
