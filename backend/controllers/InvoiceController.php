@@ -457,6 +457,26 @@ class InvoiceController
         $userCacheByName = [];
         $batchInvoiceKeys = [];
         $hasCompanyNameCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'companyName'"));
+        $hasDeletedAtCol   = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'deletedAt'"));
+        $activeUserCond     = $hasDeletedAtCol ? ' AND deletedAt IS NULL' : '';
+        $activeUserJoinCond = $hasDeletedAtCol ? ' AND u.deletedAt IS NULL' : '';
+
+        $hasMappedColumn = static function (array $aliases, ?string $fieldKey = null) use ($headerMap, $columnMap): bool {
+            if ($fieldKey !== null && array_key_exists($fieldKey, $columnMap)) {
+                $idx = $columnMap[$fieldKey];
+                return is_int($idx) && $idx >= 0;
+            }
+            foreach ($aliases as $alias) {
+                if (isset($headerMap[$alias])) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        $emailAliases       = ['email', 'useremail', 'customeremail', 'displayemail', 'billingemail', 'clientemail', 'mail'];
+        $userIdAliases      = ['userid', 'uid', 'customerid'];
+        $csvHasEmailOrIdCol = $hasMappedColumn($emailAliases, 'email') || $hasMappedColumn($userIdAliases, 'userId');
 
         $parseAmount = static function (string $raw): float {
             if ($raw === '') {
@@ -505,88 +525,114 @@ class InvoiceController
             $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
             $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
             $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
-            $userEmail   = $getVal(['email', 'useremail', 'customeremail', 'displayemail', 'billingemail', 'clientemail', 'mail'], 'email');
+            $userEmail   = $getVal($emailAliases, 'email');
             $custName    = $getVal(['customername', 'companyname', 'company', 'clientname', 'client', 'name', 'account', 'organization', 'username'], 'customerName');
-            $rowUid      = $getVal(['userid', 'uid', 'customerid'], 'userId');
+            $rowUid      = $getVal($userIdAliases, 'userId');
             $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate', 'expirydate', 'duedate'], 'renewalDate');
             $currency    = strtoupper($getVal(['currency'], 'currency')) ?: 'INR';
 
-            // Determine user:
-            // - When userMode === 'csv', resolve from CSV userId/email/customerName first and only fall back to targetUserId/fallbackUserId if row has none.
-            // - Otherwise: targetUserId > row userId > email/displayEmail/recoveryEmail/alias > company/name > fallbackUserId.
-            $uid = ($userMode === 'csv') ? 0 : $targetUserId;
-            if (!$uid && $rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
-                $candidateId = (int) $rowUid;
-                if (!array_key_exists($candidateId, $userCacheById)) {
-                    $foundById = Database::queryOne('SELECT id FROM `User` WHERE id = :id LIMIT 1', [':id' => $candidateId]);
-                    $userCacheById[$candidateId] = $foundById ? (int) $foundById['id'] : 0;
-                }
-                $uid = $userCacheById[$candidateId];
-            }
-            if (!$uid && $userEmail !== '') {
-                $emailCandidates = array_filter(array_map('trim', preg_split('/[,;\s]+/', $userEmail) ?: []));
-                foreach ($emailCandidates as $candidateEmail) {
-                    $emailKey = strtolower($candidateEmail);
-                    if (!array_key_exists($emailKey, $userCacheByEmail)) {
-                        $foundUser = Database::queryOne(
-                            'SELECT id FROM `User`
-                             WHERE LOWER(TRIM(email)) = LOWER(:e1)
-                                OR LOWER(TRIM(displayEmail)) = LOWER(:e2)
-                                OR LOWER(TRIM(recoveryEmail)) = LOWER(:e3)
-                             LIMIT 1',
-                            [':e1' => $candidateEmail, ':e2' => $candidateEmail, ':e3' => $candidateEmail]
+            // Determine user with strict active-account priority:
+            // - Only route directly to $targetUserId / $fallbackUserId when:
+            //   (a) $userMode === 'force_target', OR
+            //   (b) $userMode === 'target' AND the CSV has no email/userId columns at all, OR
+            //   (c) the row itself has no explicit identifier ($rowUid === '' && $userEmail === '' && $custName === '').
+            // - Otherwise resolve ONLY the explicit CSV identifier against active accounts
+            //   (never silently falling back to $targetUserId / $fallbackUserId or matching soft-deleted rows).
+            $uid = 0;
+            $hasRowIdentifier = ($rowUid !== '' || $userEmail !== '' || $custName !== '');
+
+            if ($userMode === 'force_target' || ($userMode === 'target' && !$csvHasEmailOrIdCol) || !$hasRowIdentifier) {
+                $uid = $targetUserId > 0 ? $targetUserId : $fallbackUserId;
+            } else {
+                if ($rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
+                    $candidateId = (int) $rowUid;
+                    if (!array_key_exists($candidateId, $userCacheById)) {
+                        $foundById = Database::queryOne(
+                            "SELECT id FROM `User` WHERE id = :id{$activeUserCond} LIMIT 1",
+                            [':id' => $candidateId]
                         );
-                        if (!$foundUser) {
-                            $aliasRow = Database::queryOne(
-                                'SELECT userId FROM `UserAlias` WHERE LOWER(TRIM(aliasEmail)) = LOWER(:a) LIMIT 1',
-                                [':a' => $candidateEmail]
-                            );
-                            if ($aliasRow) {
-                                $foundUser = ['id' => $aliasRow['userId']];
-                            }
-                        }
-                        if (!$foundUser && !str_contains($candidateEmail, '@')) {
+                        $userCacheById[$candidateId] = $foundById ? (int) $foundById['id'] : 0;
+                    }
+                    $uid = $userCacheById[$candidateId];
+                }
+
+                if (!$uid && $userEmail !== '') {
+                    $emailCandidates = array_filter(array_map('trim', preg_split('/[,;\s]+/', $userEmail) ?: []));
+                    foreach ($emailCandidates as $candidateEmail) {
+                        $emailKey = strtolower($candidateEmail);
+                        if (!array_key_exists($emailKey, $userCacheByEmail)) {
+                            // Strict separate priority steps (never combine email/displayEmail/recoveryEmail with OR):
+                            // Step 1: exact primary email match (active user)
                             $foundUser = Database::queryOne(
-                                'SELECT id FROM `User` WHERE LOWER(email) LIKE LOWER(:prefix) LIMIT 1',
-                                [':prefix' => $candidateEmail . '@%']
+                                "SELECT id FROM `User` WHERE LOWER(TRIM(email)) = LOWER(:e){$activeUserCond} LIMIT 1",
+                                [':e' => $candidateEmail]
+                            );
+
+                            // Step 2: exact displayEmail match (active user)
+                            if (!$foundUser) {
+                                $foundUser = Database::queryOne(
+                                    "SELECT id FROM `User` WHERE LOWER(TRIM(displayEmail)) = LOWER(:e){$activeUserCond} LIMIT 1",
+                                    [':e' => $candidateEmail]
+                                );
+                            }
+
+                            // Step 3: UserAlias joined to active User
+                            if (!$foundUser) {
+                                $foundUser = Database::queryOne(
+                                    "SELECT u.id
+                                     FROM `UserAlias` a
+                                     JOIN `User` u ON u.id = a.userId
+                                     WHERE LOWER(TRIM(a.aliasEmail)) = LOWER(:a){$activeUserJoinCond}
+                                     LIMIT 1",
+                                    [':a' => $candidateEmail]
+                                );
+                            }
+
+                            // Step 4 (only if steps 1-3 missed): exact recoveryEmail match (active user)
+                            if (!$foundUser) {
+                                $foundUser = Database::queryOne(
+                                    "SELECT id FROM `User` WHERE LOWER(TRIM(recoveryEmail)) = LOWER(:e){$activeUserCond} LIMIT 1",
+                                    [':e' => $candidateEmail]
+                                );
+                            }
+
+                            // Step 5 (only if no '@'): email prefix match (active user)
+                            if (!$foundUser && !str_contains($candidateEmail, '@')) {
+                                $foundUser = Database::queryOne(
+                                    "SELECT id FROM `User` WHERE LOWER(email) LIKE LOWER(:prefix){$activeUserCond} LIMIT 1",
+                                    [':prefix' => $candidateEmail . '@%']
+                                );
+                            }
+
+                            $userCacheByEmail[$emailKey] = $foundUser ? (int) $foundUser['id'] : 0;
+                        }
+                        if ($userCacheByEmail[$emailKey] > 0) {
+                            $uid = $userCacheByEmail[$emailKey];
+                            break;
+                        }
+                    }
+                }
+
+                // Only resolve by customer name when no explicit email or userId was provided on the row
+                if (!$uid && $userEmail === '' && $rowUid === '' && $custName !== '') {
+                    $nameKey = strtolower($custName);
+                    if (!array_key_exists($nameKey, $userCacheByName)) {
+                        $foundByName = null;
+                        if ($hasCompanyNameCol) {
+                            $foundByName = Database::queryOne(
+                                "SELECT id FROM `User` WHERE LOWER(TRIM(companyName)) = LOWER(:c){$activeUserCond} LIMIT 1",
+                                [':c' => $custName]
                             );
                         }
-                        $userCacheByEmail[$emailKey] = $foundUser ? (int) $foundUser['id'] : 0;
+                        if (!$foundByName) {
+                            $foundByName = Database::queryOne(
+                                "SELECT id FROM `User` WHERE LOWER(TRIM(name)) = LOWER(:c){$activeUserCond} LIMIT 1",
+                                [':c' => $custName]
+                            );
+                        }
+                        $userCacheByName[$nameKey] = $foundByName ? (int) $foundByName['id'] : 0;
                     }
-                    if ($userCacheByEmail[$emailKey] > 0) {
-                        $uid = $userCacheByEmail[$emailKey];
-                        break;
-                    }
-                }
-            }
-            if (!$uid && $custName !== '') {
-                $nameKey = strtolower($custName);
-                if (!array_key_exists($nameKey, $userCacheByName)) {
-                    $foundByName = $hasCompanyNameCol
-                        ? Database::queryOne(
-                            'SELECT id FROM `User`
-                             WHERE LOWER(TRIM(companyName)) = LOWER(:c1)
-                                OR LOWER(TRIM(name)) = LOWER(:c2)
-                             LIMIT 1',
-                            [':c1' => $custName, ':c2' => $custName]
-                        )
-                        : Database::queryOne(
-                            'SELECT id FROM `User`
-                             WHERE LOWER(TRIM(name)) = LOWER(:c1)
-                             LIMIT 1',
-                            [':c1' => $custName]
-                        );
-                    $userCacheByName[$nameKey] = $foundByName ? (int) $foundByName['id'] : 0;
-                }
-                $uid = $userCacheByName[$nameKey];
-            }
-            if (!$uid) {
-                if ($userMode === 'csv') {
-                    if ($rowUid === '' && $userEmail === '' && $custName === '') {
-                        $uid = $targetUserId > 0 ? $targetUserId : $fallbackUserId;
-                    }
-                } elseif ($fallbackUserId > 0) {
-                    $uid = $fallbackUserId;
+                    $uid = $userCacheByName[$nameKey];
                 }
             }
 

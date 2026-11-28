@@ -31,6 +31,7 @@ import {
   FileSpreadsheet,
   X,
   Paperclip,
+  Trash2,
 } from "lucide-react";
 import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { toast } from "sonner";
@@ -115,6 +116,8 @@ export default function UserTransactionsModal({
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "PENDING">("ALL");
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [attachingId, setAttachingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
 
   // Per-row attachment upload ref
@@ -408,11 +411,13 @@ export default function UserTransactionsModal({
       setStatusFilter("ALL");
       setCsvImportResult(null);
       setPendingCsvFile(null);
+      setShowAddModal(false);
       fetchInvoices();
     } else {
       setInvoices([]);
       setCsvImportResult(null);
       setPendingCsvFile(null);
+      setShowAddModal(false);
     }
   }, [open, user?.id]);
 
@@ -462,6 +467,76 @@ export default function UserTransactionsModal({
       toast.error(err.message || "Could not download invoice attachment");
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleDeleteInvoice = async (inv: InvoiceRecord) => {
+    const label = inv.invoiceNumber || `#${inv.id}`;
+    if (
+      !window.confirm(
+        `Delete invoice ${label} for ${user?.email || user?.name || "this user"}? This action cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId(inv.id);
+    try {
+      await api.delete(`/admin/invoices/${inv.id}`);
+      setInvoices((prev) => prev.filter((item) => item.id !== inv.id));
+      toast.success(`Invoice ${label} deleted`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete invoice");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleDeleteFiltered = async () => {
+    if (filteredInvoices.length === 0 || bulkDeleting) return;
+    const count = filteredInvoices.length;
+    const userLabel = user?.email || user?.name || "this user";
+    if (
+      !window.confirm(
+        `Delete all ${count} shown invoice(s) for ${userLabel}? This action cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    let deletedCount = 0;
+    const deletedIds = new Set<number>();
+    const failedMessages: string[] = [];
+
+    try {
+      for (const inv of filteredInvoices) {
+        try {
+          await api.delete(`/admin/invoices/${inv.id}`);
+          deletedIds.add(inv.id);
+          deletedCount++;
+        } catch (err: any) {
+          failedMessages.push(
+            `${inv.invoiceNumber || `#${inv.id}`}: ${err?.message || "Failed"}`
+          );
+        }
+      }
+
+      if (deletedIds.size > 0) {
+        setInvoices((prev) => prev.filter((item) => !deletedIds.has(item.id)));
+      }
+
+      if (failedMessages.length === 0) {
+        toast.success(`Deleted ${deletedCount} invoice(s)`);
+      } else if (deletedCount > 0) {
+        toast.warning(
+          `Deleted ${deletedCount} invoice(s), ${failedMessages.length} failed: ${failedMessages[0]}`
+        );
+      } else {
+        toast.error(failedMessages[0] || "Failed to delete invoices");
+      }
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -526,8 +601,12 @@ export default function UserTransactionsModal({
   if (!user) return null;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-6xl w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => !v && !showAddModal && !pendingCsvFile && onClose()}
+      >
+        <DialogContent className="max-w-6xl w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
         {/* Header */}
         <DialogHeader className="p-6 pb-4 border-b border-border bg-surface-2/30 shrink-0">
           <div className="flex items-start justify-between gap-4 pr-8">
@@ -646,7 +725,7 @@ export default function UserTransactionsModal({
             </div>
           </div>
 
-          {/* Action Buttons: Add Manual Invoice + Upload CSV + Sample CSV */}
+          {/* Action Buttons: Delete All/Filtered + Sample CSV + Upload CSV + Add Invoice */}
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <input
               type="file"
@@ -658,10 +737,37 @@ export default function UserTransactionsModal({
             <input
               type="file"
               ref={csvFileRef}
-              accept=".csv"
+              accept=".csv,text/csv,application/vnd.ms-excel"
               className="hidden"
               onChange={handleCsvFileSelect}
             />
+
+            {filteredInvoices.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={bulkDeleting || loading || deletingId !== null}
+                onClick={handleDeleteFiltered}
+                className="h-8 px-2.5 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive cursor-pointer"
+                title={
+                  filteredInvoices.length === invoices.length
+                    ? `Delete all ${filteredInvoices.length} shown invoice(s)`
+                    : `Delete ${filteredInvoices.length} filtered invoice(s)`
+                }
+              >
+                {bulkDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {filteredInvoices.length === invoices.length
+                    ? `Delete All (${filteredInvoices.length})`
+                    : `Delete Filtered (${filteredInvoices.length})`}
+                </span>
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -945,44 +1051,70 @@ export default function UserTransactionsModal({
                             const hasAttachment = Boolean(inv.hasAttachment);
                             const isRowDownloading = downloadingId === inv.id;
                             const isRowAttaching = attachingId === inv.id;
+                            const isRowDeleting = deletingId === inv.id;
+                            const rowBusy = isRowDownloading || isRowAttaching || isRowDeleting || bulkDeleting;
+
+                            const deleteBtn = (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleDeleteInvoice(inv)}
+                                disabled={rowBusy}
+                                className="h-7 w-7 p-0 border-border text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all cursor-pointer"
+                                title={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
+                                aria-label={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
+                              >
+                                {isRowDeleting ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3 h-3" />
+                                )}
+                              </Button>
+                            );
 
                             if (!isManual) {
                               return (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleDownloadPdf(inv)}
-                                  disabled={isRowDownloading}
-                                  className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                  title="Download official GST tax invoice PDF"
-                                >
-                                  {isRowDownloading ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Download className="w-3 h-3" />
-                                  )}
-                                  <span>PDF</span>
-                                </Button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleDownloadPdf(inv)}
+                                    disabled={rowBusy}
+                                    className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                    title="Download official GST tax invoice PDF"
+                                  >
+                                    {isRowDownloading ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Download className="w-3 h-3" />
+                                    )}
+                                    <span>PDF</span>
+                                  </Button>
+                                  {deleteBtn}
+                                </div>
                               );
                             }
 
                             if (!hasAttachment) {
                               return (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => triggerAttachFile(inv.id)}
-                                  disabled={isRowAttaching}
-                                  className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                  title="Attach PDF or receipt image"
-                                >
-                                  {isRowAttaching ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Paperclip className="w-3 h-3" />
-                                  )}
-                                  <span>Attach</span>
-                                </Button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => triggerAttachFile(inv.id)}
+                                    disabled={rowBusy}
+                                    className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                    title="Attach PDF or receipt image"
+                                  >
+                                    {isRowAttaching ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Paperclip className="w-3 h-3" />
+                                    )}
+                                    <span>Attach</span>
+                                  </Button>
+                                  {deleteBtn}
+                                </div>
                               );
                             }
 
@@ -992,7 +1124,7 @@ export default function UserTransactionsModal({
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleDownloadPdf(inv)}
-                                  disabled={isRowDownloading || isRowAttaching}
+                                  disabled={rowBusy}
                                   className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
                                   title="Download invoice attachment"
                                 >
@@ -1007,7 +1139,7 @@ export default function UserTransactionsModal({
                                   size="sm"
                                   variant="outline"
                                   onClick={() => triggerAttachFile(inv.id)}
-                                  disabled={isRowAttaching}
+                                  disabled={rowBusy}
                                   className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
                                   title="Replace attachment"
                                   aria-label="Replace attachment"
@@ -1018,6 +1150,7 @@ export default function UserTransactionsModal({
                                     <Paperclip className="w-3 h-3" />
                                   )}
                                 </Button>
+                                {deleteBtn}
                               </div>
                             );
                           })()}
@@ -1041,6 +1174,7 @@ export default function UserTransactionsModal({
           </Button>
         </div>
       </DialogContent>
+      </Dialog>
 
       {/* Manual Add Invoice Dialog */}
       <Dialog open={showAddModal} onOpenChange={(v) => !v && !submittingInvoice && setShowAddModal(false)}>
@@ -1232,6 +1366,6 @@ export default function UserTransactionsModal({
         onClose={() => !uploadingCsv && setPendingCsvFile(null)}
         onConfirm={handleConfirmCsvImport}
       />
-    </Dialog>
+    </>
   );
 }

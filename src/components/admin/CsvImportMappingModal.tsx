@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
   FileSpreadsheet,
   Loader2,
@@ -462,7 +463,12 @@ export default function CsvImportMappingModal({
                   .filter(Boolean)
               : []
           );
-          setUserMode(emailIdx >= 0 && distinctEmails.size > 1 ? "csv" : "target");
+          const targetEmailLower = (targetUser.email || "").trim().toLowerCase();
+          const hasDifferentEmail =
+            emailIdx >= 0 &&
+            distinctEmails.size >= 1 &&
+            Array.from(distinctEmails).some((em) => em !== targetEmailLower);
+          setUserMode(hasDifferentEmail ? "csv" : "target");
         } else {
           setUserMode("csv");
         }
@@ -479,18 +485,24 @@ export default function CsvImportMappingModal({
     return () => {
       cancelled = true;
     };
-  }, [open, file, targetUser?.id]);
+  }, [open, file, targetUser?.id, targetUser?.email]);
 
-  const distinctCsvEmails = useMemo(() => {
+  const { distinctCsvEmails, mismatchedCsvEmails } = useMemo(() => {
     const emailIdx = columnMap.email ?? -1;
-    if (emailIdx < 0) return 0;
+    if (emailIdx < 0) {
+      return { distinctCsvEmails: 0, mismatchedCsvEmails: [] as string[] };
+    }
     const set = new Set(
       rows
         .map((r) => (r[emailIdx] ?? "").trim().toLowerCase())
         .filter(Boolean)
     );
-    return set.size;
-  }, [rows, columnMap.email]);
+    const targetEmailLower = (targetUser?.email || "").trim().toLowerCase();
+    const mismatched = targetUser
+      ? Array.from(set).filter((em) => em !== targetEmailLower)
+      : [];
+    return { distinctCsvEmails: set.size, mismatchedCsvEmails: mismatched };
+  }, [rows, columnMap.email, targetUser]);
 
   const previewRows = useMemo(() => rows.slice(0, 6), [rows]);
 
@@ -667,6 +679,33 @@ export default function CsvImportMappingModal({
                       </div>
                     </button>
                   </div>
+
+                  {mismatchedCsvEmails.length > 0 && (
+                    <div
+                      role="note"
+                      className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="font-semibold">
+                          CSV email{mismatchedCsvEmails.length > 1 ? "s" : ""} differ from{" "}
+                          <span className="font-mono">{targetUser.email}</span> (
+                          <span className="font-mono">
+                            {mismatchedCsvEmails.slice(0, 3).join(", ")}
+                            {mismatchedCsvEmails.length > 3
+                              ? `, +${mismatchedCsvEmails.length - 3} more`
+                              : ""}
+                          </span>
+                          ).
+                        </p>
+                        <p className="text-amber-800/90 dark:text-amber-200/90">
+                          <strong>Match each row from CSV</strong> routes each row to its CSV email account;{" "}
+                          <strong>Assign all rows to {targetDisplayName}</strong> puts every row into{" "}
+                          <span className="font-mono">{targetUser.email}</span>.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
