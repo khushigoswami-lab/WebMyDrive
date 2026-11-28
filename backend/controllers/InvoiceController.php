@@ -26,14 +26,15 @@ class InvoiceController
         if (!$userId) Response::error('Unauthorized', 401);
 
         $rows = Database::query(
-            'SELECT id, orderId, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
-                    planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
-                    status, source, createdAt,
-                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
-                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment
-             FROM `invoices`
-             WHERE userId = :uid
-             ORDER BY invoiceDate DESC',
+            'SELECT i.id, i.orderId, i.invoiceNumber, i.invoiceDate, i.paymentDate, i.expiryDate, i.renewalDate,
+                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.currency,
+                    i.status, i.source, i.createdAt,
+                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+             FROM `invoices` i
+             WHERE i.userId = :uid
+             ORDER BY i.invoiceDate DESC',
             [':uid' => $userId]
         );
 
@@ -176,7 +177,8 @@ class InvoiceController
                     i.notes, i.createdAt,
                     u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
-                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment,
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              LEFT JOIN `User` u ON u.id = i.userId
              WHERE $whereSql
@@ -230,14 +232,15 @@ class InvoiceController
         $user['lastName']  = $parts[1] ?? '';
 
         $rows = Database::query(
-            'SELECT id, orderId, invoiceNumber, invoiceDate, dueDate, paymentDate, expiryDate, renewalDate,
-                    planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
-                    status, source, notes, createdAt,
-                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
-                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment
-             FROM `invoices`
-             WHERE userId = :uid
-             ORDER BY invoiceDate DESC, id DESC',
+            'SELECT i.id, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate, i.paymentDate, i.expiryDate, i.renewalDate,
+                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.currency,
+                    i.status, i.source, i.notes, i.createdAt,
+                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+             FROM `invoices` i
+             WHERE i.userId = :uid
+             ORDER BY i.invoiceDate DESC, i.id DESC',
             [':uid' => $targetUserId]
         );
 
@@ -417,7 +420,33 @@ class InvoiceController
             $fallbackUserId = 0;
         }
 
+        $userMode = strtolower(trim((string) ($_POST['userMode'] ?? ($req->body['userMode'] ?? ''))));
+
+        $rawColumnMap = $_POST['columnMap'] ?? ($req->body['columnMap'] ?? null);
+        if (is_string($rawColumnMap) && trim($rawColumnMap) !== '') {
+            $decodedColumnMap = json_decode($rawColumnMap, true);
+            if (is_array($decodedColumnMap)) {
+                $rawColumnMap = $decodedColumnMap;
+            }
+        }
+        $columnMap = [];
+        if (is_array($rawColumnMap)) {
+            foreach ($rawColumnMap as $fieldKey => $colIndex) {
+                if (!is_string($fieldKey) || $fieldKey === '') {
+                    continue;
+                }
+                if ($colIndex === null) {
+                    $columnMap[$fieldKey] = null;
+                } elseif (is_int($colIndex)) {
+                    $columnMap[$fieldKey] = $colIndex;
+                } elseif (is_string($colIndex) && preg_match('/^-?\d+$/', trim($colIndex))) {
+                    $columnMap[$fieldKey] = (int) trim($colIndex);
+                }
+            }
+        }
+
         $imported = 0;
+        $duplicates = 0;
         $skipped = 0;
         $totalRows = 0;
         $errors = [];
@@ -426,7 +455,7 @@ class InvoiceController
         $userCacheById = [];
         $userCacheByEmail = [];
         $userCacheByName = [];
-        $batchInvoiceNums = [];
+        $batchInvoiceKeys = [];
         $hasCompanyNameCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'companyName'"));
 
         $parseAmount = static function (string $raw): float {
@@ -448,7 +477,16 @@ class InvoiceController
             $hasDataRows = true;
             $totalRows++;
 
-            $getVal = static function (array $aliases) use ($row, $headerMap): string {
+            $getVal = static function (array $aliases, ?string $fieldKey = null) use ($row, $headerMap, $columnMap): string {
+                if ($fieldKey !== null && array_key_exists($fieldKey, $columnMap)) {
+                    $idx = $columnMap[$fieldKey];
+                    if ($idx === null || $idx < 0) {
+                        return '';
+                    }
+                    if (is_int($idx) && $idx >= 0) {
+                        return trim((string) ($row[$idx] ?? ''));
+                    }
+                }
                 foreach ($aliases as $alias) {
                     if (isset($headerMap[$alias]) && isset($row[$headerMap[$alias]])) {
                         return trim((string) $row[$headerMap[$alias]]);
@@ -457,24 +495,26 @@ class InvoiceController
                 return '';
             };
 
-            $invNum      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number', 'invoiceref', 'reference']);
-            $invDateRaw  = $getVal(['invoicedate', 'date', 'createdat', 'billdate']);
-            $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton']);
-            $planName    = $getVal(['planname', 'plan', 'item', 'itemname', 'product', 'service', 'itemdetails', 'description']);
-            $itemDetails = $getVal(['itemdetails', 'description', 'details', 'particulars']);
-            $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount']);
-            $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
-            $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
-            $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state']));
-            $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo']);
-            $userEmail   = $getVal(['email', 'useremail', 'customeremail', 'displayemail', 'billingemail', 'clientemail', 'mail']);
-            $custName    = $getVal(['customername', 'companyname', 'company', 'clientname', 'client', 'name', 'account', 'organization', 'username']);
-            $rowUid      = $getVal(['userid', 'uid', 'customerid']);
-            $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate', 'expirydate', 'duedate']);
-            $currency    = strtoupper($getVal(['currency'])) ?: 'INR';
+            $invNum      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number', 'invoiceref', 'reference'], 'invoiceNumber');
+            $invDateRaw  = $getVal(['invoicedate', 'date', 'createdat', 'billdate'], 'invoiceDate');
+            $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton'], 'paymentDate');
+            $planName    = $getVal(['planname', 'plan', 'item', 'itemname', 'product', 'service', 'itemdetails', 'description'], 'planName');
+            $itemDetails = $getVal(['itemdetails', 'description', 'details', 'particulars'], 'itemDetails');
+            $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
+            $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
+            $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
+            $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
+            $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
+            $userEmail   = $getVal(['email', 'useremail', 'customeremail', 'displayemail', 'billingemail', 'clientemail', 'mail'], 'email');
+            $custName    = $getVal(['customername', 'companyname', 'company', 'clientname', 'client', 'name', 'account', 'organization', 'username'], 'customerName');
+            $rowUid      = $getVal(['userid', 'uid', 'customerid'], 'userId');
+            $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate', 'expirydate', 'duedate'], 'renewalDate');
+            $currency    = strtoupper($getVal(['currency'], 'currency')) ?: 'INR';
 
-            // Determine user: targetUserId > row userId > email/displayEmail/recoveryEmail/alias > company/name > fallbackUserId
-            $uid = $targetUserId;
+            // Determine user:
+            // - When userMode === 'csv', resolve from CSV userId/email/customerName first and only fall back to targetUserId/fallbackUserId if row has none.
+            // - Otherwise: targetUserId > row userId > email/displayEmail/recoveryEmail/alias > company/name > fallbackUserId.
+            $uid = ($userMode === 'csv') ? 0 : $targetUserId;
             if (!$uid && $rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
                 $candidateId = (int) $rowUid;
                 if (!array_key_exists($candidateId, $userCacheById)) {
@@ -540,8 +580,14 @@ class InvoiceController
                 }
                 $uid = $userCacheByName[$nameKey];
             }
-            if (!$uid && $fallbackUserId > 0) {
-                $uid = $fallbackUserId;
+            if (!$uid) {
+                if ($userMode === 'csv') {
+                    if ($rowUid === '' && $userEmail === '' && $custName === '') {
+                        $uid = $targetUserId > 0 ? $targetUserId : $fallbackUserId;
+                    }
+                } elseif ($fallbackUserId > 0) {
+                    $uid = $fallbackUserId;
+                }
             }
 
             if (!$uid) {
@@ -582,32 +628,14 @@ class InvoiceController
                 $gst  = round($total - $base, 2);
             }
 
-            // Deduplicate / disambiguate invoiceNumber:
-            // - If already exists in DB for same user + date + amount (and not from this upload batch), skip as already imported.
-            // - Otherwise (e.g. multiple line items in the same CSV or different date/amount/user), suffix cleanly so zero rows are lost.
-            $originalInvNum = $invNum;
-            $existing = Database::queryOne(
-                'SELECT id, userId, invoiceDate, totalAmount FROM `invoices` WHERE invoiceNumber = :num LIMIT 1',
-                [':num' => $invNum]
-            );
-            if ($existing) {
-                $inCurrentBatch = isset($batchInvoiceNums[strtolower($invNum)]);
-                $sameEntry = !$inCurrentBatch
-                    && (int) $existing['userId'] === $uid
-                    && (string) $existing['invoiceDate'] === $invDate
-                    && abs((float) $existing['totalAmount'] - $total) < 0.01;
-                if ($sameEntry) {
-                    $skipped++;
-                    $errors[] = "Row {$rowNumber}: Invoice {$invNum} already exists for this user";
-                    continue;
-                }
-                $suffix = 2;
-                while (Database::queryOne('SELECT id FROM `invoices` WHERE invoiceNumber = :num LIMIT 1', [':num' => substr($originalInvNum, 0, 92) . '-' . $suffix])) {
-                    $suffix++;
-                }
-                $invNum = substr($originalInvNum, 0, 92) . '-' . $suffix;
-            }
-            $batchInvoiceNums[strtolower($invNum)] = true;
+            // Accept every row (including duplicates) with its original invoiceNumber.
+            // Track whether (userId, invoiceNumber) already existed in DB or earlier in this batch.
+            $dupKey = $uid . '|' . strtolower($invNum);
+            $isDup = isset($batchInvoiceKeys[$dupKey])
+                || (bool) Database::queryOne(
+                    'SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num LIMIT 1',
+                    [':uid' => $uid, ':num' => $invNum]
+                );
 
             try {
                 Database::insert(
@@ -637,6 +665,10 @@ class InvoiceController
                     ]
                 );
                 $imported++;
+                if ($isDup) {
+                    $duplicates++;
+                }
+                $batchInvoiceKeys[$dupKey] = true;
             } catch (Throwable $e) {
                 $skipped++;
                 $errors[] = "Row {$rowNumber}: " . $e->getMessage();
@@ -650,11 +682,12 @@ class InvoiceController
         }
 
         Response::json([
-            'success'   => true,
-            'totalRows' => $totalRows,
-            'imported'  => $imported,
-            'skipped'   => $skipped,
-            'errors'    => $errors,
+            'success'    => true,
+            'totalRows'  => $totalRows,
+            'imported'   => $imported,
+            'duplicates' => $duplicates,
+            'skipped'    => $skipped,
+            'errors'     => $errors,
         ]);
     }
 
@@ -765,7 +798,8 @@ class InvoiceController
                     i.pdfPath, i.notes, i.createdAt,
                     u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
-                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment,
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              LEFT JOIN `User` u ON u.id = i.userId
              WHERE i.id = :id",
@@ -815,24 +849,30 @@ class InvoiceController
 
         $normalized = (string) preg_replace('/\s+/', ' ', $value);
 
-        // Handle slash-separated dates explicitly so Indian DD/MM/YYYY & D/M/YYYY
+        // Handle slash-separated dates explicitly so Indian DD/MM/YYYY & D/M/YYYY (and 2-digit year d/m/y)
         // never flip to US MM/DD/YYYY unless the second segment is > 12.
-        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+.*)?$/', $normalized, $m)) {
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s+.*)?$/', $normalized, $m)) {
             $seg1 = (int) $m[1];
             $seg2 = (int) $m[2];
-            $year = (int) $m[3];
-            $datePart = "{$seg1}/{$seg2}/{$year}";
+            $yearToken = $m[3];
+            $isTwoDigit = strlen($yearToken) === 2;
+            $datePart = "{$seg1}/{$seg2}/{$yearToken}";
 
-            $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/Y' : '!j/n/Y';
+            if ($isTwoDigit) {
+                $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/y' : '!j/n/y';
+            } else {
+                $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/Y' : '!j/n/Y';
+            }
             $dt = DateTimeImmutable::createFromFormat($format, $datePart);
             $errs = DateTimeImmutable::getLastErrors();
             if (
                 $dt !== false
                 && ($errs === false || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))
-                && $year >= 1900
-                && $year <= 2100
             ) {
-                return $dt->format('Y-m-d');
+                $year = (int) $dt->format('Y');
+                if ($year >= 1900 && $year <= 2100) {
+                    return $dt->format('Y-m-d');
+                }
             }
 
             return $fallback;
@@ -855,6 +895,14 @@ class InvoiceController
             '!j-F-Y',
             '!d F Y',
             '!j F Y',
+            '!d-M-y',
+            '!j-M-y',
+            '!d M y',
+            '!j M y',
+            '!d-m-y',
+            '!j-n-y',
+            '!d.m.y',
+            '!j.n.y',
             '!Y-m-d H:i:s',
             '!Y-m-d H:i',
         ];

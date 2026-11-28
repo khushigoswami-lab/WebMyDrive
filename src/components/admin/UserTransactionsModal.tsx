@@ -35,6 +35,7 @@ import {
 import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 
 interface InvoiceRecord {
   id: number;
@@ -57,6 +58,7 @@ interface InvoiceRecord {
   createdAt?: string | null;
   hasPdf?: number | boolean;
   hasAttachment?: number | boolean;
+  isDuplicate?: number | boolean;
 }
 
 interface UserTransactionsModalProps {
@@ -136,11 +138,14 @@ export default function UserTransactionsModal({
 
   // CSV Import State
   const csvFileRef = useRef<HTMLInputElement | null>(null);
+  const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [csvImportResult, setCsvImportResult] = useState<{
     success: boolean;
     totalRows?: number;
     imported: number;
+    updated?: number;
+    duplicates?: number;
     skipped: number;
     errors: string[];
     error?: string;
@@ -260,13 +265,27 @@ export default function UserTransactionsModal({
     }
   };
 
-  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCsvFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (csvFileRef.current) {
+      csvFileRef.current.value = "";
+    }
     if (!file || !user?.id) return;
+    setPendingCsvFile(file);
+  };
+
+  const handleConfirmCsvImport = async (
+    file: File,
+    columnMap: Record<string, number>,
+    userMode: "target" | "csv"
+  ) => {
+    if (!user?.id) return;
 
     const formData = new FormData();
     formData.append("csvFile", file);
     formData.append("userId", String(user.id));
+    formData.append("columnMap", JSON.stringify(columnMap));
+    formData.append("userMode", userMode);
 
     setUploadingCsv(true);
     setCsvImportResult(null);
@@ -283,6 +302,8 @@ export default function UserTransactionsModal({
           ? Number(data.totalRows)
           : undefined;
       const imported = Number(data?.imported) || 0;
+      const updated = Number(data?.updated) || 0;
+      const duplicates = Number(data?.duplicates) || 0;
       const skipped = Number(data?.skipped) || 0;
       const errors: string[] = Array.isArray(data?.errors) ? data.errors.map(String) : [];
 
@@ -291,20 +312,24 @@ export default function UserTransactionsModal({
           success: true,
           totalRows,
           imported,
+          updated,
+          duplicates,
           skipped,
           errors,
         });
-        if (imported > 0) {
-          toast.success(
-            `Successfully imported ${imported} invoice(s)!${
-              skipped ? ` (${skipped} skipped)` : ""
-            }`
-          );
+        if (imported > 0 || updated > 0) {
+          const parts: string[] = [];
+          if (imported > 0) parts.push(`${imported} imported`);
+          if (updated > 0) parts.push(`${updated} updated`);
+          if (duplicates > 0) parts.push(`${duplicates} duplicate(s) marked [D]`);
+          if (skipped > 0) parts.push(`${skipped} skipped`);
+          toast.success(`CSV import complete: ${parts.join(", ")}.`);
         } else if (skipped > 0) {
           toast.warning(`${skipped} row(s) skipped. See import summary below.`);
         } else {
           toast.info("No invoice rows were imported.");
         }
+        setPendingCsvFile(null);
         await fetchInvoices();
       } else {
         const errorMessage = data?.error || `Failed to import CSV invoices (HTTP ${res.status})`;
@@ -312,27 +337,30 @@ export default function UserTransactionsModal({
           success: false,
           totalRows,
           imported,
+          updated,
+          duplicates,
           skipped,
           errors,
           error: errorMessage,
         });
         toast.error(errorMessage);
+        setPendingCsvFile(null);
       }
     } catch (err: any) {
       const errorMessage = err?.message || "Network error while uploading CSV";
       setCsvImportResult({
         success: false,
         imported: 0,
+        updated: 0,
+        duplicates: 0,
         skipped: 0,
         errors: [],
         error: errorMessage,
       });
       toast.error(errorMessage);
+      setPendingCsvFile(null);
     } finally {
       setUploadingCsv(false);
-      if (csvFileRef.current) {
-        csvFileRef.current.value = "";
-      }
     }
   };
 
@@ -379,10 +407,12 @@ export default function UserTransactionsModal({
       setSearch("");
       setStatusFilter("ALL");
       setCsvImportResult(null);
+      setPendingCsvFile(null);
       fetchInvoices();
     } else {
       setInvoices([]);
       setCsvImportResult(null);
+      setPendingCsvFile(null);
     }
   }, [open, user?.id]);
 
@@ -454,6 +484,20 @@ export default function UserTransactionsModal({
     });
 
     return { totalCount, totalBilled, totalPaid, pendingCount };
+  }, [invoices]);
+
+  const duplicateInvoiceNumbers = useMemo(() => {
+    const counts = new Map<string, number>();
+    invoices.forEach((inv) => {
+      const num = (inv.invoiceNumber || "").trim().toLowerCase();
+      if (!num) return;
+      counts.set(num, (counts.get(num) || 0) + 1);
+    });
+    const dupSet = new Set<string>();
+    counts.forEach((count, num) => {
+      if (count > 1) dupSet.add(num);
+    });
+    return dupSet;
   }, [invoices]);
 
   // Filtered List
@@ -616,7 +660,7 @@ export default function UserTransactionsModal({
               ref={csvFileRef}
               accept=".csv"
               className="hidden"
-              onChange={handleCsvUpload}
+              onChange={handleCsvFileSelect}
             />
 
             <Button
@@ -698,13 +742,35 @@ export default function UserTransactionsModal({
                         {csvImportResult.totalRows !== undefined ? (
                           <>
                             Detected <span className="font-semibold">{csvImportResult.totalRows}</span> row(s):{" "}
-                            <span className="font-semibold">{csvImportResult.imported}</span> imported,{" "}
+                            <span className="font-semibold">{csvImportResult.imported}</span> imported
+                            {(csvImportResult.duplicates ?? 0) > 0 && (
+                              <>
+                                {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
+                              </>
+                            )}
+                            ,{" "}
+                            {(csvImportResult.updated ?? 0) > 0 && (
+                              <>
+                                <span className="font-semibold">{csvImportResult.updated}</span> updated,{" "}
+                              </>
+                            )}
                             <span className="font-semibold">{csvImportResult.skipped}</span> skipped.
                           </>
                         ) : (
                           <>
                             Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
-                            invoice(s), skipped{" "}
+                            invoice(s)
+                            {(csvImportResult.duplicates ?? 0) > 0 && (
+                              <>
+                                {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
+                              </>
+                            )}
+                            {(csvImportResult.updated ?? 0) > 0 && (
+                              <>
+                                , updated <span className="font-semibold">{csvImportResult.updated}</span>
+                              </>
+                            )}
+                            , skipped{" "}
                             <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
                           </>
                         )}
@@ -783,6 +849,15 @@ export default function UserTransactionsModal({
                         <td className="py-2.5 px-3 font-mono font-bold text-foreground whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <span>{inv.invoiceNumber || `#${inv.id}`}</span>
+                            {(Boolean(inv.isDuplicate) ||
+                              duplicateInvoiceNumbers.has((inv.invoiceNumber || "").trim().toLowerCase())) && (
+                              <span
+                                title="Duplicate entry (shared Invoice Number)"
+                                className="inline-flex items-center justify-center shrink-0 rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                              >
+                                D
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleCopy(inv.invoiceNumber || String(inv.id))}
@@ -1149,6 +1224,14 @@ export default function UserTransactionsModal({
           </form>
         </DialogContent>
       </Dialog>
+      <CsvImportMappingModal
+        open={Boolean(pendingCsvFile)}
+        file={pendingCsvFile}
+        targetUser={user}
+        importing={uploadingCsv}
+        onClose={() => !uploadingCsv && setPendingCsvFile(null)}
+        onConfirm={handleConfirmCsvImport}
+      />
     </Dialog>
   );
 }
