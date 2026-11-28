@@ -26,6 +26,19 @@ import { toast } from "sonner";
 
 type UserPortalPage = "dashboard" | "drives" | "billing" | "security" | "referrals";
 
+function formatPortalDate(dateStr?: string | null): string {
+  if (!dateStr) return "—";
+  const normalized =
+    dateStr.includes(" ") && !dateStr.includes("T") ? dateStr.replace(" ", "T") : dateStr;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 interface UserPortalDrawerProps {
   user: {
     id: number;
@@ -373,34 +386,42 @@ export default function UserPortalDrawer({ user, onClose }: UserPortalDrawerProp
                   {data?.invoices?.length > 0 && (
                     <div className="space-y-3">
                       <h4 className="text-sm font-bold text-foreground">Invoices & Receipts</h4>
-                      <div className="rounded-xl border border-border overflow-hidden">
+                      <div className="rounded-xl border border-border overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-surface-2 border-b border-border text-muted-foreground font-semibold">
                             <tr>
-                              <th className="px-4 py-2.5">Invoice #</th>
-                              <th className="px-4 py-2.5">Total</th>
-                              <th className="px-4 py-2.5">Status</th>
-                              <th className="px-4 py-2.5">Created</th>
+                              <th className="px-4 py-2.5 whitespace-nowrap">Invoice #</th>
+                              <th className="px-4 py-2.5 whitespace-nowrap">Total</th>
+                              <th className="px-4 py-2.5 whitespace-nowrap">Status</th>
+                              <th className="px-4 py-2.5 whitespace-nowrap">Renewal Date</th>
+                              <th className="px-4 py-2.5 whitespace-nowrap">Created</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/60 bg-surface-1">
-                            {data.invoices.map((inv: any) => (
-                              <tr key={inv.id}>
-                                <td className="px-4 py-3 font-bold flex items-center gap-1.5">
-                                  <FileText className="w-3.5 h-3.5 text-primary" />
-                                  {inv.invoiceNumber || inv.invoice_number}
-                                </td>
-                                <td className="px-4 py-3 font-bold">₹{Number(inv.totalAmount || inv.total_amount || 0).toLocaleString("en-IN")}</td>
-                                <td className="px-4 py-3">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary">
-                                    {inv.status}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-muted-foreground">
-                                  {new Date(inv.createdAt || inv.created_at).toLocaleDateString()}
-                                </td>
-                              </tr>
-                            ))}
+                            {data.invoices.map((inv: any) => {
+                              const renewalRaw = inv.renewalDate ?? inv.renewal_date;
+                              const createdRaw = inv.createdAt ?? inv.created_at;
+                              return (
+                                <tr key={inv.id}>
+                                  <td className="px-4 py-3 font-bold flex items-center gap-1.5 whitespace-nowrap">
+                                    <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+                                    {inv.invoiceNumber || inv.invoice_number}
+                                  </td>
+                                  <td className="px-4 py-3 font-bold whitespace-nowrap">₹{Number(inv.totalAmount || inv.total_amount || 0).toLocaleString("en-IN")}</td>
+                                  <td className="px-4 py-3 whitespace-nowrap">
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-primary/10 text-primary">
+                                      {inv.status}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                                    {formatPortalDate(renewalRaw)}
+                                  </td>
+                                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                                    {createdRaw ? new Date(createdRaw).toLocaleDateString() : "—"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>

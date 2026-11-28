@@ -6622,7 +6622,7 @@ class AdminController
 
                 try {
                     $invoices = Database::query(
-                        'SELECT * FROM `invoices` WHERE userId = :uid ORDER BY createdAt DESC',
+                        'SELECT * FROM `invoices` WHERE userId = :uid ORDER BY COALESCE(renewalDate, invoiceDate) DESC, invoiceDate DESC, id DESC',
                         [':uid' => $targetUid]
                     );
                 } catch (Throwable $e) { $invoices = []; }

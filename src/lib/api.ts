@@ -95,6 +95,7 @@ export const api = {
         const res = await fetch(getApiUrl(endpoint), {
             method: "GET",
             headers: getHeaders(endpoint),
+            cache: "no-store",
         });
         return handleResponse(res);
     },
@@ -103,6 +104,7 @@ export const api = {
         const res = await fetch(getApiUrl(endpoint), {
             method: "POST",
             headers: getHeaders(endpoint),
+            cache: "no-store",
             body: JSON.stringify(data),
         });
         return handleResponse(res);
@@ -112,6 +114,7 @@ export const api = {
         const res = await fetch(getApiUrl(endpoint), {
             method: "PUT",
             headers: getHeaders(endpoint),
+            cache: "no-store",
             body: JSON.stringify(data),
         });
         return handleResponse(res);
@@ -123,6 +126,7 @@ export const api = {
         const res = await fetch(getApiUrl(endpoint), {
             method: "DELETE",
             headers: getHeaders(endpoint),
+            cache: "no-store",
             ...(hasBody && bodyData !== undefined ? { body: JSON.stringify(bodyData) } : {}),
         });
         return handleResponse(res);
@@ -132,6 +136,7 @@ export const api = {
         const res = await fetch(getApiUrl(endpoint), {
             method: "PATCH",
             headers: getHeaders(endpoint),
+            cache: "no-store",
             body: JSON.stringify(data),
         });
         return handleResponse(res);

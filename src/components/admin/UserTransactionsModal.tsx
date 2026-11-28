@@ -477,6 +477,7 @@ export default function UserTransactionsModal({
       const url = getApiUrl(`/invoices/download/${inv.id}`);
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: "no-store",
       });
 
       if (!res.ok) {
