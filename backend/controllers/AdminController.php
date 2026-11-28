@@ -4137,6 +4137,28 @@ class AdminController
                     );
                 };
 
+                $wsStatus        = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+                $wsBillingPeriod = in_array($billingPeriod, ['monthly', 'yearly'], true) ? $billingPeriod : 'yearly';
+                $createWorkspace = static function (int $targetUid) use (
+                    $planId, $wsStatus, $wsBillingPeriod, $renDate, $payDate
+                ): void {
+                    $now       = date('Y-m-d H:i:s');
+                    $wsRenDate = $renDate ?? date('Y-m-d', strtotime($payDate . ($wsBillingPeriod === 'monthly' ? ' +1 month' : ' +1 year')));
+                    Database::insert(
+                        'INSERT INTO `Workspace` (userId, planId, status, billingPeriod, renewalDate, createdAt, updatedAt)
+                         VALUES (:uid, :pid, :status, :bp, :renewal, :now1, :now2)',
+                        [
+                            ':uid'     => $targetUid,
+                            ':pid'     => $planId,
+                            ':status'  => $wsStatus,
+                            ':bp'      => $wsBillingPeriod,
+                            ':renewal' => $wsRenDate . ' 00:00:00',
+                            ':now1'    => $now,
+                            ':now2'    => $now,
+                        ]
+                    );
+                };
+
                 // Check if user already exists -> UPDATE details + record invoice
                 if ($existingUser) {
                     try {
@@ -4170,8 +4192,6 @@ class AdminController
                         }
 
                         // Update or create Workspace
-                        $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
-                        $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
                         $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
                         if ($ws) {
                             $wsUpdates = ['updatedAt = :now'];
@@ -4193,22 +4213,7 @@ class AdminController
                                 $wsParams
                             );
                         } else {
-                            $wsRenDate = $renDate ?? date('Y-m-d', strtotime($payDate . ' +1 year'));
-                            Database::insert(
-                                'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
-                                 VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
-                                [
-                                    ':uid'     => $userId,
-                                    ':dom'     => $domainPart,
-                                    ':email'   => $email,
-                                    ':pid'     => $planId,
-                                    ':status'  => $wsStatus,
-                                    ':ou'      => $ou,
-                                    ':renewal' => $wsRenDate . ' 00:00:00',
-                                    ':now1'    => date('Y-m-d H:i:s'),
-                                    ':now2'    => date('Y-m-d H:i:s'),
-                                ]
-                            );
+                            $createWorkspace($userId);
                         }
 
                         // Sync recovery details to Google Workspace
@@ -4264,7 +4269,6 @@ class AdminController
                         }
                     }
 
-                    $now    = date('Y-m-d H:i:s');
                     $userId = Database::insert(
                         'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
                          VALUES (:name, :email, :rec, :phone, :hash, \'USER\', :code, 0, 1, 1, :act1, :act2)',
@@ -4284,24 +4288,7 @@ class AdminController
                     $userCache[strtolower($email)] = $userId;
                     $userCache[$rawEmail] = $userId;
 
-                    $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
-                    $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
-                    $wsRenDate  = $renDate ?? date('Y-m-d', strtotime($payDate . ' +1 year'));
-                    Database::insert(
-                        'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
-                         VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
-                        [
-                            ':uid'     => $userId,
-                            ':dom'     => $domainPart,
-                            ':email'   => $email,
-                            ':pid'     => $planId,
-                            ':status'  => $wsStatus,
-                            ':ou'      => $ou,
-                            ':renewal' => $wsRenDate . ' 00:00:00',
-                            ':now1'    => $now,
-                            ':now2'    => $now,
-                        ]
-                    );
+                    $createWorkspace($userId);
 
                     // Record last payment as invoice if amount provided
                     $recordInvoice($userId, false);
