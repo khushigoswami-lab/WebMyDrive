@@ -13,7 +13,9 @@ import {
     RefreshCw,
     Cloud,
     FolderPlus,
-    Upload
+    Upload,
+    AlertCircle,
+    AlertTriangle
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, getApiUrl } from "@/lib/api";
+import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 
@@ -68,6 +70,14 @@ interface KpiStats {
     paidAmount: number;
     zohoCount: number;
     manualCount: number;
+}
+
+interface CsvImportResult {
+    success: boolean;
+    imported: number;
+    skipped: number;
+    errors: string[];
+    error?: string;
 }
 
 const emptyForm = {
@@ -129,6 +139,7 @@ export default function AdminInvoices() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const csvFileRef = useRef<HTMLInputElement>(null);
     const [uploadingCsv, setUploadingCsv] = useState(false);
+    const [csvImportResult, setCsvImportResult] = useState<CsvImportResult | null>(null);
 
     const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -138,27 +149,57 @@ export default function AdminInvoices() {
         formData.append("csvFile", file);
 
         setUploadingCsv(true);
+        setCsvImportResult(null);
         try {
-            const token = sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+            const token = getAuthToken();
             const res = await fetch(getApiUrl("/admin/invoices/import-csv"), {
                 method: "POST",
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
                 body: formData,
             });
-            const data = await res.json();
-            if (data.success) {
-                toast.success(`Successfully imported ${data.imported || 0} invoice(s)!`);
-                if (data.skipped > 0) {
-                    toast.info(`${data.skipped} row(s) skipped (already existing or missing user).`);
+            const data = await res.json().catch(() => ({}));
+            const imported = Number(data?.imported) || 0;
+            const skipped = Number(data?.skipped) || 0;
+            const errors: string[] = Array.isArray(data?.errors) ? data.errors.map(String) : [];
+
+            if (res.ok && data?.success) {
+                setCsvImportResult({
+                    success: true,
+                    imported,
+                    skipped,
+                    errors,
+                });
+                if (imported > 0) {
+                    toast.success(`Successfully imported ${imported} invoice(s)!`);
+                }
+                if (skipped > 0) {
+                    toast.warning(`${skipped} row(s) skipped. Check the import summary for details.`);
+                }
+                if (imported === 0 && skipped === 0) {
+                    toast.info("No invoice rows were imported.");
                 }
                 await fetchInvoices();
             } else {
-                toast.error(data.error || "Failed to import CSV invoices");
+                const errorMessage = data?.error || `Failed to import CSV invoices (HTTP ${res.status})`;
+                setCsvImportResult({
+                    success: false,
+                    imported,
+                    skipped,
+                    errors,
+                    error: errorMessage,
+                });
+                toast.error(errorMessage);
             }
         } catch (err: any) {
-            toast.error(err.message || "Network error while uploading CSV");
+            const errorMessage = err?.message || "Network error while uploading CSV";
+            setCsvImportResult({
+                success: false,
+                imported: 0,
+                skipped: 0,
+                errors: [],
+                error: errorMessage,
+            });
+            toast.error(errorMessage);
         } finally {
             setUploadingCsv(false);
             if (csvFileRef.current) {
@@ -324,7 +365,7 @@ export default function AdminInvoices() {
         if (!targetUserId) return toast.error("User is required");
 
         setSaving(true);
-        const token = localStorage.getItem("token") || "";
+        const token = getAuthToken();
 
         try {
             const fd = new FormData();
@@ -345,17 +386,18 @@ export default function AdminInvoices() {
             if (form.notes) fd.append("notes", form.notes);
             if (pdfFile) fd.append("pdfFile", pdfFile);
 
+            const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
             let res: Response;
             if (editingInvoice) {
                 res = await fetch(getApiUrl(`/admin/invoices/${editingInvoice.id}`), {
                     method: "PUT",
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: authHeaders,
                     body: fd,
                 });
             } else {
                 res = await fetch(getApiUrl("/admin/invoices"), {
                     method: "POST",
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: authHeaders,
                     body: fd,
                 });
             }
@@ -391,9 +433,9 @@ export default function AdminInvoices() {
     const handleDownload = async (inv: Invoice) => {
         setDownloadingId(inv.id);
         try {
-            const token = localStorage.getItem("token") || "";
+            const token = getAuthToken();
             const res = await fetch(getApiUrl(`/invoices/download/${inv.id}`), {
-                headers: { Authorization: `Bearer ${token}` },
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
@@ -479,6 +521,69 @@ export default function AdminInvoices() {
                     </Button>
                 </div>
             </div>
+
+            {/* CSV Import Summary / Error Alert */}
+            {csvImportResult && (
+                <div
+                    role="alert"
+                    className={`rounded-lg border p-4 text-xs shadow-sm ${
+                        !csvImportResult.success
+                            ? "border-destructive/50 bg-destructive/10 text-destructive"
+                            : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                    }`}
+                >
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            {!csvImportResult.success ? (
+                                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                            ) : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0 ? (
+                                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                            ) : (
+                                <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                            <div className="space-y-1.5 min-w-0 flex-1">
+                                <p className="font-semibold text-sm leading-tight">
+                                    {!csvImportResult.success
+                                        ? "CSV Import Failed"
+                                        : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
+                                        ? "CSV Import Completed with Skipped Rows"
+                                        : "CSV Import Completed"}
+                                </p>
+                                {csvImportResult.error ? (
+                                    <p>{csvImportResult.error}</p>
+                                ) : (
+                                    <p>
+                                        Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
+                                        invoice(s), skipped{" "}
+                                        <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                                    </p>
+                                )}
+                                {csvImportResult.errors.length > 0 && (
+                                    <ul className="mt-2 max-h-40 overflow-y-auto space-y-1 rounded-md border border-current/15 bg-background/60 p-2.5 font-mono text-[11px] list-disc list-inside">
+                                        {csvImportResult.errors.map((errMsg, idx) => (
+                                            <li key={idx} className="break-words">
+                                                {errMsg}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setCsvImportResult(null)}
+                            aria-label="Dismiss CSV import summary"
+                            className="h-6 w-6 p-0 shrink-0 hover:bg-background/50"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

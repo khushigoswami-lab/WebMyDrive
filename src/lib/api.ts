@@ -32,10 +32,18 @@ export const clearGwsPassphrase = (): void => {
     }
 };
 
+export const getAuthToken = (): string => {
+    try {
+        return sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+    } catch {
+        return "";
+    }
+};
+
 const getHeaders = (endpoint: string) => {
     // User token is in localStorage; admin token is in sessionStorage
     // Checking sessionStorage first ensures Admin tokens override old User tokens
-    const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    const token = getAuthToken();
     const gwsPassphrase = endpoint.startsWith("/admin") ? getGwsPassphrase() : "";
     return {
         "Content-Type": "application/json",

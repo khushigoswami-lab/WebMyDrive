@@ -274,42 +274,104 @@ class InvoiceController
         $adminId = (int) ($req->user['userId'] ?? 0);
         $targetUserId = (int) ($_POST['userId'] ?? ($req->body['userId'] ?? 0));
 
+        if ($targetUserId > 0) {
+            $targetUser = Database::queryOne('SELECT id FROM `User` WHERE id = :id LIMIT 1', [':id' => $targetUserId]);
+            if (!$targetUser) {
+                Response::error('Target user not found', 404);
+            }
+        }
+
         $csvContent = '';
         if (!empty($_FILES['csvFile']) && $_FILES['csvFile']['error'] === UPLOAD_ERR_OK) {
-            $csvContent = file_get_contents($_FILES['csvFile']['tmp_name']);
+            $csvContent = (string) file_get_contents($_FILES['csvFile']['tmp_name']);
         } elseif (!empty($_POST['csvData'])) {
             $csvContent = (string) $_POST['csvData'];
         } elseif (!empty($req->body['csvData'])) {
             $csvContent = (string) $req->body['csvData'];
         }
 
-        if (empty(trim($csvContent))) {
+        // Strip UTF-8 BOM if present
+        if (str_starts_with($csvContent, "\xEF\xBB\xBF")) {
+            $csvContent = substr($csvContent, 3);
+        }
+
+        if (trim($csvContent) === '') {
             Response::error('No CSV file or data provided', 400);
         }
 
-        $lines = preg_split("/\r\n|\n|\r/", trim($csvContent));
-        if (count($lines) < 2) {
+        // Normalize CRLF / standalone CR line endings so fgetcsv handles Excel & Mac CSVs cleanly
+        $csvContent = str_replace(["\r\n", "\r"], "\n", $csvContent);
+
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false) {
+            Response::error('Failed to process CSV data', 500);
+        }
+        fwrite($stream, $csvContent);
+        rewind($stream);
+
+        // Parse header (skipping any leading blank lines)
+        $header = null;
+        $rowNumber = 0;
+        while (($parsed = fgetcsv($stream)) !== false) {
+            $rowNumber++;
+            if ($parsed === [null] || (count($parsed) === 1 && trim((string) $parsed[0]) === '')) {
+                continue;
+            }
+            $header = $parsed;
+            break;
+        }
+
+        if ($header === null) {
+            fclose($stream);
             Response::error('CSV file is empty or missing data rows', 400);
         }
 
-        // Parse header
-        $header = str_getcsv(array_shift($lines));
         $headerMap = [];
         foreach ($header as $idx => $col) {
-            $key = strtolower(trim(preg_replace('/[^a-zA-Z0-9]/', '', (string)$col)));
-            $headerMap[$key] = $idx;
+            $key = strtolower(trim(preg_replace('/[^a-zA-Z0-9]/', '', (string) $col)));
+            if ($key !== '' && !isset($headerMap[$key])) {
+                $headerMap[$key] = $idx;
+            }
         }
 
         $imported = 0;
         $skipped = 0;
         $errors = [];
+        $hasDataRows = false;
+        $today = date('Y-m-d');
+        $userCacheById = [];
+        $userCacheByEmail = [];
 
-        foreach ($lines as $lineIndex => $line) {
-            $line = trim($line);
-            if ($line === '') continue;
+        $parseAmount = static function (string $raw): float {
+            if ($raw === '') {
+                return 0.0;
+            }
+            if (preg_match('/\d+(?:,\d+)*(?:\.\d+)?/', $raw, $m)) {
+                return (float) str_replace(',', '', $m[0]);
+            }
+            return 0.0;
+        };
 
-            $row = str_getcsv($line);
-            $getVal = function(array $aliases) use ($row, $headerMap): string {
+        while (($row = fgetcsv($stream)) !== false) {
+            $rowNumber++;
+            if ($row === [null] || (count($row) === 1 && trim((string) $row[0]) === '')) {
+                continue;
+            }
+
+            $allEmpty = true;
+            foreach ($row as $cell) {
+                if (trim((string) $cell) !== '') {
+                    $allEmpty = false;
+                    break;
+                }
+            }
+            if ($allEmpty) {
+                continue;
+            }
+
+            $hasDataRows = true;
+
+            $getVal = static function (array $aliases) use ($row, $headerMap): string {
                 foreach ($aliases as $alias) {
                     if (isset($headerMap[$alias]) && isset($row[$headerMap[$alias]])) {
                         return trim((string) $row[$headerMap[$alias]]);
@@ -318,31 +380,49 @@ class InvoiceController
                 return '';
             };
 
-            $invNum   = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number']);
-            $invDate  = $getVal(['invoicedate', 'date', 'createdat']);
-            $planName = $getVal(['planname', 'plan', 'item', 'itemdetails', 'description']);
-            $totalStr = $getVal(['totalamount', 'total', 'amount', 'price']);
-            $baseStr  = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
-            $gstStr   = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
-            $status   = strtoupper($getVal(['status', 'paymentstatus', 'state'])) ?: 'PAID';
-            $notes    = $getVal(['notes', 'note', 'remarks', 'comment']);
-            $userEmail= $getVal(['email', 'useremail', 'customeremail']);
+            $invNum      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number']);
+            $invDateRaw  = $getVal(['invoicedate', 'date', 'createdat']);
+            $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton']);
+            $planName    = $getVal(['planname', 'plan', 'item', 'itemdetails', 'description']);
+            $itemDetails = $getVal(['itemdetails', 'description', 'details']);
+            $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price']);
+            $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
+            $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
+            $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state']));
+            $notes       = $getVal(['notes', 'note', 'remarks', 'comment']);
+            $userEmail   = $getVal(['email', 'useremail', 'customeremail', 'displayemail']);
             $rowUid      = $getVal(['userid', 'uid', 'customerid']);
-            $renewalStr  = $getVal(['renewaldate', 'renewalDate', 'renewal', 'nextrenewal', 'nextRenewal', 'next renewal date', 'renewal date']);
+            $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate']);
+            $currency    = strtoupper($getVal(['currency'])) ?: 'INR';
 
-            // Determine user
+            // Determine user: targetUserId > row userId > case-insensitive email/displayEmail
             $uid = $targetUserId;
-            if (!$uid && $rowUid) {
-                $uid = (int) $rowUid;
+            if (!$uid && $rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
+                $candidateId = (int) $rowUid;
+                if (!array_key_exists($candidateId, $userCacheById)) {
+                    $foundById = Database::queryOne('SELECT id FROM `User` WHERE id = :id LIMIT 1', [':id' => $candidateId]);
+                    $userCacheById[$candidateId] = $foundById ? (int) $foundById['id'] : 0;
+                }
+                $uid = $userCacheById[$candidateId];
             }
-            if (!$uid && $userEmail) {
-                $foundUser = Database::queryOne('SELECT id FROM `User` WHERE email = :e', [':e' => $userEmail]);
-                if ($foundUser) $uid = (int) $foundUser['id'];
+            if (!$uid && $userEmail !== '') {
+                $emailKey = strtolower($userEmail);
+                if (!array_key_exists($emailKey, $userCacheByEmail)) {
+                    $foundUser = Database::queryOne(
+                        'SELECT id FROM `User` WHERE LOWER(TRIM(email)) = LOWER(:e1) OR LOWER(TRIM(displayEmail)) = LOWER(:e2) LIMIT 1',
+                        [':e1' => $userEmail, ':e2' => $userEmail]
+                    );
+                    $userCacheByEmail[$emailKey] = $foundUser ? (int) $foundUser['id'] : 0;
+                }
+                $uid = $userCacheByEmail[$emailKey];
             }
 
             if (!$uid) {
                 $skipped++;
-                $errors[] = "Row " . ($lineIndex + 2) . ": User not found (please provide user or email)";
+                $hint = $userEmail !== ''
+                    ? "email '{$userEmail}'"
+                    : ($rowUid !== '' ? "userId '{$rowUid}'" : 'please provide userId or email');
+                $errors[] = "Row {$rowNumber}: User not found ({$hint})";
                 continue;
             }
 
@@ -350,16 +430,20 @@ class InvoiceController
                 $invNum = 'INV-MANUAL-' . strtoupper(bin2hex(random_bytes(4)));
             }
 
-            if (!$invDate) {
-                $invDate = date('Y-m-d');
-            } else {
-                $parsedDate = strtotime($invDate);
-                $invDate = $parsedDate ? date('Y-m-d', $parsedDate) : date('Y-m-d');
-            }
+            $invDate = $this->parseCsvDate($invDateRaw, $today) ?? $today;
+            $renewalDate = $this->parseCsvDate($renewalStr, null);
 
-            $total = (float) preg_replace('/[^\d.]/', '', $totalStr);
-            $base  = $baseStr !== '' ? (float) preg_replace('/[^\d.]/', '', $baseStr) : 0;
-            $gst   = $gstStr !== ''  ? (float) preg_replace('/[^\d.]/', '', $gstStr) : 0;
+            $status = in_array($rawStatus, ['', 'PAID', 'COMPLETED', 'SUCCESS', 'SETTLED'], true)
+                ? 'PAID'
+                : substr($rawStatus, 0, 20);
+
+            $paymentDate = ($status === 'PAID')
+                ? ($payDateRaw !== '' ? $this->parseCsvDate($payDateRaw, $invDate) : $invDate)
+                : null;
+
+            $total = $parseAmount($totalStr);
+            $base  = $parseAmount($baseStr);
+            $gst   = $parseAmount($gstStr);
 
             if ($total <= 0 && $base > 0) {
                 $total = round($base * 1.18, 2);
@@ -370,10 +454,10 @@ class InvoiceController
             }
 
             // Check duplicate invoice number
-            $exists = Database::queryOne('SELECT id FROM `invoices` WHERE invoiceNumber = :num', [':num' => $invNum]);
+            $exists = Database::queryOne('SELECT id FROM `invoices` WHERE invoiceNumber = :num LIMIT 1', [':num' => $invNum]);
             if ($exists) {
                 $skipped++;
-                $errors[] = "Row " . ($lineIndex + 2) . ": Invoice $invNum already exists";
+                $errors[] = "Row {$rowNumber}: Invoice {$invNum} already exists";
                 continue;
             }
 
@@ -384,18 +468,19 @@ class InvoiceController
                       baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
                      VALUES
                      (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
-                      :baseAmount, :gstAmount, :totalAmount, \'INR\', :status, \'MANUAL\', :notes, :createdBy)',
+                      :baseAmount, :gstAmount, :totalAmount, :currency, :status, \'MANUAL\', :notes, :createdBy)',
                     [
                         ':userId'        => $uid,
                         ':invoiceNumber' => $invNum,
                         ':invoiceDate'   => $invDate,
-                        ':paymentDate'   => ($status === 'PAID') ? $invDate : null,
-                        ':renewalDate'   => $renewalStr ? date('Y-m-d', strtotime($renewalStr)) : null,
+                        ':paymentDate'   => $paymentDate,
+                        ':renewalDate'   => $renewalDate,
                         ':planName'      => $planName ?: 'Cloud Storage',
-                        ':itemDetails'   => $planName ?: 'Manual Imported Transaction',
+                        ':itemDetails'   => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
                         ':baseAmount'    => $base,
                         ':gstAmount'     => $gst,
                         ':totalAmount'   => $total,
+                        ':currency'      => substr($currency, 0, 10),
                         ':status'        => $status,
                         ':notes'         => $notes ?: 'Imported via CSV',
                         ':createdBy'     => $adminId,
@@ -404,8 +489,14 @@ class InvoiceController
                 $imported++;
             } catch (Exception $e) {
                 $skipped++;
-                $errors[] = "Row " . ($lineIndex + 2) . ": " . $e->getMessage();
+                $errors[] = "Row {$rowNumber}: " . $e->getMessage();
             }
+        }
+
+        fclose($stream);
+
+        if (!$hasDataRows) {
+            Response::error('CSV file is empty or missing data rows', 400);
         }
 
         Response::json([
@@ -501,6 +592,93 @@ class InvoiceController
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /**
+     * Parses a CSV date string into YYYY-MM-DD, preferring Indian DD/MM/YYYY
+     * and explicit DateTimeImmutable formats before falling back to strtotime().
+     */
+    private function parseCsvDate(?string $raw, ?string $fallback = null): ?string
+    {
+        $value = trim((string) $raw);
+        if (
+            $value === ''
+            || $value === '-'
+            || strcasecmp($value, 'null') === 0
+            || strcasecmp($value, 'n/a') === 0
+        ) {
+            return $fallback;
+        }
+
+        $normalized = (string) preg_replace('/\s+/', ' ', $value);
+
+        // Handle slash-separated dates explicitly so Indian DD/MM/YYYY & D/M/YYYY
+        // never flip to US MM/DD/YYYY unless the second segment is > 12.
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+.*)?$/', $normalized, $m)) {
+            $seg1 = (int) $m[1];
+            $seg2 = (int) $m[2];
+            $year = (int) $m[3];
+            $datePart = "{$seg1}/{$seg2}/{$year}";
+
+            $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/Y' : '!j/n/Y';
+            $dt = DateTimeImmutable::createFromFormat($format, $datePart);
+            $errs = DateTimeImmutable::getLastErrors();
+            if (
+                $dt !== false
+                && ($errs === false || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))
+                && $year >= 1900
+                && $year <= 2100
+            ) {
+                return $dt->format('Y-m-d');
+            }
+
+            return $fallback;
+        }
+
+        $formats = [
+            '!Y-m-d',
+            '!Y-n-j',
+            '!Y/m/d',
+            '!Y/n/j',
+            '!d-m-Y',
+            '!j-n-Y',
+            '!d.m.Y',
+            '!j.n.Y',
+            '!d-M-Y',
+            '!j-M-Y',
+            '!d M Y',
+            '!j M Y',
+            '!d-F-Y',
+            '!j-F-Y',
+            '!d F Y',
+            '!j F Y',
+            '!Y-m-d H:i:s',
+            '!Y-m-d H:i',
+        ];
+
+        foreach ($formats as $fmt) {
+            $dt = DateTimeImmutable::createFromFormat($fmt, $normalized);
+            $errs = DateTimeImmutable::getLastErrors();
+            if (
+                $dt !== false
+                && ($errs === false || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))
+            ) {
+                $year = (int) $dt->format('Y');
+                if ($year >= 1900 && $year <= 2100) {
+                    return $dt->format('Y-m-d');
+                }
+            }
+        }
+
+        $ts = strtotime($normalized);
+        if ($ts !== false) {
+            $year = (int) date('Y', $ts);
+            if ($year >= 1900 && $year <= 2100) {
+                return date('Y-m-d', $ts);
+            }
+        }
+
+        return $fallback;
+    }
 
     private function getUploadDir(int $userId): string
     {
