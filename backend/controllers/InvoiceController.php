@@ -29,7 +29,8 @@ class InvoiceController
             'SELECT id, orderId, invoiceNumber, invoiceDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, createdAt,
-                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment
              FROM `invoices`
              WHERE userId = :uid
              ORDER BY invoiceDate DESC',
@@ -87,12 +88,36 @@ class InvoiceController
         }
 
         if (empty($path) || !file_exists($path) || !is_readable($path)) {
-            Response::error('PDF file not available', 404);
+            Response::error('Attachment file not available', 404);
         }
 
-        $filename = 'Invoice_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $row['invoiceNumber']) . '.pdf';
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $extToMime = [
+            'pdf'  => 'application/pdf',
+            'png'  => 'image/png',
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+        ];
+        if (isset($extToMime[$ext])) {
+            $contentType = $extToMime[$ext];
+            $downloadExt = $ext === 'jpeg' ? 'jpg' : $ext;
+        } else {
+            $detectedMime = function_exists('mime_content_type') ? (mime_content_type($path) ?: '') : '';
+            $mimeToExt = [
+                'application/pdf' => 'pdf',
+                'image/png'       => 'png',
+                'image/jpeg'      => 'jpg',
+                'image/webp'      => 'webp',
+            ];
+            $contentType = isset($mimeToExt[$detectedMime]) ? $detectedMime : 'application/pdf';
+            $downloadExt = $mimeToExt[$detectedMime] ?? 'pdf';
+        }
 
-        header('Content-Type: application/pdf');
+        $safeInvNum = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($row['invoiceNumber'] ?: $invoiceId));
+        $filename = 'Invoice_' . $safeInvNum . '.' . $downloadExt;
+
+        header('Content-Type: ' . $contentType);
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('Content-Length: ' . filesize($path));
         header('Cache-Control: private, no-cache');
@@ -150,7 +175,8 @@ class InvoiceController
                     i.baseAmount, i.gstAmount, i.totalAmount, i.currency, i.status, i.source,
                     i.notes, i.createdAt,
                     u.name AS userName, u.email AS userEmail,
-                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf
+                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
              FROM `invoices` i
              LEFT JOIN `User` u ON u.id = i.userId
              WHERE $whereSql
@@ -207,7 +233,8 @@ class InvoiceController
             'SELECT id, orderId, invoiceNumber, invoiceDate, dueDate, paymentDate, expiryDate, renewalDate,
                     planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
                     status, source, notes, createdAt,
-                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != \'\') OR (invoiceNumber IS NOT NULL AND invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment
              FROM `invoices`
              WHERE userId = :uid
              ORDER BY invoiceDate DESC, id DESC',
@@ -235,6 +262,9 @@ class InvoiceController
 
         $pdfPath = $this->handlePdfUpload($userId);
 
+        $rawRenewalDate = $_POST['renewalDate'] ?? ($body['renewalDate'] ?? null);
+        $renewalDate = $this->parseCsvDate(is_string($rawRenewalDate) ? $rawRenewalDate : null, null);
+
         $id = Database::insert(
             'INSERT INTO `invoices`
              (userId, invoiceNumber, invoiceDate, dueDate, paymentDate, expiryDate, renewalDate,
@@ -248,24 +278,30 @@ class InvoiceController
                 ':userId'        => $userId,
                 ':invoiceNumber' => $invoiceNumber,
                 ':invoiceDate'   => $invoiceDate,
-                ':dueDate'       => $body['dueDate']     ?: null,
-                ':paymentDate'   => $body['paymentDate'] ?: null,
-                ':expiryDate'    => $body['expiryDate']  ?: null,
-                ':renewalDate'   => $body['renewalDate'] ?: null,
-                ':planName'      => $body['planName']    ?: null,
-                ':itemDetails'   => $body['itemDetails'] ?: null,
+                ':dueDate'       => ($body['dueDate'] ?? '')     ?: null,
+                ':paymentDate'   => ($body['paymentDate'] ?? '') ?: null,
+                ':expiryDate'    => ($body['expiryDate'] ?? '')  ?: null,
+                ':renewalDate'   => $renewalDate,
+                ':planName'      => ($body['planName'] ?? '')    ?: null,
+                ':itemDetails'   => ($body['itemDetails'] ?? '') ?: null,
                 ':baseAmount'    => isset($body['baseAmount'])  && $body['baseAmount']  !== '' ? (float) $body['baseAmount']  : null,
                 ':gstAmount'     => isset($body['gstAmount'])   && $body['gstAmount']   !== '' ? (float) $body['gstAmount']   : null,
                 ':totalAmount'   => isset($body['totalAmount']) && $body['totalAmount'] !== '' ? (float) $body['totalAmount'] : null,
-                ':currency'      => $body['currency'] ?: 'INR',
-                ':status'        => $body['status']   ?: 'PAID',
+                ':currency'      => ($body['currency'] ?? '') ?: 'INR',
+                ':status'        => ($body['status'] ?? '')   ?: 'PAID',
                 ':pdfPath'       => $pdfPath,
-                ':notes'         => $body['notes']    ?: null,
+                ':notes'         => ($body['notes'] ?? '')    ?: null,
                 ':createdBy'     => $adminId,
             ]
         );
 
-        $invoice = Database::queryOne('SELECT * FROM `invoices` WHERE id = :id', [':id' => $id]);
+        $invoice = Database::queryOne(
+            "SELECT *,
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != '') OR (invoiceNumber IS NOT NULL AND invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
+             FROM `invoices` WHERE id = :id",
+            [':id' => $id]
+        );
         Response::json(['success' => true, 'invoice' => $invoice], 201);
     }
 
@@ -630,19 +666,17 @@ class InvoiceController
         $existing = Database::queryOne('SELECT * FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
         if (!$existing) Response::error('Invoice not found', 404);
 
-        $body = $req->body;
+        $body = !empty($_POST) ? $_POST : (is_array($req->body) ? $req->body : []);
 
-        // Handle optional new PDF upload (multipart)
+        // Handle optional new attachment upload (multipart)
         $pdfPath = $existing['pdfPath'];
-        if (!empty($_FILES['pdfFile']) && $_FILES['pdfFile']['error'] === UPLOAD_ERR_OK) {
-            $newPath = $this->handlePdfUpload((int) $existing['userId']);
-            if ($newPath) {
-                // Remove old PDF
-                if ($existing['pdfPath'] && file_exists($existing['pdfPath'])) {
-                    @unlink($existing['pdfPath']);
-                }
-                $pdfPath = $newPath;
+        $newPath = $this->handlePdfUpload((int) $existing['userId']);
+        if ($newPath) {
+            // Remove old attachment
+            if ($existing['pdfPath'] && $existing['pdfPath'] !== $newPath && file_exists($existing['pdfPath'])) {
+                @unlink($existing['pdfPath']);
             }
+            $pdfPath = $newPath;
         }
 
         Database::execute(
@@ -685,8 +719,63 @@ class InvoiceController
             ]
         );
 
-        $invoice = Database::queryOne('SELECT * FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
+        $invoice = Database::queryOne(
+            "SELECT *,
+                    CASE WHEN (pdfPath IS NOT NULL AND pdfPath != '') OR (invoiceNumber IS NOT NULL AND invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
+             FROM `invoices` WHERE id = :id",
+            [':id' => $invoiceId]
+        );
         Response::json(['success' => true, 'invoice' => $invoice]);
+    }
+
+    public function adminAttachFile(Request $req): void
+    {
+        $invoiceId = (int) ($req->params['id'] ?? 0);
+        if (!$invoiceId) {
+            Response::error('id is required', 400);
+        }
+
+        $existing = Database::queryOne('SELECT id, userId, pdfPath FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
+        if (!$existing) {
+            Response::error('Invoice not found', 404);
+        }
+
+        $newPath = $this->handlePdfUpload((int) $existing['userId']);
+        if (!$newPath) {
+            Response::error('No valid attachment file uploaded (PDF, PNG, JPG, WEBP up to 10 MB)', 400);
+        }
+
+        if (!empty($existing['pdfPath']) && $existing['pdfPath'] !== $newPath && file_exists($existing['pdfPath'])) {
+            @unlink($existing['pdfPath']);
+        }
+
+        Database::execute(
+            'UPDATE `invoices` SET pdfPath = :pdfPath WHERE id = :id',
+            [
+                ':pdfPath' => $newPath,
+                ':id'      => $invoiceId,
+            ]
+        );
+
+        $updatedRow = Database::queryOne(
+            "SELECT i.id, i.userId, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate,
+                    i.paymentDate, i.expiryDate, i.renewalDate, i.planName, i.itemDetails,
+                    i.baseAmount, i.gstAmount, i.totalAmount, i.currency, i.status, i.source,
+                    i.pdfPath, i.notes, i.createdAt,
+                    u.name AS userName, u.email AS userEmail,
+                    CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
+                    CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment
+             FROM `invoices` i
+             LEFT JOIN `User` u ON u.id = i.userId
+             WHERE i.id = :id",
+            [':id' => $invoiceId]
+        );
+
+        Response::json([
+            'success' => true,
+            'invoice' => $updatedRow,
+        ]);
     }
 
     public function adminDelete(Request $req): void
@@ -815,29 +904,65 @@ class InvoiceController
     }
 
     /**
-     * Saves the uploaded `pdfFile` to disk and returns its absolute path,
-     * or null if no file was uploaded.
+     * Saves an uploaded attachment (`attachment`, `pdfFile`, or `file`) to disk
+     * (PDF, PNG, JPG, WEBP up to 10 MB) and returns its absolute path, or null if no file was uploaded.
      */
     private function handlePdfUpload(int $userId): ?string
     {
-        if (empty($_FILES['pdfFile']) || $_FILES['pdfFile']['error'] !== UPLOAD_ERR_OK) {
+        $file = null;
+        foreach (['attachment', 'pdfFile', 'file'] as $field) {
+            if (!empty($_FILES[$field]) && is_array($_FILES[$field])) {
+                $err = (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE);
+                if ($err === UPLOAD_ERR_OK) {
+                    $file = $_FILES[$field];
+                    break;
+                }
+                if ($err !== UPLOAD_ERR_NO_FILE) {
+                    Response::error('File upload failed (error code ' . $err . ')', 400);
+                }
+            }
+        }
+
+        if ($file === null || empty($file['tmp_name'])) {
             return null;
         }
 
-        $file = $_FILES['pdfFile'];
-
-        if ($file['size'] > self::MAX_PDF_BYTES) {
-            Response::error('PDF file exceeds 10 MB limit', 400);
+        if (($file['size'] ?? 0) > self::MAX_PDF_BYTES) {
+            Response::error('Attachment exceeds 10 MB limit', 400);
         }
 
-        $mime = mime_content_type($file['tmp_name']) ?: '';
-        if ($mime !== 'application/pdf') {
-            Response::error('Only PDF files are accepted', 400);
+        $allowedMimeMap = [
+            'application/pdf' => 'pdf',
+            'image/png'       => 'png',
+            'image/jpeg'      => 'jpg',
+            'image/webp'      => 'webp',
+        ];
+
+        $mime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo !== false) {
+                $mime = (string) (finfo_file($finfo, $file['tmp_name']) ?: '');
+                finfo_close($finfo);
+            }
+        }
+        if ($mime === '' && function_exists('mime_content_type')) {
+            $mime = (string) (mime_content_type($file['tmp_name']) ?: '');
         }
 
+        if (!isset($allowedMimeMap[$mime])) {
+            Response::error('Only PDF, PNG, JPG, and WEBP files are accepted', 400);
+        }
+
+        $ext = $allowedMimeMap[$mime];
         $dir = $this->getUploadDir($userId);
-        $dest = $dir . '/' . bin2hex(random_bytes(8)) . '.pdf';
-        if (!@move_uploaded_file($file['tmp_name'], $dest)) {
+        $dest = $dir . '/' . bin2hex(random_bytes(8)) . '.' . $ext;
+
+        $moved = @move_uploaded_file($file['tmp_name'], $dest);
+        if (!$moved && PHP_SAPI === 'cli' && is_file($file['tmp_name'])) {
+            $moved = @rename($file['tmp_name'], $dest) || @copy($file['tmp_name'], $dest);
+        }
+        if (!$moved) {
             Response::error('Failed to save uploaded file', 500);
         }
         @chmod($dest, 0644);

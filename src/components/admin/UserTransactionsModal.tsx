@@ -30,6 +30,7 @@ import {
   Upload,
   FileSpreadsheet,
   X,
+  Paperclip,
 } from "lucide-react";
 import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { toast } from "sonner";
@@ -55,6 +56,7 @@ interface InvoiceRecord {
   notes?: string | null;
   createdAt?: string | null;
   hasPdf?: number | boolean;
+  hasAttachment?: number | boolean;
 }
 
 interface UserTransactionsModalProps {
@@ -110,14 +112,22 @@ export default function UserTransactionsModal({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "PENDING">("ALL");
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [attachingId, setAttachingId] = useState<number | null>(null);
   const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
+
+  // Per-row attachment upload ref
+  const attachFileRef = useRef<HTMLInputElement | null>(null);
+  const attachTargetIdRef = useRef<number | null>(null);
 
   // Manual Add Invoice Modal State
   const [showAddModal, setShowAddModal] = useState(false);
   const [submittingInvoice, setSubmittingInvoice] = useState(false);
+  const [addAttachmentFile, setAddAttachmentFile] = useState<File | null>(null);
+  const addFileInputRef = useRef<HTMLInputElement | null>(null);
   const [newInvoice, setNewInvoice] = useState({
     invoiceNumber: "",
     invoiceDate: new Date().toISOString().slice(0, 10),
+    renewalDate: "",
     planName: "",
     totalAmount: "",
     status: "PAID",
@@ -142,11 +152,16 @@ export default function UserTransactionsModal({
     setNewInvoice({
       invoiceNumber: `INV-${year}-${rand}`,
       invoiceDate: new Date().toISOString().slice(0, 10),
+      renewalDate: "",
       planName: user?.planName || "Cloud Storage - 5 TB",
       totalAmount: "",
       status: "PAID",
       notes: "",
     });
+    setAddAttachmentFile(null);
+    if (addFileInputRef.current) {
+      addFileInputRef.current.value = "";
+    }
     setShowAddModal(true);
   };
 
@@ -162,19 +177,40 @@ export default function UserTransactionsModal({
 
     setSubmittingInvoice(true);
     try {
-      const res = await api.post("/admin/invoices", {
-        userId: user.id,
-        invoiceNumber: newInvoice.invoiceNumber.trim() || undefined,
-        invoiceDate: newInvoice.invoiceDate,
-        planName: newInvoice.planName.trim() || "Cloud Storage",
-        totalAmount: total,
-        status: newInvoice.status,
-        notes: newInvoice.notes.trim() || undefined,
-      });
+      const token = getAuthToken();
+      const formData = new FormData();
+      formData.append("userId", String(user.id));
+      if (newInvoice.invoiceNumber.trim()) {
+        formData.append("invoiceNumber", newInvoice.invoiceNumber.trim());
+      }
+      formData.append("invoiceDate", newInvoice.invoiceDate);
+      if (newInvoice.renewalDate) {
+        formData.append("renewalDate", newInvoice.renewalDate);
+      }
+      formData.append("planName", newInvoice.planName.trim() || "Cloud Storage");
+      formData.append("totalAmount", String(total));
+      formData.append("status", newInvoice.status);
+      if (newInvoice.notes.trim()) {
+        formData.append("notes", newInvoice.notes.trim());
+      }
+      if (addAttachmentFile) {
+        formData.append("attachment", addAttachmentFile);
+      }
 
-      if (res && res.success) {
+      const response = await fetch(getApiUrl("/admin/invoices"), {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const res = await response.json().catch(() => ({}));
+
+      if (response.ok && res && res.success) {
         toast.success(`Invoice ${res.invoice?.invoiceNumber || "created"} added successfully!`);
         setShowAddModal(false);
+        setAddAttachmentFile(null);
+        if (addFileInputRef.current) {
+          addFileInputRef.current.value = "";
+        }
         fetchInvoices();
       } else {
         toast.error(res?.error || "Failed to create invoice");
@@ -183,6 +219,44 @@ export default function UserTransactionsModal({
       toast.error(err.message || "Failed to create invoice");
     } finally {
       setSubmittingInvoice(false);
+    }
+  };
+
+  const triggerAttachFile = (invoiceId: number) => {
+    attachTargetIdRef.current = invoiceId;
+    attachFileRef.current?.click();
+  };
+
+  const handleRowAttachUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = attachTargetIdRef.current;
+    if (!file || !targetId) return;
+
+    const formData = new FormData();
+    formData.append("attachment", file);
+
+    setAttachingId(targetId);
+    try {
+      const token = getAuthToken();
+      const res = await fetch(getApiUrl(`/admin/invoices/${targetId}/attachment`), {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Failed to upload attachment");
+      }
+      toast.success("Attachment uploaded successfully");
+      await fetchInvoices();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to upload attachment");
+    } finally {
+      setAttachingId(null);
+      attachTargetIdRef.current = null;
+      if (attachFileRef.current) {
+        attachFileRef.current.value = "";
+      }
     }
   };
 
@@ -337,15 +411,25 @@ export default function UserTransactionsModal({
       const blobUrl = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
+      const disposition = res.headers.get("content-disposition") || "";
+      const filenameMatch = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      const extFromMime = contentType.includes("image/png")
+        ? ".png"
+        : contentType.includes("image/jpeg")
+        ? ".jpg"
+        : contentType.includes("image/webp")
+        ? ".webp"
+        : ".pdf";
       const cleanInvNum = (inv.invoiceNumber || `invoice_${inv.id}`).replace(/[^A-Za-z0-9_\-]/g, "_");
-      a.download = `${cleanInvNum}.pdf`;
+      a.download = filenameMatch?.[1] || `${cleanInvNum}${extFromMime}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
       toast.success(`Downloaded ${inv.invoiceNumber || "Invoice"}`);
     } catch (err: any) {
-      toast.error(err.message || "Could not download invoice PDF");
+      toast.error(err.message || "Could not download invoice attachment");
     } finally {
       setDownloadingId(null);
     }
@@ -522,6 +606,13 @@ export default function UserTransactionsModal({
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <input
               type="file"
+              ref={attachFileRef}
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              className="hidden"
+              onChange={handleRowAttachUpload}
+            />
+            <input
+              type="file"
               ref={csvFileRef}
               accept=".csv"
               className="hidden"
@@ -667,6 +758,7 @@ export default function UserTransactionsModal({
                   <tr className="border-b border-border bg-surface-2/70 text-muted-foreground font-semibold">
                     <th className="py-2.5 px-3 whitespace-nowrap">Invoice #</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Renewal Date</th>
                     <th className="py-2.5 px-3">Plan / Description</th>
                     <th className="py-2.5 px-3 text-right whitespace-nowrap">Taxable</th>
                     <th className="py-2.5 px-3 text-right whitespace-nowrap">GST (18%)</th>
@@ -721,6 +813,11 @@ export default function UserTransactionsModal({
                           )}
                         </td>
 
+                        {/* Renewal Date */}
+                        <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                          {formatDate(inv.renewalDate)}
+                        </td>
+
                         {/* Plan Name */}
                         <td className="py-2.5 px-3 max-w-[200px]">
                           <p className="font-semibold text-foreground truncate">
@@ -766,23 +863,89 @@ export default function UserTransactionsModal({
                           </span>
                         </td>
 
-                        {/* Download PDF Action */}
+                        {/* Actions */}
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleDownloadPdf(inv)}
-                            disabled={downloadingId === inv.id}
-                            className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                            title="Download official GST tax invoice PDF"
-                          >
-                            {downloadingId === inv.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Download className="w-3 h-3" />
-                            )}
-                            <span>PDF</span>
-                          </Button>
+                          {(() => {
+                            const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
+                            const hasAttachment = Boolean(inv.hasAttachment);
+                            const isRowDownloading = downloadingId === inv.id;
+                            const isRowAttaching = attachingId === inv.id;
+
+                            if (!isManual) {
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDownloadPdf(inv)}
+                                  disabled={isRowDownloading}
+                                  className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                  title="Download official GST tax invoice PDF"
+                                >
+                                  {isRowDownloading ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3 h-3" />
+                                  )}
+                                  <span>PDF</span>
+                                </Button>
+                              );
+                            }
+
+                            if (!hasAttachment) {
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => triggerAttachFile(inv.id)}
+                                  disabled={isRowAttaching}
+                                  className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                  title="Attach PDF or receipt image"
+                                >
+                                  {isRowAttaching ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3" />
+                                  )}
+                                  <span>Attach</span>
+                                </Button>
+                              );
+                            }
+
+                            return (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDownloadPdf(inv)}
+                                  disabled={isRowDownloading || isRowAttaching}
+                                  className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                  title="Download invoice attachment"
+                                >
+                                  {isRowDownloading ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3 h-3" />
+                                  )}
+                                  <span>Attachment</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => triggerAttachFile(inv.id)}
+                                  disabled={isRowAttaching}
+                                  className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
+                                  title="Replace attachment"
+                                  aria-label="Replace attachment"
+                                >
+                                  {isRowAttaching ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3" />
+                                  )}
+                                </Button>
+                              </div>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );
@@ -840,14 +1003,28 @@ export default function UserTransactionsModal({
               </div>
             </div>
 
-            <div>
-              <Label className="text-xs font-semibold text-foreground">Plan / Description</Label>
-              <Input
-                value={newInvoice.planName}
-                onChange={(e) => setNewInvoice({ ...newInvoice, planName: e.target.value })}
-                placeholder="e.g. Cloud Storage - 5 TB"
-                className="h-8 text-xs mt-1"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Plan / Description</Label>
+                <Input
+                  value={newInvoice.planName}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, planName: e.target.value })}
+                  placeholder="e.g. Cloud Storage - 5 TB"
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-foreground">
+                  Renewal Date <span className="text-muted-foreground font-normal">(Optional)</span>
+                </Label>
+                <Input
+                  type="date"
+                  value={newInvoice.renewalDate}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, renewalDate: e.target.value })}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -909,6 +1086,37 @@ export default function UserTransactionsModal({
                 placeholder="e.g. Manual payment via NEFT / UTR ref"
                 className="h-8 text-xs mt-1"
               />
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold text-foreground">
+                Attachment (PDF / Image) <span className="text-muted-foreground font-normal">(Optional)</span>
+              </Label>
+              <div className="flex items-center gap-2 mt-1">
+                <input
+                  ref={addFileInputRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => setAddAttachmentFile(e.target.files?.[0] || null)}
+                  className="text-xs w-full file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-primary/10 file:text-primary hover:file:bg-primary/20 hover:file:cursor-pointer"
+                />
+                {addAttachmentFile && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setAddAttachmentFile(null);
+                      if (addFileInputRef.current) {
+                        addFileInputRef.current.value = "";
+                      }
+                    }}
+                    className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 shrink-0"
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
             </div>
 
             <DialogFooter className="pt-2 gap-2">

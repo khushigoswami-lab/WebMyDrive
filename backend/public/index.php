@@ -373,6 +373,8 @@ $router->get('/api/admin/invoices',                     [InvoiceController::clas
 $router->get('/api/admin/invoices/user/:userId',        [InvoiceController::class, 'adminListForUser'], $adminOnly);
 $router->post('/api/admin/invoices',                    [InvoiceController::class, 'adminCreate'],      $adminOnly);
 $router->post('/api/admin/invoices/import-csv',           [InvoiceController::class, 'adminImportCsv'],    $adminOnly);
+$router->post('/api/admin/invoices/:id/attachment',     [InvoiceController::class, 'adminAttachFile'],  $adminOnly);
+$router->post('/api/admin/invoices/:id',                [InvoiceController::class, 'adminUpdate'],      $adminOnly);
 $router->put('/api/admin/invoices/:id',                 [InvoiceController::class, 'adminUpdate'],      $adminOnly);
 $router->delete('/api/admin/invoices/:id',              [InvoiceController::class, 'adminDelete'],      $adminOnly);
 

@@ -15,7 +15,8 @@ import {
     FolderPlus,
     Upload,
     AlertCircle,
-    AlertTriangle
+    AlertTriangle,
+    Paperclip
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ interface Invoice {
     source: string;
     notes?: string;
     hasPdf: number;
+    hasAttachment?: number | boolean;
     createdAt: string;
     userName?: string;
     userEmail?: string;
@@ -130,6 +132,7 @@ export default function AdminInvoices() {
     const [saving, setSaving] = useState(false);
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
+    const [attachingId, setAttachingId] = useState<number | null>(null);
 
     // Modal user picker
     const [modalUserQuery, setModalUserQuery] = useState("");
@@ -138,9 +141,49 @@ export default function AdminInvoices() {
     const [modalSelectedUser, setModalSelectedUser] = useState<UserResult | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const rowAttachInputRef = useRef<HTMLInputElement>(null);
+    const rowAttachTargetIdRef = useRef<number | null>(null);
     const csvFileRef = useRef<HTMLInputElement>(null);
     const [uploadingCsv, setUploadingCsv] = useState(false);
     const [csvImportResult, setCsvImportResult] = useState<CsvImportResult | null>(null);
+
+    const triggerRowAttach = (invoiceId: number) => {
+        rowAttachTargetIdRef.current = invoiceId;
+        rowAttachInputRef.current?.click();
+    };
+
+    const handleRowAttachUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        const targetId = rowAttachTargetIdRef.current;
+        if (!file || !targetId) return;
+
+        const formData = new FormData();
+        formData.append("attachment", file);
+
+        setAttachingId(targetId);
+        try {
+            const token = getAuthToken();
+            const res = await fetch(getApiUrl(`/admin/invoices/${targetId}/attachment`), {
+                method: "POST",
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+                body: formData,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.success) {
+                throw new Error(data?.error || "Failed to upload attachment");
+            }
+            toast.success("Attachment uploaded successfully");
+            await fetchInvoices();
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to upload attachment");
+        } finally {
+            setAttachingId(null);
+            rowAttachTargetIdRef.current = null;
+            if (rowAttachInputRef.current) {
+                rowAttachInputRef.current.value = "";
+            }
+        }
+    };
 
     const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -400,7 +443,7 @@ export default function AdminInvoices() {
             let res: Response;
             if (editingInvoice) {
                 res = await fetch(getApiUrl(`/admin/invoices/${editingInvoice.id}`), {
-                    method: "PUT",
+                    method: "POST",
                     headers: authHeaders,
                     body: fd,
                 });
@@ -455,14 +498,25 @@ export default function AdminInvoices() {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `Invoice_${inv.invoiceNumber}.pdf`;
+            const disposition = res.headers.get("content-disposition") || "";
+            const filenameMatch = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+            const contentType = (res.headers.get("content-type") || "").toLowerCase();
+            const extFromMime = contentType.includes("image/png")
+                ? ".png"
+                : contentType.includes("image/jpeg")
+                ? ".jpg"
+                : contentType.includes("image/webp")
+                ? ".webp"
+                : ".pdf";
+            const cleanInvNum = (inv.invoiceNumber || `invoice_${inv.id}`).replace(/[^A-Za-z0-9_\-]/g, "_");
+            a.download = filenameMatch?.[1] || `Invoice_${cleanInvNum}${extFromMime}`;
             document.body.appendChild(a);
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
             toast.success("Download started");
         } catch (e: any) {
-            toast.error(e?.message || "Could not download PDF");
+            toast.error(e?.message || "Could not download attachment");
         } finally {
             setDownloadingId(null);
         }
@@ -489,6 +543,13 @@ export default function AdminInvoices() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                        type="file"
+                        ref={rowAttachInputRef}
+                        accept=".pdf,.png,.jpg,.jpeg,.webp"
+                        className="hidden"
+                        onChange={handleRowAttachUpload}
+                    />
                     <input
                         type="file"
                         ref={csvFileRef}
@@ -773,16 +834,17 @@ export default function AdminInvoices() {
                                 <TableHead>Plan & Details</TableHead>
                                 <TableHead>Amount</TableHead>
                                 <TableHead>Invoice Date</TableHead>
+                                <TableHead className="whitespace-nowrap">Renewal Date</TableHead>
                                 <TableHead>Status</TableHead>
                                 <TableHead>Source</TableHead>
-                                <TableHead className="text-center w-[70px]">PDF</TableHead>
+                                <TableHead className="text-center whitespace-nowrap w-[120px]">Attachment</TableHead>
                                 <TableHead className="text-right w-[100px]">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {loading ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} className="text-center py-12">
+                                    <TableCell colSpan={10} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <Loader2 className="w-6 h-6 animate-spin text-primary" />
                                             <span className="text-xs">Loading invoices...</span>
@@ -791,7 +853,7 @@ export default function AdminInvoices() {
                                 </TableRow>
                             ) : invoices.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} className="text-center py-12">
+                                    <TableCell colSpan={10} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <FileText className="w-10 h-10 stroke-1 text-muted-foreground/50" />
                                             <p className="text-sm font-medium">No invoices found</p>
@@ -862,7 +924,12 @@ export default function AdminInvoices() {
                                         {/* Invoice Date */}
                                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
                                             {safeFormatDate(inv.invoiceDate)}
-                                         </TableCell>
+                                        </TableCell>
+
+                                        {/* Renewal Date */}
+                                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                            {safeFormatDate(inv.renewalDate)}
+                                        </TableCell>
 
                                         {/* Status */}
                                         <TableCell>
@@ -890,26 +957,91 @@ export default function AdminInvoices() {
                                             </Badge>
                                         </TableCell>
 
-                                        {/* PDF */}
-                                        <TableCell className="text-center">
-                                            {inv.hasPdf ? (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10"
-                                                    title="Download Invoice PDF"
-                                                    disabled={downloadingId === inv.id}
-                                                    onClick={() => handleDownload(inv)}
-                                                >
-                                                    {downloadingId === inv.id ? (
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        {/* Attachment / PDF */}
+                                        <TableCell className="text-center whitespace-nowrap">
+                                            {(() => {
+                                                const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
+                                                const hasAttachment = Boolean(inv.hasAttachment);
+                                                const isRowDownloading = downloadingId === inv.id;
+                                                const isRowAttaching = attachingId === inv.id;
+
+                                                if (!isManual) {
+                                                    return inv.hasPdf ? (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-7 px-2 text-xs gap-1 text-primary hover:text-primary hover:bg-primary/10"
+                                                            title="Download Invoice PDF"
+                                                            disabled={isRowDownloading}
+                                                            onClick={() => handleDownload(inv)}
+                                                        >
+                                                            {isRowDownloading ? (
+                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Download className="w-3.5 h-3.5" />
+                                                            )}
+                                                            <span>PDF</span>
+                                                        </Button>
                                                     ) : (
-                                                        <Download className="w-3.5 h-3.5" />
-                                                    )}
-                                                </Button>
-                                            ) : (
-                                                <span className="text-[11px] text-muted-foreground/50">—</span>
-                                            )}
+                                                        <span className="text-[11px] text-muted-foreground/50">—</span>
+                                                    );
+                                                }
+
+                                                if (!hasAttachment) {
+                                                    return (
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7 px-2.5 text-xs gap-1 border-border hover:bg-primary hover:text-primary-foreground"
+                                                            title="Attach PDF or receipt image"
+                                                            disabled={isRowAttaching}
+                                                            onClick={() => triggerRowAttach(inv.id)}
+                                                        >
+                                                            {isRowAttaching ? (
+                                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                            ) : (
+                                                                <Paperclip className="w-3 h-3" />
+                                                            )}
+                                                            <span>Attach</span>
+                                                        </Button>
+                                                    );
+                                                }
+
+                                                return (
+                                                    <div className="inline-flex items-center justify-center gap-1">
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10"
+                                                            title="Download Attachment"
+                                                            aria-label="Download Attachment"
+                                                            disabled={isRowDownloading || isRowAttaching}
+                                                            onClick={() => handleDownload(inv)}
+                                                        >
+                                                            {isRowDownloading ? (
+                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Download className="w-3.5 h-3.5" />
+                                                            )}
+                                                        </Button>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
+                                                            title="Replace Attachment"
+                                                            aria-label="Replace Attachment"
+                                                            disabled={isRowAttaching}
+                                                            onClick={() => triggerRowAttach(inv.id)}
+                                                        >
+                                                            {isRowAttaching ? (
+                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Paperclip className="w-3.5 h-3.5" />
+                                                            )}
+                                                        </Button>
+                                                    </div>
+                                                );
+                                            })()}
                                         </TableCell>
 
                                         {/* Actions */}
@@ -1217,16 +1349,16 @@ export default function AdminInvoices() {
                             </div>
                         </div>
 
-                        {/* PDF Attachment Upload */}
+                        {/* Attachment Upload (PDF / Image) */}
                         <div className="space-y-1 pt-1">
                             <Label className="text-xs">
-                                Attach PDF Invoice <span className="text-muted-foreground font-normal">(Max 10 MB)</span>
+                                Attachment (PDF / Image) <span className="text-muted-foreground font-normal">(Max 10 MB)</span>
                             </Label>
                             <div className="flex items-center gap-2">
                                 <input
                                     ref={fileInputRef}
                                     type="file"
-                                    accept="application/pdf"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp"
                                     onChange={e => setPdfFile(e.target.files?.[0] || null)}
                                     className="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-primary file:text-primary-foreground hover:file:cursor-pointer"
                                 />
@@ -1245,9 +1377,9 @@ export default function AdminInvoices() {
                                     </Button>
                                 )}
                             </div>
-                            {editingInvoice && editingInvoice.hasPdf === 1 && !pdfFile && (
+                            {editingInvoice && Boolean(editingInvoice.hasAttachment) && !pdfFile && (
                                 <p className="text-[11px] text-muted-foreground">
-                                    Current invoice has an attached PDF. Uploading a new file will replace it.
+                                    Current invoice has an attachment. Uploading a new file will replace it.
                                 </p>
                             )}
                         </div>
