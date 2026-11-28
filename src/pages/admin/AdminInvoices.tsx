@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useMemo } from "react";
 import {
     Loader2,
     Plus,
@@ -16,7 +16,9 @@ import {
     Upload,
     AlertCircle,
     AlertTriangle,
-    Paperclip
+    Paperclip,
+    Calendar,
+    Layers
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -105,6 +107,43 @@ const emptyForm = {
     notes: "",
 };
 
+function getRenewalDateKey(val?: string | null): string {
+    const trimmed = (val || "").trim();
+    if (!trimmed) return "";
+    return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : trimmed;
+}
+
+function extractRenewalYear(dateStr?: string | null): string | null {
+    const trimmed = (dateStr || "").trim();
+    if (!trimmed) return null;
+    const isoMatch = trimmed.match(/^(\d{4})-\d{2}-\d{2}/);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+        const yr = parsed.getFullYear();
+        if (yr >= 1900 && yr <= 2100) return String(yr);
+    }
+    return null;
+}
+
+function dateTimestamp(val?: string | null): number {
+    if (!val) return 0;
+    const clean = val.includes(" ") && !val.includes("T") ? val.replace(" ", "T") : val;
+    const t = Date.parse(clean);
+    return Number.isNaN(t) ? 0 : t;
+}
+
+function compareInvoicesByRenewalDesc(a: Invoice, b: Invoice): number {
+    const primaryDiff =
+        dateTimestamp(b.renewalDate || b.invoiceDate || b.createdAt) -
+        dateTimestamp(a.renewalDate || a.invoiceDate || a.createdAt);
+    if (primaryDiff !== 0) return primaryDiff;
+    const invDiff =
+        dateTimestamp(b.invoiceDate || b.createdAt) - dateTimestamp(a.invoiceDate || a.createdAt);
+    if (invDiff !== 0) return invDiff;
+    return (b.id || 0) - (a.id || 0);
+}
+
 export default function AdminInvoices() {
     // Master data
     const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -117,6 +156,9 @@ export default function AdminInvoices() {
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("ALL");
     const [sourceFilter, setSourceFilter] = useState("ALL");
+    const [renewalYearFilter, setRenewalYearFilter] = useState("ALL");
+    const [availableRenewalYears, setAvailableRenewalYears] = useState<string[]>([]);
+    const [groupByRenewalYear, setGroupByRenewalYear] = useState(false);
     const [selectedFilterUser, setSelectedFilterUser] = useState<UserResult | null>(null);
 
     // Stats
@@ -329,10 +371,14 @@ export default function AdminInvoices() {
                 if (searchQuery.trim()) params.search = searchQuery.trim();
                 if (statusFilter !== "ALL") params.status = statusFilter;
                 if (sourceFilter !== "ALL") params.source = sourceFilter;
+                if (renewalYearFilter !== "ALL") params.renewalYear = renewalYearFilter;
 
                 const data = await api.get("/admin/invoices", params);
                 setInvoices(data.invoices || []);
                 setTotal(data.total || 0);
+                if (Array.isArray(data.renewalYears)) {
+                    setAvailableRenewalYears(data.renewalYears.map(String));
+                }
                 if (data.stats) {
                     setStats(data.stats);
                 }
@@ -346,7 +392,7 @@ export default function AdminInvoices() {
 
     useEffect(() => {
         fetchInvoices();
-    }, [page, statusFilter, sourceFilter, selectedFilterUser]);
+    }, [page, statusFilter, sourceFilter, renewalYearFilter, selectedFilterUser]);
 
     const handleSearchSubmit = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
@@ -556,7 +602,7 @@ export default function AdminInvoices() {
         invoices.forEach((inv) => {
             const num = (inv.invoiceNumber || "").trim().toLowerCase();
             if (!num) return;
-            const key = `${inv.userId}|${num}`;
+            const key = `${inv.userId}::${num}::${getRenewalDateKey(inv.renewalDate)}`;
             counts.set(key, (counts.get(key) || 0) + 1);
         });
         const dupSet = new Set<string>();
@@ -565,6 +611,60 @@ export default function AdminInvoices() {
         });
         return dupSet;
     }, [invoices]);
+
+    const renewalYearOptions = useMemo(() => {
+        const yearSet = new Set<string>();
+        if (!selectedFilterUser) {
+            availableRenewalYears.forEach((yr) => {
+                if (/^\d{4}$/.test(yr)) yearSet.add(yr);
+            });
+        }
+        invoices.forEach((inv) => {
+            const yr = extractRenewalYear(inv.renewalDate);
+            if (yr) yearSet.add(yr);
+        });
+        if (/^\d{4}$/.test(renewalYearFilter)) {
+            yearSet.add(renewalYearFilter);
+        }
+        return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+    }, [availableRenewalYears, invoices, selectedFilterUser, renewalYearFilter]);
+
+    const displayedInvoices = useMemo(() => {
+        const list = selectedFilterUser
+            ? invoices.filter((inv) => {
+                  const yr = extractRenewalYear(inv.renewalDate);
+                  if (renewalYearFilter === "NONE") return !yr;
+                  if (renewalYearFilter !== "ALL") return yr === renewalYearFilter;
+                  return true;
+              })
+            : invoices;
+        return [...list].sort(compareInvoicesByRenewalDesc);
+    }, [invoices, selectedFilterUser, renewalYearFilter]);
+
+    const groupedDisplayedInvoices = useMemo(() => {
+        const groups = new Map<string, Invoice[]>();
+        displayedInvoices.forEach((inv) => {
+            const key = extractRenewalYear(inv.renewalDate) || "NONE";
+            const bucket = groups.get(key);
+            if (bucket) bucket.push(inv);
+            else groups.set(key, [inv]);
+        });
+        const keys = Array.from(groups.keys()).sort((a, b) => {
+            if (a === "NONE") return 1;
+            if (b === "NONE") return -1;
+            return Number(b) - Number(a);
+        });
+        return keys.map((key) => {
+            const items = groups.get(key) || [];
+            const subtotal = items.reduce((sum, item) => sum + (Number(item.totalAmount) || 0), 0);
+            return {
+                yearKey: key,
+                label: key === "NONE" ? "No Renewal Date" : `Renewal Year: ${key}`,
+                items,
+                subtotal,
+            };
+        });
+    }, [displayedInvoices]);
 
     const f = (key: keyof typeof emptyForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         setForm(prev => ({ ...prev, [key]: e.target.value }));
@@ -841,7 +941,40 @@ export default function AdminInvoices() {
                                 </Select>
                             </div>
 
-                            {(searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || selectedFilterUser) && (
+                            <div className="w-40">
+                                <Select value={renewalYearFilter} onValueChange={v => { setRenewalYearFilter(v); setPage(1); }}>
+                                    <SelectTrigger className="h-9 text-xs">
+                                        <SelectValue placeholder="All Renewal Years" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">All Renewal Years</SelectItem>
+                                        {renewalYearOptions.map((yr) => (
+                                            <SelectItem key={yr} value={yr}>
+                                                Renewal {yr}
+                                            </SelectItem>
+                                        ))}
+                                        <SelectItem value="NONE">No Renewal Date</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setGroupByRenewalYear(prev => !prev)}
+                                aria-pressed={groupByRenewalYear}
+                                className={`h-9 text-xs gap-1.5 ${
+                                    groupByRenewalYear
+                                        ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                                        : "text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                <Layers className="w-3.5 h-3.5" />
+                                <span>Group by Renewal Year</span>
+                            </Button>
+
+                            {(searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || renewalYearFilter !== "ALL" || selectedFilterUser) && (
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -849,6 +982,7 @@ export default function AdminInvoices() {
                                         setSearchQuery("");
                                         setStatusFilter("ALL");
                                         setSourceFilter("ALL");
+                                        setRenewalYearFilter("ALL");
                                         setSelectedFilterUser(null);
                                         setPage(1);
                                     }}
@@ -887,7 +1021,10 @@ export default function AdminInvoices() {
                             {selectedFilterUser ? `Invoices for ${selectedFilterUser.name || selectedFilterUser.email}` : "All Invoices"}
                         </CardTitle>
                         <CardDescription className="text-xs">
-                            Showing {invoices.length} of {total} invoice{total !== 1 ? "s" : ""}
+                            {(() => {
+                                const visibleTotal = selectedFilterUser ? displayedInvoices.length : total;
+                                return `Showing ${displayedInvoices.length} of ${visibleTotal} invoice${visibleTotal !== 1 ? "s" : ""}`;
+                            })()}
                         </CardDescription>
                     </div>
                 </CardHeader>
@@ -917,14 +1054,14 @@ export default function AdminInvoices() {
                                         </div>
                                     </TableCell>
                                 </TableRow>
-                            ) : invoices.length === 0 ? (
+                            ) : displayedInvoices.length === 0 ? (
                                 <TableRow>
                                     <TableCell colSpan={10} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <FileText className="w-10 h-10 stroke-1 text-muted-foreground/50" />
                                             <p className="text-sm font-medium">No invoices found</p>
                                             <p className="text-xs max-w-sm">
-                                                {searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL"
+                                                {searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || renewalYearFilter !== "ALL"
                                                     ? "Try clearing your filters or searching with a different keyword."
                                                     : "Click \"Create Invoice\" to attach an invoice to a customer."}
                                             </p>
@@ -935,223 +1072,264 @@ export default function AdminInvoices() {
                                         </div>
                                     </TableCell>
                                 </TableRow>
-                            ) : (
-                                invoices.map(inv => (
-                                    <TableRow key={inv.id} className="hover:bg-muted/40 transition-colors">
-                                        {/* Invoice # */}
-                                        <TableCell className="font-mono font-medium text-xs text-foreground">
-                                            <div className="flex items-center gap-1.5">
-                                                <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
-                                                <span className="truncate">{inv.invoiceNumber}</span>
-                                                {(Boolean(inv.isDuplicate) ||
-                                                    duplicateInvoiceKeys.has(
-                                                        `${inv.userId}|${(inv.invoiceNumber || "").trim().toLowerCase()}`
-                                                    )) && (
-                                                    <span
-                                                        title="Duplicate entry (shared Invoice Number)"
-                                                        className="inline-flex items-center justify-center shrink-0 rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                                                    >
-                                                        D
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </TableCell>
+                            ) : (() => {
+                                const renderInvoiceRow = (inv: Invoice) => {
+                                    const invNumNorm = (inv.invoiceNumber || "").trim().toLowerCase();
+                                    const invDupKey = `${inv.userId}::${invNumNorm}::${getRenewalDateKey(inv.renewalDate)}`;
+                                    const showDuplicateBadge =
+                                        Boolean(inv.isDuplicate) ||
+                                        (Boolean(invNumNorm) && duplicateInvoiceKeys.has(invDupKey));
+                                    const renewalYear = extractRenewalYear(inv.renewalDate);
 
-                                        {/* Customer */}
-                                        <TableCell>
-                                            <div className="flex items-center gap-2 min-w-[140px]">
-                                                <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                                                    {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-medium text-foreground truncate">
-                                                        {inv.userName || "Customer #" + inv.userId}
-                                                    </p>
-                                                    <p className="text-[11px] text-muted-foreground truncate">
-                                                        {inv.userEmail || "User ID: " + inv.userId}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </TableCell>
-
-                                        {/* Plan & Details */}
-                                        <TableCell>
-                                            <div className="text-xs">
-                                                <span className="font-medium text-foreground">{inv.planName || "—"}</span>
-                                                {inv.itemDetails && (
-                                                    <p className="text-[11px] text-muted-foreground truncate max-w-[180px]">
-                                                        {inv.itemDetails}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-
-                                        {/* Amount */}
-                                        <TableCell>
-                                            <div className="text-xs">
-                                                <span className="font-semibold text-foreground">{formatINR(inv.totalAmount)}</span>
-                                                {inv.gstAmount != null && inv.gstAmount > 0 && (
-                                                    <p className="text-[10px] text-muted-foreground">
-                                                        GST: {formatINR(inv.gstAmount)}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-
-                                        {/* Invoice Date */}
-                                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                                            {safeFormatDate(inv.invoiceDate)}
-                                        </TableCell>
-
-                                        {/* Renewal Date */}
-                                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                                            {safeFormatDate(inv.renewalDate)}
-                                        </TableCell>
-
-                                        {/* Status */}
-                                        <TableCell>
-                                            <Badge
-                                                variant="outline"
-                                                className={`text-[11px] font-medium uppercase ${
-                                                    inv.status === "PAID"
-                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
-                                                        : inv.status === "PENDING"
-                                                        ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-                                                        : "bg-muted text-muted-foreground"
-                                                }`}
-                                            >
-                                                {inv.status}
-                                            </Badge>
-                                        </TableCell>
-
-                                        {/* Source */}
-                                        <TableCell>
-                                            <Badge
-                                                variant="secondary"
-                                                className="text-[10px] font-medium tracking-wide uppercase"
-                                            >
-                                                {inv.source === "SYSTEM" ? "Zoho Books" : "Manual"}
-                                            </Badge>
-                                        </TableCell>
-
-                                        {/* Attachment / PDF */}
-                                        <TableCell className="text-center whitespace-nowrap">
-                                            {(() => {
-                                                const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
-                                                const hasAttachment = Boolean(inv.hasAttachment);
-                                                const isRowDownloading = downloadingId === inv.id;
-                                                const isRowAttaching = attachingId === inv.id;
-
-                                                if (!isManual) {
-                                                    return inv.hasPdf ? (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            className="h-7 px-2 text-xs gap-1 text-primary hover:text-primary hover:bg-primary/10"
-                                                            title="Download Invoice PDF"
-                                                            disabled={isRowDownloading}
-                                                            onClick={() => handleDownload(inv)}
+                                    return (
+                                        <TableRow key={inv.id} className="hover:bg-muted/40 transition-colors">
+                                            {/* Invoice # */}
+                                            <TableCell className="font-mono font-medium text-xs text-foreground">
+                                                <div className="flex items-center gap-1.5">
+                                                    <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+                                                    <span className="truncate">{inv.invoiceNumber}</span>
+                                                    {showDuplicateBadge && (
+                                                        <span
+                                                            title="Duplicate entry (shared Invoice Number & Renewal Date)"
+                                                            className="inline-flex items-center justify-center shrink-0 rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
                                                         >
-                                                            {isRowDownloading ? (
-                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                            ) : (
-                                                                <Download className="w-3.5 h-3.5" />
-                                                            )}
-                                                            <span>PDF</span>
-                                                        </Button>
-                                                    ) : (
-                                                        <span className="text-[11px] text-muted-foreground/50">—</span>
-                                                    );
-                                                }
-
-                                                if (!hasAttachment) {
-                                                    return (
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="h-7 px-2.5 text-xs gap-1 border-border hover:bg-primary hover:text-primary-foreground"
-                                                            title="Attach PDF or receipt image"
-                                                            disabled={isRowAttaching}
-                                                            onClick={() => triggerRowAttach(inv.id)}
-                                                        >
-                                                            {isRowAttaching ? (
-                                                                <Loader2 className="w-3 h-3 animate-spin" />
-                                                            ) : (
-                                                                <Paperclip className="w-3 h-3" />
-                                                            )}
-                                                            <span>Attach</span>
-                                                        </Button>
-                                                    );
-                                                }
-
-                                                return (
-                                                    <div className="inline-flex items-center justify-center gap-1">
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10"
-                                                            title="Download Attachment"
-                                                            aria-label="Download Attachment"
-                                                            disabled={isRowDownloading || isRowAttaching}
-                                                            onClick={() => handleDownload(inv)}
-                                                        >
-                                                            {isRowDownloading ? (
-                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                            ) : (
-                                                                <Download className="w-3.5 h-3.5" />
-                                                            )}
-                                                        </Button>
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
-                                                            title="Replace Attachment"
-                                                            aria-label="Replace Attachment"
-                                                            disabled={isRowAttaching}
-                                                            onClick={() => triggerRowAttach(inv.id)}
-                                                        >
-                                                            {isRowAttaching ? (
-                                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                            ) : (
-                                                                <Paperclip className="w-3.5 h-3.5" />
-                                                            )}
-                                                        </Button>
-                                                    </div>
-                                                );
-                                            })()}
-                                        </TableCell>
-
-                                        {/* Actions */}
-                                        <TableCell className="text-right">
-                                            <div className="flex items-center justify-end gap-1">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                                                    title="Edit Metadata"
-                                                    onClick={() => openEdit(inv)}
-                                                >
-                                                    <Pencil className="w-3.5 h-3.5" />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-7 w-7 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                                                    title="Delete Invoice"
-                                                    disabled={deletingId === inv.id}
-                                                    onClick={() => handleDelete(inv)}
-                                                >
-                                                    {deletingId === inv.id ? (
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                    ) : (
-                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                            D
+                                                        </span>
                                                     )}
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            )}
+                                                </div>
+                                            </TableCell>
+
+                                            {/* Customer */}
+                                            <TableCell>
+                                                <div className="flex items-center gap-2 min-w-[140px]">
+                                                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                                                        {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-medium text-foreground truncate">
+                                                            {inv.userName || "Customer #" + inv.userId}
+                                                        </p>
+                                                        <p className="text-[11px] text-muted-foreground truncate">
+                                                            {inv.userEmail || "User ID: " + inv.userId}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </TableCell>
+
+                                            {/* Plan & Details */}
+                                            <TableCell>
+                                                <div className="text-xs">
+                                                    <span className="font-medium text-foreground">{inv.planName || "—"}</span>
+                                                    {inv.itemDetails && (
+                                                        <p className="text-[11px] text-muted-foreground truncate max-w-[180px]">
+                                                            {inv.itemDetails}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+
+                                            {/* Amount */}
+                                            <TableCell>
+                                                <div className="text-xs">
+                                                    <span className="font-semibold text-foreground">{formatINR(inv.totalAmount)}</span>
+                                                    {inv.gstAmount != null && inv.gstAmount > 0 && (
+                                                        <p className="text-[10px] text-muted-foreground">
+                                                            GST: {formatINR(inv.gstAmount)}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+
+                                            {/* Invoice Date */}
+                                            <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                                {safeFormatDate(inv.invoiceDate)}
+                                            </TableCell>
+
+                                            {/* Renewal Date */}
+                                            <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1.5">
+                                                    <span>{safeFormatDate(inv.renewalDate)}</span>
+                                                    {renewalYear && (
+                                                        <span className="inline-flex items-center rounded px-1.5 py-0 text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
+                                                            RY {renewalYear}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+
+                                            {/* Status */}
+                                            <TableCell>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={`text-[11px] font-medium uppercase ${
+                                                        inv.status === "PAID"
+                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
+                                                            : inv.status === "PENDING"
+                                                            ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+                                                            : "bg-muted text-muted-foreground"
+                                                    }`}
+                                                >
+                                                    {inv.status}
+                                                </Badge>
+                                            </TableCell>
+
+                                            {/* Source */}
+                                            <TableCell>
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="text-[10px] font-medium tracking-wide uppercase"
+                                                >
+                                                    {inv.source === "SYSTEM" ? "Zoho Books" : "Manual"}
+                                                </Badge>
+                                            </TableCell>
+
+                                            {/* Attachment / PDF */}
+                                            <TableCell className="text-center whitespace-nowrap">
+                                                {(() => {
+                                                    const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
+                                                    const hasAttachment = Boolean(inv.hasAttachment);
+                                                    const isRowDownloading = downloadingId === inv.id;
+                                                    const isRowAttaching = attachingId === inv.id;
+
+                                                    if (!isManual) {
+                                                        return inv.hasPdf ? (
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="h-7 px-2 text-xs gap-1 text-primary hover:text-primary hover:bg-primary/10"
+                                                                title="Download Invoice PDF"
+                                                                disabled={isRowDownloading}
+                                                                onClick={() => handleDownload(inv)}
+                                                            >
+                                                                {isRowDownloading ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Download className="w-3.5 h-3.5" />
+                                                                )}
+                                                                <span>PDF</span>
+                                                            </Button>
+                                                        ) : (
+                                                            <span className="text-[11px] text-muted-foreground/50">—</span>
+                                                        );
+                                                    }
+
+                                                    if (!hasAttachment) {
+                                                        return (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="h-7 px-2.5 text-xs gap-1 border-border hover:bg-primary hover:text-primary-foreground"
+                                                                title="Attach PDF or receipt image"
+                                                                disabled={isRowAttaching}
+                                                                onClick={() => triggerRowAttach(inv.id)}
+                                                            >
+                                                                {isRowAttaching ? (
+                                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                                ) : (
+                                                                    <Paperclip className="w-3 h-3" />
+                                                                )}
+                                                                <span>Attach</span>
+                                                            </Button>
+                                                        );
+                                                    }
+
+                                                    return (
+                                                        <div className="inline-flex items-center justify-center gap-1">
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10"
+                                                                title="Download Attachment"
+                                                                aria-label="Download Attachment"
+                                                                disabled={isRowDownloading || isRowAttaching}
+                                                                onClick={() => handleDownload(inv)}
+                                                            >
+                                                                {isRowDownloading ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Download className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </Button>
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
+                                                                title="Replace Attachment"
+                                                                aria-label="Replace Attachment"
+                                                                disabled={isRowAttaching}
+                                                                onClick={() => triggerRowAttach(inv.id)}
+                                                            >
+                                                                {isRowAttaching ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Paperclip className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </Button>
+                                                        </div>
+                                                    );
+                                                })()}
+                                            </TableCell>
+
+                                            {/* Actions */}
+                                            <TableCell className="text-right">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                                        title="Edit Metadata"
+                                                        onClick={() => openEdit(inv)}
+                                                    >
+                                                        <Pencil className="w-3.5 h-3.5" />
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-7 w-7 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                                                        title="Delete Invoice"
+                                                        disabled={deletingId === inv.id}
+                                                        onClick={() => handleDelete(inv)}
+                                                    >
+                                                        {deletingId === inv.id ? (
+                                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                        ) : (
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        )}
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                };
+
+                                if (!groupByRenewalYear) {
+                                    return displayedInvoices.map(renderInvoiceRow);
+                                }
+
+                                return groupedDisplayedInvoices.map((group) => (
+                                    <Fragment key={group.yearKey}>
+                                        <TableRow className="bg-muted/50 hover:bg-muted/50 border-y border-border/80">
+                                            <TableCell colSpan={10} className="py-2 px-4 whitespace-nowrap">
+                                                <div className="flex items-center justify-between gap-4">
+                                                    <div className="inline-flex items-center gap-2">
+                                                        <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
+                                                        <span className="text-xs font-semibold text-foreground">
+                                                            {group.label}
+                                                        </span>
+                                                        <Badge variant="secondary" className="text-[10px] font-semibold">
+                                                            {group.items.length} {group.items.length === 1 ? "invoice" : "invoices"}
+                                                        </Badge>
+                                                    </div>
+                                                    <span className="text-xs font-mono font-semibold text-foreground">
+                                                        Subtotal: {formatINR(group.subtotal)}
+                                                    </span>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                        {group.items.map(renderInvoiceRow)}
+                                    </Fragment>
+                                ));
+                            })()}
                         </TableBody>
                     </Table>
 

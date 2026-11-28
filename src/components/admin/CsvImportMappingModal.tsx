@@ -523,7 +523,9 @@ export default function CsvImportMappingModal({
             )
               .trim()
               .toLowerCase();
-      return `${userScope}|${invNum.toLowerCase()}`;
+      const renewalRaw = getMappedCell(row, columnMap, "renewalDate");
+      const renewalKey = formatPreviewDate(renewalRaw).iso || renewalRaw.trim().toLowerCase();
+      return `${userScope}|${invNum.toLowerCase()}|${renewalKey}`;
     };
 
     for (const row of rows) {
@@ -880,7 +882,7 @@ export default function CsvImportMappingModal({
                                 <span>{invNum}</span>
                                 {isDupInv && (
                                   <span
-                                    title="Duplicate Invoice Number — will still be imported"
+                                    title="Duplicate entry (same Invoice # & Renewal Date) — will still be imported"
                                     className="inline-flex items-center justify-center rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
                                   >
                                     D

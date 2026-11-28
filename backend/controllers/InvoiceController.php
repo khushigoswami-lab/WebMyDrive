@@ -31,10 +31,10 @@ class InvoiceController
                     i.status, i.source, i.createdAt,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
-                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber AND COALESCE(d.renewalDate, \'\') = COALESCE(i.renewalDate, \'\')) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              WHERE i.userId = :uid
-             ORDER BY i.invoiceDate DESC',
+             ORDER BY COALESCE(i.renewalDate, i.invoiceDate) DESC, i.invoiceDate DESC, i.id DESC',
             [':uid' => $userId]
         );
 
@@ -133,9 +133,10 @@ class InvoiceController
         $limit  = min(100, max(1, (int) ($req->query['limit'] ?? 50)));
         $page   = max(1, (int) ($req->query['page'] ?? 1));
         $offset = ($page - 1) * $limit;
-        $search = trim((string) ($req->query['search'] ?? ''));
-        $status = trim((string) ($req->query['status'] ?? ''));
-        $source = trim((string) ($req->query['source'] ?? ''));
+        $search      = trim((string) ($req->query['search'] ?? ''));
+        $status      = trim((string) ($req->query['status'] ?? ''));
+        $source      = trim((string) ($req->query['source'] ?? ''));
+        $renewalYear = trim((string) ($req->query['renewalYear'] ?? ''));
 
         $where = ['1=1'];
         $params = [];
@@ -163,6 +164,15 @@ class InvoiceController
             $params[':source'] = $source;
         }
 
+        if ($renewalYear !== '' && strtoupper($renewalYear) !== 'ALL') {
+            if (strtoupper($renewalYear) === 'NONE') {
+                $where[] = 'i.renewalDate IS NULL';
+            } elseif (preg_match('/^\d{4}$/', $renewalYear)) {
+                $where[] = 'YEAR(i.renewalDate) = :ry';
+                $params[':ry'] = (int) $renewalYear;
+            }
+        }
+
         $whereSql = implode(' AND ', $where);
 
         $totalInvoices = (int) Database::scalar(
@@ -178,14 +188,25 @@ class InvoiceController
                     u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment,
-                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber AND COALESCE(d.renewalDate, '') = COALESCE(i.renewalDate, '')) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              LEFT JOIN `User` u ON u.id = i.userId
              WHERE $whereSql
-             ORDER BY i.invoiceDate DESC, i.id DESC
+             ORDER BY COALESCE(i.renewalDate, i.invoiceDate) DESC, i.invoiceDate DESC, i.id DESC
              LIMIT :limit OFFSET :offset",
             array_merge($params, [':limit' => $limit, ':offset' => $offset])
         );
+
+        $renewalYearRows = Database::query(
+            'SELECT DISTINCT YEAR(renewalDate) AS yr
+             FROM `invoices`
+             WHERE renewalDate IS NOT NULL
+             ORDER BY yr DESC'
+        );
+        $renewalYears = array_values(array_filter(
+            array_map(static fn(array $r): int => (int) ($r['yr'] ?? 0), $renewalYearRows),
+            static fn(int $y): bool => $y > 0
+        ));
 
         // KPI summary stats
         $stats = Database::queryOne(
@@ -205,11 +226,12 @@ class InvoiceController
         ];
 
         Response::json([
-            'invoices' => $rows,
-            'total'    => $totalInvoices,
-            'page'     => $page,
-            'limit'    => $limit,
-            'stats'    => [
+            'invoices'     => $rows,
+            'total'        => $totalInvoices,
+            'page'         => $page,
+            'limit'        => $limit,
+            'renewalYears' => $renewalYears,
+            'stats'        => [
                 'totalCount'  => (int) ($stats['totalCount'] ?? 0),
                 'totalAmount' => (float) ($stats['totalAmount'] ?? 0),
                 'paidAmount'  => (float) ($stats['paidAmount'] ?? 0),
@@ -237,10 +259,10 @@ class InvoiceController
                     i.status, i.source, i.notes, i.createdAt,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
-                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber AND COALESCE(d.renewalDate, \'\') = COALESCE(i.renewalDate, \'\')) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              WHERE i.userId = :uid
-             ORDER BY i.invoiceDate DESC, i.id DESC',
+             ORDER BY COALESCE(i.renewalDate, i.invoiceDate) DESC, i.invoiceDate DESC, i.id DESC',
             [':uid' => $targetUserId]
         );
 
@@ -675,12 +697,12 @@ class InvoiceController
             }
 
             // Accept every row (including duplicates) with its original invoiceNumber.
-            // Track whether (userId, invoiceNumber) already existed in DB or earlier in this batch.
-            $dupKey = $uid . '|' . strtolower($invNum);
+            // Track whether (userId, invoiceNumber, renewalDate) already existed in DB or earlier in this batch.
+            $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
             $isDup = isset($batchInvoiceKeys[$dupKey])
                 || (bool) Database::queryOne(
-                    'SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num LIMIT 1',
-                    [':uid' => $uid, ':num' => $invNum]
+                    "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren LIMIT 1",
+                    [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
                 );
 
             try {
@@ -845,7 +867,7 @@ class InvoiceController
                     u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != '' THEN 1 ELSE 0 END AS hasAttachment,
-                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber) > 1 THEN 1 ELSE 0 END AS isDuplicate
+                    CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber AND COALESCE(d.renewalDate, '') = COALESCE(i.renewalDate, '')) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
              LEFT JOIN `User` u ON u.id = i.userId
              WHERE i.id = :id",
