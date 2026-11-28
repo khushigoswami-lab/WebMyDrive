@@ -29,6 +29,14 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  FieldDefinition,
+  autoMapFields,
+  getMappedCell,
+  parseCsvDatePreview,
+  parseCsvRows,
+  readCsvFileText,
+} from "@/lib/csvUtils";
 
 export interface CsvImportMappingTargetUser {
   id: number;
@@ -47,14 +55,6 @@ export interface CsvImportMappingModalProps {
     columnMap: Record<string, number>,
     userMode: "target" | "csv"
   ) => Promise<void>;
-}
-
-interface FieldDefinition {
-  key: string;
-  label: string;
-  aliases: string[];
-  highlight?: boolean;
-  hint?: string;
 }
 
 const FIELD_DEFINITIONS: FieldDefinition[] = [
@@ -172,234 +172,6 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
   },
 ];
 
-const MONTHS: Record<string, number> = {
-  jan: 0,
-  feb: 1,
-  mar: 2,
-  apr: 3,
-  may: 4,
-  jun: 5,
-  jul: 6,
-  aug: 7,
-  sep: 8,
-  oct: 9,
-  nov: 10,
-  dec: 11,
-};
-
-const MONTH_LABELS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-function normalizeHeaderKey(header: string): string {
-  return header.replace(/[^a-zA-Z0-9]/g, "").trim().toLowerCase();
-}
-
-function detectDelimiter(text: string): string {
-  const lines = text.split("\n");
-  for (const probeLine of lines) {
-    if (probeLine.trim() !== "" && /[a-zA-Z0-9]/.test(probeLine)) {
-      let commaCount = 0;
-      let semiCount = 0;
-      let tabCount = 0;
-      let inQuotes = false;
-
-      for (let i = 0; i < probeLine.length; i++) {
-        const ch = probeLine[i];
-        if (ch === '"') {
-          if (inQuotes && probeLine[i + 1] === '"') {
-            i++;
-          } else {
-            inQuotes = !inQuotes;
-          }
-        } else if (!inQuotes) {
-          if (ch === ",") commaCount++;
-          else if (ch === ";") semiCount++;
-          else if (ch === "\t") tabCount++;
-        }
-      }
-
-      if (semiCount > commaCount && semiCount >= tabCount) return ";";
-      if (tabCount > commaCount && tabCount > semiCount) return "\t";
-      return ",";
-    }
-  }
-  return ",";
-}
-
-function parseCsvRows(rawText: string): { headers: string[]; rows: string[][] } {
-  let content = rawText;
-  if (content.charCodeAt(0) === 0xfeff) {
-    content = content.slice(1);
-  }
-  content = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-
-  const delimiter = detectDelimiter(content);
-  const allRows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentCell = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < content.length; i++) {
-    const ch = content[i];
-
-    if (inQuotes) {
-      if (ch === '"') {
-        if (content[i + 1] === '"') {
-          currentCell += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        currentCell += ch;
-      }
-      continue;
-    }
-
-    if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === delimiter) {
-      currentRow.push(currentCell);
-      currentCell = "";
-    } else if (ch === "\n") {
-      currentRow.push(currentCell);
-      allRows.push(currentRow);
-      currentRow = [];
-      currentCell = "";
-    } else {
-      currentCell += ch;
-    }
-  }
-
-  if (currentCell.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentCell);
-    allRows.push(currentRow);
-  }
-
-  const nonEmptyRows = allRows.filter((row) =>
-    row.some((cell) => cell.trim() !== "")
-  );
-
-  if (nonEmptyRows.length === 0) {
-    return { headers: [], rows: [] };
-  }
-
-  const headers = nonEmptyRows[0].map((h) => h.trim());
-  const rows = nonEmptyRows.slice(1);
-  return { headers, rows };
-}
-
-function buildAutoColumnMap(headers: string[]): Record<string, number> {
-  const headerMap: Record<string, number> = {};
-  headers.forEach((col, idx) => {
-    const key = normalizeHeaderKey(col);
-    if (key !== "" && headerMap[key] === undefined) {
-      headerMap[key] = idx;
-    }
-  });
-
-  const autoMap: Record<string, number> = {};
-  for (const field of FIELD_DEFINITIONS) {
-    let matchedIdx = -1;
-    for (const alias of field.aliases) {
-      if (headerMap[alias] !== undefined) {
-        matchedIdx = headerMap[alias];
-        break;
-      }
-    }
-    autoMap[field.key] = matchedIdx;
-  }
-  return autoMap;
-}
-
-function formatParsedDate(
-  year: number,
-  monthIdx: number,
-  day: number
-): { iso: string; display: string } | null {
-  if (monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31 || year < 1900 || year > 2100) {
-    return null;
-  }
-  const d = new Date(Date.UTC(year, monthIdx, day));
-  if (
-    d.getUTCFullYear() !== year ||
-    d.getUTCMonth() !== monthIdx ||
-    d.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  const mm = String(monthIdx + 1).padStart(2, "0");
-  const dd = String(day).padStart(2, "0");
-  return {
-    iso: `${year}-${mm}-${dd}`,
-    display: `${dd} ${MONTH_LABELS[monthIdx]} ${year}`,
-  };
-}
-
-function expandTwoDigitYear(yy: number): number {
-  return yy < 70 ? 2000 + yy : 1900 + yy;
-}
-
-function formatPreviewDate(raw: string): { display: string; iso?: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { display: "—" };
-
-  // YYYY-MM-DD or YYYY/MM/DD
-  let m = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s.*)?$/);
-  if (m) {
-    const parsed = formatParsedDate(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    if (parsed) return parsed;
-  }
-
-  // DD-MMM-YY / DD-MMM-YYYY / DD MMM YY / DD MMM YYYY
-  m = trimmed.match(/^(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2}|\d{4})$/);
-  if (m) {
-    const monthIdx = MONTHS[m[2].toLowerCase()];
-    if (monthIdx !== undefined) {
-      const yearNum = m[3].length === 2 ? expandTwoDigitYear(Number(m[3])) : Number(m[3]);
-      const parsed = formatParsedDate(yearNum, monthIdx, Number(m[1]));
-      if (parsed) return parsed;
-    }
-  }
-
-  // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY or 2-digit year equivalents
-  m = trimmed.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
-  if (m) {
-    let first = Number(m[1]);
-    let second = Number(m[2]);
-    const yearNum = m[3].length === 2 ? expandTwoDigitYear(Number(m[3])) : Number(m[3]);
-    if (second > 12 && first <= 12) {
-      [first, second] = [second, first];
-    }
-    const parsed = formatParsedDate(yearNum, second - 1, first);
-    if (parsed) return parsed;
-  }
-
-  return { display: trimmed };
-}
-
-function getMappedCell(
-  row: string[],
-  columnMap: Record<string, number>,
-  fieldKey: string
-): string {
-  const idx = columnMap[fieldKey];
-  if (idx === undefined || idx < 0 || idx >= row.length) return "";
-  return (row[idx] ?? "").trim();
-}
-
 export default function CsvImportMappingModal({
   open,
   file,
@@ -429,8 +201,7 @@ export default function CsvImportMappingModal({
     setParsing(true);
     setParseError(null);
 
-    file
-      .text()
+    readCsvFileText(file)
       .then((text) => {
         if (cancelled) return;
         const parsed = parseCsvRows(text);
@@ -445,11 +216,11 @@ export default function CsvImportMappingModal({
           setParseError("CSV header was detected, but no data rows were found.");
           setHeaders(parsed.headers);
           setRows([]);
-          setColumnMap(buildAutoColumnMap(parsed.headers));
+          setColumnMap(autoMapFields(parsed.headers, FIELD_DEFINITIONS));
           return;
         }
 
-        const autoMap = buildAutoColumnMap(parsed.headers);
+        const autoMap = autoMapFields(parsed.headers, FIELD_DEFINITIONS);
         setHeaders(parsed.headers);
         setRows(parsed.rows);
         setColumnMap(autoMap);
@@ -524,7 +295,7 @@ export default function CsvImportMappingModal({
               .trim()
               .toLowerCase();
       const renewalRaw = getMappedCell(row, columnMap, "renewalDate");
-      const renewalKey = formatPreviewDate(renewalRaw).iso || renewalRaw.trim().toLowerCase();
+      const renewalKey = parseCsvDatePreview(renewalRaw).iso || renewalRaw.trim().toLowerCase();
       return `${userScope}|${invNum.toLowerCase()}|${renewalKey}`;
     };
 
@@ -726,7 +497,7 @@ export default function CsvImportMappingModal({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setColumnMap(buildAutoColumnMap(headers))}
+                    onClick={() => setColumnMap(autoMapFields(headers, FIELD_DEFINITIONS))}
                     className="h-7 px-2.5 text-xs text-primary hover:bg-primary/10"
                   >
                     Reset Auto-Map
@@ -796,7 +567,7 @@ export default function CsvImportMappingModal({
                               Sample:{" "}
                               <span className="font-mono text-foreground">
                                 {field.key === "invoiceDate" || field.key === "renewalDate"
-                                  ? formatPreviewDate(sampleVal).display
+                                  ? parseCsvDatePreview(sampleVal).display
                                   : sampleVal}
                               </span>
                             </>
@@ -856,8 +627,8 @@ export default function CsvImportMappingModal({
                         const isDupInv = Boolean(dupKey && duplicateRowKeys.dupSet.has(dupKey));
                         const invDateRaw = getMappedCell(row, columnMap, "invoiceDate");
                         const renewalRaw = getMappedCell(row, columnMap, "renewalDate");
-                        const invDateFmt = formatPreviewDate(invDateRaw);
-                        const renewalFmt = formatPreviewDate(renewalRaw);
+                        const invDateFmt = parseCsvDatePreview(invDateRaw);
+                        const renewalFmt = parseCsvDatePreview(renewalRaw);
 
                         const plan =
                           getMappedCell(row, columnMap, "planName") ||

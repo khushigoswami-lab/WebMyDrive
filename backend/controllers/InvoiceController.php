@@ -288,7 +288,7 @@ class InvoiceController
         $pdfPath = $this->handlePdfUpload($userId);
 
         $rawRenewalDate = $_POST['renewalDate'] ?? ($body['renewalDate'] ?? null);
-        $renewalDate = $this->parseCsvDate(is_string($rawRenewalDate) ? $rawRenewalDate : null, null);
+        $renewalDate = CsvHelper::parseDate(is_string($rawRenewalDate) ? $rawRenewalDate : null, null);
 
         $id = Database::insert(
             'INSERT INTO `invoices`
@@ -342,100 +342,12 @@ class InvoiceController
             }
         }
 
-        $csvContent = '';
-        if (!empty($_FILES['csvFile']) && $_FILES['csvFile']['error'] === UPLOAD_ERR_OK) {
-            $csvContent = (string) file_get_contents($_FILES['csvFile']['tmp_name']);
-        } elseif (!empty($_POST['csvData'])) {
-            $csvContent = (string) $_POST['csvData'];
-        } elseif (!empty($req->body['csvData'])) {
-            $csvContent = (string) $req->body['csvData'];
-        }
-
-        // Strip UTF-8 / UTF-16 BOM if present and normalize encoding (Excel Windows-1252 / ISO-8859-1 -> UTF-8)
-        if (str_starts_with($csvContent, "\xEF\xBB\xBF")) {
-            $csvContent = substr($csvContent, 3);
-        } elseif (str_starts_with($csvContent, "\xFF\xFE") || str_starts_with($csvContent, "\xFE\xFF")) {
-            if (function_exists('mb_convert_encoding')) {
-                $csvContent = mb_convert_encoding($csvContent, 'UTF-8', 'UTF-16');
-            }
-            if (str_starts_with($csvContent, "\xEF\xBB\xBF")) {
-                $csvContent = substr($csvContent, 3);
-            }
-        }
-        if (function_exists('mb_check_encoding') && !mb_check_encoding($csvContent, 'UTF-8')) {
-            $csvContent = mb_convert_encoding($csvContent, 'UTF-8', 'Windows-1252,ISO-8859-1,UTF-8');
-        }
-
-        if (trim($csvContent) === '') {
-            Response::error('No CSV file or data provided', 400);
-        }
-
-        // Normalize CRLF / standalone CR line endings so fgetcsv handles Excel & Mac CSVs cleanly
-        $csvContent = str_replace(["\r\n", "\r"], "\n", $csvContent);
-
-        // Auto-detect CSV delimiter (comma, semicolon, or tab) from the first header-like line
-        $delimiter = ',';
-        foreach (explode("\n", $csvContent) as $probeLine) {
-            if (trim($probeLine) !== '' && preg_match('/[a-zA-Z0-9]/', $probeLine)) {
-                $commaCount = substr_count($probeLine, ',');
-                $semiCount  = substr_count($probeLine, ';');
-                $tabCount   = substr_count($probeLine, "\t");
-                if ($semiCount > $commaCount && $semiCount >= $tabCount) {
-                    $delimiter = ';';
-                } elseif ($tabCount > $commaCount && $tabCount > $semiCount) {
-                    $delimiter = "\t";
-                }
-                break;
-            }
-        }
-
-        $stream = fopen('php://temp', 'r+');
-        if ($stream === false) {
-            Response::error('Failed to process CSV data', 500);
-        }
-        fwrite($stream, $csvContent);
-        rewind($stream);
-
-        $isEmptyCsvRow = static function (array $row): bool {
-            if ($row === [null]) {
-                return true;
-            }
-            foreach ($row as $cell) {
-                if (trim((string) $cell) !== '') {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        // Parse header (skipping any leading blank / all-empty rows)
-        $header = null;
-        $rowNumber = 0;
-        while (($parsed = fgetcsv($stream, 0, $delimiter)) !== false) {
-            $rowNumber++;
-            if ($isEmptyCsvRow($parsed)) {
-                continue;
-            }
-            $header = $parsed;
-            break;
-        }
-
-        if ($header === null) {
-            fclose($stream);
-            Response::error('CSV file is empty or missing data rows', 400);
-        }
-
-        $headerMap = [];
-        foreach ($header as $idx => $col) {
-            $key = strtolower(trim(preg_replace('/[^a-zA-Z0-9]/', '', (string) $col)));
-            if ($key !== '' && !isset($headerMap[$key])) {
-                $headerMap[$key] = $idx;
-            }
-        }
-        if (empty($headerMap)) {
-            fclose($stream);
-            Response::error('CSV header row is missing valid column names', 400);
-        }
+        $csv = CsvHelper::openStreamFromRequest($req);
+        $stream    = $csv['stream'];
+        $delimiter = $csv['delimiter'];
+        $headerMap = $csv['headerMap'];
+        $columnMap = $csv['columnMap'];
+        $rowNumber = $csv['rowNumber'];
 
         $fallbackUserId = (int) ($_POST['fallbackUserId'] ?? ($req->body['fallbackUserId'] ?? 0));
         if ($fallbackUserId > 0 && !Database::queryOne('SELECT id FROM `User` WHERE id = :id LIMIT 1', [':id' => $fallbackUserId])) {
@@ -443,29 +355,6 @@ class InvoiceController
         }
 
         $userMode = strtolower(trim((string) ($_POST['userMode'] ?? ($req->body['userMode'] ?? ''))));
-
-        $rawColumnMap = $_POST['columnMap'] ?? ($req->body['columnMap'] ?? null);
-        if (is_string($rawColumnMap) && trim($rawColumnMap) !== '') {
-            $decodedColumnMap = json_decode($rawColumnMap, true);
-            if (is_array($decodedColumnMap)) {
-                $rawColumnMap = $decodedColumnMap;
-            }
-        }
-        $columnMap = [];
-        if (is_array($rawColumnMap)) {
-            foreach ($rawColumnMap as $fieldKey => $colIndex) {
-                if (!is_string($fieldKey) || $fieldKey === '') {
-                    continue;
-                }
-                if ($colIndex === null) {
-                    $columnMap[$fieldKey] = null;
-                } elseif (is_int($colIndex)) {
-                    $columnMap[$fieldKey] = $colIndex;
-                } elseif (is_string($colIndex) && preg_match('/^-?\d+$/', trim($colIndex))) {
-                    $columnMap[$fieldKey] = (int) trim($colIndex);
-                }
-            }
-        }
 
         $imported = 0;
         $duplicates = 0;
@@ -481,269 +370,182 @@ class InvoiceController
         $hasCompanyNameCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'companyName'"));
         $hasDeletedAtCol   = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'deletedAt'"));
         $activeUserCond     = $hasDeletedAtCol ? ' AND deletedAt IS NULL' : '';
-        $activeUserJoinCond = $hasDeletedAtCol ? ' AND u.deletedAt IS NULL' : '';
-
-        $hasMappedColumn = static function (array $aliases, ?string $fieldKey = null) use ($headerMap, $columnMap): bool {
-            if ($fieldKey !== null && array_key_exists($fieldKey, $columnMap)) {
-                $idx = $columnMap[$fieldKey];
-                return is_int($idx) && $idx >= 0;
-            }
-            foreach ($aliases as $alias) {
-                if (isset($headerMap[$alias])) {
-                    return true;
-                }
-            }
-            return false;
-        };
 
         $emailAliases       = ['email', 'useremail', 'customeremail', 'displayemail', 'billingemail', 'clientemail', 'mail'];
         $userIdAliases      = ['userid', 'uid', 'customerid'];
-        $csvHasEmailOrIdCol = $hasMappedColumn($emailAliases, 'email') || $hasMappedColumn($userIdAliases, 'userId');
+        $csvHasEmailOrIdCol = CsvHelper::hasMappedColumn($headerMap, $columnMap, $emailAliases, 'email')
+            || CsvHelper::hasMappedColumn($headerMap, $columnMap, $userIdAliases, 'userId');
 
-        $parseAmount = static function (string $raw): float {
-            if ($raw === '') {
-                return 0.0;
-            }
-            if (preg_match('/\d+(?:,\d+)*(?:\.\d+)?/', $raw, $m)) {
-                return (float) str_replace(',', '', $m[0]);
-            }
-            return 0.0;
-        };
-
-        while (($row = fgetcsv($stream, 0, $delimiter)) !== false) {
-            $rowNumber++;
-            if ($isEmptyCsvRow($row)) {
-                continue;
-            }
-
-            $hasDataRows = true;
-            $totalRows++;
-
-            $getVal = static function (array $aliases, ?string $fieldKey = null) use ($row, $headerMap, $columnMap): string {
-                if ($fieldKey !== null && array_key_exists($fieldKey, $columnMap)) {
-                    $idx = $columnMap[$fieldKey];
-                    if ($idx === null || $idx < 0) {
-                        return '';
-                    }
-                    if (is_int($idx) && $idx >= 0) {
-                        return trim((string) ($row[$idx] ?? ''));
-                    }
-                }
-                foreach ($aliases as $alias) {
-                    if (isset($headerMap[$alias]) && isset($row[$headerMap[$alias]])) {
-                        return trim((string) $row[$headerMap[$alias]]);
-                    }
-                }
-                return '';
-            };
-
-            $invNum      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number', 'invoiceref', 'reference'], 'invoiceNumber');
-            $invDateRaw  = $getVal(['invoicedate', 'date', 'createdat', 'billdate'], 'invoiceDate');
-            $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton'], 'paymentDate');
-            $planName    = $getVal(['planname', 'plan', 'item', 'itemname', 'product', 'service', 'itemdetails', 'description'], 'planName');
-            $itemDetails = $getVal(['itemdetails', 'description', 'details', 'particulars'], 'itemDetails');
-            $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
-            $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
-            $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
-            $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
-            $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
-            $userEmail   = $getVal($emailAliases, 'email');
-            $custName    = $getVal(['customername', 'companyname', 'company', 'clientname', 'client', 'name', 'account', 'organization', 'username'], 'customerName');
-            $rowUid      = $getVal($userIdAliases, 'userId');
-            $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate', 'expirydate', 'duedate'], 'renewalDate');
-            $currency    = strtoupper($getVal(['currency'], 'currency')) ?: 'INR';
-
-            // Determine user with strict active-account priority:
-            // - Only route directly to $targetUserId / $fallbackUserId when:
-            //   (a) $userMode === 'force_target', OR
-            //   (b) $userMode === 'target' AND the CSV has no email/userId columns at all, OR
-            //   (c) the row itself has no explicit identifier ($rowUid === '' && $userEmail === '' && $custName === '').
-            // - Otherwise resolve ONLY the explicit CSV identifier against active accounts
-            //   (never silently falling back to $targetUserId / $fallbackUserId or matching soft-deleted rows).
-            $uid = 0;
-            $hasRowIdentifier = ($rowUid !== '' || $userEmail !== '' || $custName !== '');
-
-            if ($userMode === 'force_target' || ($userMode === 'target' && !$csvHasEmailOrIdCol) || !$hasRowIdentifier) {
-                $uid = $targetUserId > 0 ? $targetUserId : $fallbackUserId;
-            } else {
-                if ($rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
-                    $candidateId = (int) $rowUid;
-                    if (!array_key_exists($candidateId, $userCacheById)) {
-                        $foundById = Database::queryOne(
-                            "SELECT id FROM `User` WHERE id = :id{$activeUserCond} LIMIT 1",
-                            [':id' => $candidateId]
-                        );
-                        $userCacheById[$candidateId] = $foundById ? (int) $foundById['id'] : 0;
-                    }
-                    $uid = $userCacheById[$candidateId];
+        try {
+            while (($row = fgetcsv($stream, 0, $delimiter)) !== false) {
+                $rowNumber++;
+                if (CsvHelper::isEmptyRow($row)) {
+                    continue;
                 }
 
-                if (!$uid && $userEmail !== '') {
-                    $emailCandidates = array_filter(array_map('trim', preg_split('/[,;\s]+/', $userEmail) ?: []));
-                    foreach ($emailCandidates as $candidateEmail) {
-                        $emailKey = strtolower($candidateEmail);
-                        if (!array_key_exists($emailKey, $userCacheByEmail)) {
-                            // Strict separate priority steps (never combine email/displayEmail/recoveryEmail with OR):
-                            // Step 1: exact primary email match (active user)
-                            $foundUser = Database::queryOne(
-                                "SELECT id FROM `User` WHERE LOWER(TRIM(email)) = LOWER(:e){$activeUserCond} LIMIT 1",
-                                [':e' => $candidateEmail]
+                $hasDataRows = true;
+                $totalRows++;
+
+                $getVal = static fn(array $aliases, ?string $fieldKey = null): string =>
+                    CsvHelper::getRowValue($row, $headerMap, $columnMap, $aliases, $fieldKey);
+
+                $invNum      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'number', 'invoiceref', 'reference'], 'invoiceNumber');
+                $invDateRaw  = $getVal(['invoicedate', 'date', 'createdat', 'billdate'], 'invoiceDate');
+                $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton'], 'paymentDate');
+                $planName    = $getVal(['planname', 'plan', 'item', 'itemname', 'product', 'service', 'itemdetails', 'description'], 'planName');
+                $itemDetails = $getVal(['itemdetails', 'description', 'details', 'particulars'], 'itemDetails');
+                $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
+                $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
+                $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
+                $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
+                $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
+                $userEmail   = $getVal($emailAliases, 'email');
+                $custName    = $getVal(['customername', 'companyname', 'company', 'clientname', 'client', 'name', 'account', 'organization', 'username'], 'customerName');
+                $rowUid      = $getVal($userIdAliases, 'userId');
+                $renewalStr  = $getVal(['renewaldate', 'renewal', 'nextrenewal', 'nextrenewaldate', 'expirydate', 'duedate'], 'renewalDate');
+                $currency    = strtoupper($getVal(['currency'], 'currency')) ?: 'INR';
+
+                // Determine user with strict active-account priority:
+                // - Only route directly to $targetUserId / $fallbackUserId when:
+                //   (a) $userMode === 'force_target', OR
+                //   (b) $userMode === 'target' AND the CSV has no email/userId columns at all, OR
+                //   (c) the row itself has no explicit identifier ($rowUid === '' && $userEmail === '' && $custName === '').
+                // - Otherwise resolve ONLY the explicit CSV identifier against active accounts
+                //   (never silently falling back to $targetUserId / $fallbackUserId or matching soft-deleted rows).
+                $uid = 0;
+                $hasRowIdentifier = ($rowUid !== '' || $userEmail !== '' || $custName !== '');
+
+                if ($userMode === 'force_target' || ($userMode === 'target' && !$csvHasEmailOrIdCol) || !$hasRowIdentifier) {
+                    $uid = $targetUserId > 0 ? $targetUserId : $fallbackUserId;
+                } else {
+                    if ($rowUid !== '' && ctype_digit($rowUid) && (int) $rowUid > 0) {
+                        $candidateId = (int) $rowUid;
+                        if (!array_key_exists($candidateId, $userCacheById)) {
+                            $foundById = Database::queryOne(
+                                "SELECT id FROM `User` WHERE id = :id{$activeUserCond} LIMIT 1",
+                                [':id' => $candidateId]
                             );
-
-                            // Step 2: exact displayEmail match (active user)
-                            if (!$foundUser) {
-                                $foundUser = Database::queryOne(
-                                    "SELECT id FROM `User` WHERE LOWER(TRIM(displayEmail)) = LOWER(:e){$activeUserCond} LIMIT 1",
-                                    [':e' => $candidateEmail]
-                                );
-                            }
-
-                            // Step 3: UserAlias joined to active User
-                            if (!$foundUser) {
-                                $foundUser = Database::queryOne(
-                                    "SELECT u.id
-                                     FROM `UserAlias` a
-                                     JOIN `User` u ON u.id = a.userId
-                                     WHERE LOWER(TRIM(a.aliasEmail)) = LOWER(:a){$activeUserJoinCond}
-                                     LIMIT 1",
-                                    [':a' => $candidateEmail]
-                                );
-                            }
-
-                            // Step 4 (only if steps 1-3 missed): exact recoveryEmail match (active user)
-                            if (!$foundUser) {
-                                $foundUser = Database::queryOne(
-                                    "SELECT id FROM `User` WHERE LOWER(TRIM(recoveryEmail)) = LOWER(:e){$activeUserCond} LIMIT 1",
-                                    [':e' => $candidateEmail]
-                                );
-                            }
-
-                            // Step 5 (only if no '@'): email prefix match (active user)
-                            if (!$foundUser && !str_contains($candidateEmail, '@')) {
-                                $foundUser = Database::queryOne(
-                                    "SELECT id FROM `User` WHERE LOWER(email) LIKE LOWER(:prefix){$activeUserCond} LIMIT 1",
-                                    [':prefix' => $candidateEmail . '@%']
-                                );
-                            }
-
-                            $userCacheByEmail[$emailKey] = $foundUser ? (int) $foundUser['id'] : 0;
+                            $userCacheById[$candidateId] = $foundById ? (int) $foundById['id'] : 0;
                         }
-                        if ($userCacheByEmail[$emailKey] > 0) {
-                            $uid = $userCacheByEmail[$emailKey];
-                            break;
+                        $uid = $userCacheById[$candidateId];
+                    }
+
+                    if (!$uid && $userEmail !== '') {
+                        $uid = CsvHelper::resolveActiveUserId($userEmail, $userCacheByEmail, $hasDeletedAtCol);
+                    }
+
+                    // Only resolve by customer name when no explicit email or userId was provided on the row
+                    if (!$uid && $userEmail === '' && $rowUid === '' && $custName !== '') {
+                        $nameKey = strtolower($custName);
+                        if (!array_key_exists($nameKey, $userCacheByName)) {
+                            $foundByName = null;
+                            if ($hasCompanyNameCol) {
+                                $foundByName = Database::queryOne(
+                                    "SELECT id FROM `User` WHERE LOWER(TRIM(companyName)) = LOWER(:c){$activeUserCond} LIMIT 1",
+                                    [':c' => $custName]
+                                );
+                            }
+                            if (!$foundByName) {
+                                $foundByName = Database::queryOne(
+                                    "SELECT id FROM `User` WHERE LOWER(TRIM(name)) = LOWER(:c){$activeUserCond} LIMIT 1",
+                                    [':c' => $custName]
+                                );
+                            }
+                            $userCacheByName[$nameKey] = $foundByName ? (int) $foundByName['id'] : 0;
                         }
+                        $uid = $userCacheByName[$nameKey];
                     }
                 }
 
-                // Only resolve by customer name when no explicit email or userId was provided on the row
-                if (!$uid && $userEmail === '' && $rowUid === '' && $custName !== '') {
-                    $nameKey = strtolower($custName);
-                    if (!array_key_exists($nameKey, $userCacheByName)) {
-                        $foundByName = null;
-                        if ($hasCompanyNameCol) {
-                            $foundByName = Database::queryOne(
-                                "SELECT id FROM `User` WHERE LOWER(TRIM(companyName)) = LOWER(:c){$activeUserCond} LIMIT 1",
-                                [':c' => $custName]
-                            );
-                        }
-                        if (!$foundByName) {
-                            $foundByName = Database::queryOne(
-                                "SELECT id FROM `User` WHERE LOWER(TRIM(name)) = LOWER(:c){$activeUserCond} LIMIT 1",
-                                [':c' => $custName]
-                            );
-                        }
-                        $userCacheByName[$nameKey] = $foundByName ? (int) $foundByName['id'] : 0;
+                if (!$uid) {
+                    $skipped++;
+                    $hint = $userEmail !== ''
+                        ? "email '{$userEmail}'"
+                        : ($custName !== '' ? "customer '{$custName}'" : ($rowUid !== '' ? "userId '{$rowUid}'" : 'please provide userId, email, or customer name'));
+                    $errors[] = "Row {$rowNumber}: User not found ({$hint})";
+                    continue;
+                }
+
+                // Treat placeholder invoice numbers as blank so a unique ref is generated
+                if ($invNum === '' || in_array(strtoupper($invNum), ['-', '--', 'N/A', 'NA', 'NONE', 'NIL', 'NULL', '.', '0'], true)) {
+                    $invNum = 'INV-MANUAL-' . strtoupper(bin2hex(random_bytes(4)));
+                }
+                $invNum = substr($invNum, 0, 100);
+
+                $invDate = CsvHelper::parseDate($invDateRaw, $today) ?? $today;
+                $renewalDate = CsvHelper::parseDate($renewalStr, null);
+
+                $status = in_array($rawStatus, ['', 'PAID', 'ACTIVE', 'COMPLETED', 'SUCCESS', 'SETTLED'], true)
+                    ? 'PAID'
+                    : substr($rawStatus, 0, 20);
+
+                $paymentDate = ($status === 'PAID')
+                    ? ($payDateRaw !== '' ? CsvHelper::parseDate($payDateRaw, $invDate) : $invDate)
+                    : null;
+
+                $total = CsvHelper::parseAmount($totalStr);
+                $base  = CsvHelper::parseAmount($baseStr);
+                $gst   = CsvHelper::parseAmount($gstStr);
+
+                if ($total <= 0 && $base > 0) {
+                    $total = round($base * 1.18, 2);
+                    $gst   = round($total - $base, 2);
+                } elseif ($total > 0 && $base <= 0) {
+                    $base = round($total / 1.18, 2);
+                    $gst  = round($total - $base, 2);
+                }
+
+                // Accept every row (including duplicates) with its original invoiceNumber.
+                // Track whether (userId, invoiceNumber, renewalDate) already existed in DB or earlier in this batch.
+                $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
+                $isDup = isset($batchInvoiceKeys[$dupKey])
+                    || (bool) Database::queryOne(
+                        "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren LIMIT 1",
+                        [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
+                    );
+
+                try {
+                    Database::insert(
+                        'INSERT INTO `invoices`
+                         (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
+                          baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
+                         VALUES
+                         (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
+                          :baseAmount, :gstAmount, :totalAmount, :currency, :status, \'MANUAL\', :notes, :createdBy)',
+                        [
+                            ':userId'        => $uid,
+                            ':invoiceNumber' => $invNum,
+                            ':invoiceDate'   => $invDate,
+                            ':paymentDate'   => $paymentDate,
+                            ':renewalDate'   => $renewalDate,
+                            ':planName'      => function_exists('mb_substr')
+                                ? mb_substr($planName ?: 'Cloud Storage', 0, 255, 'UTF-8')
+                                : substr($planName ?: 'Cloud Storage', 0, 255),
+                            ':itemDetails'   => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
+                            ':baseAmount'    => $base,
+                            ':gstAmount'     => $gst,
+                            ':totalAmount'   => $total,
+                            ':currency'      => substr($currency, 0, 10),
+                            ':status'        => $status,
+                            ':notes'         => $notes ?: 'Imported via CSV',
+                            ':createdBy'     => $adminId,
+                        ]
+                    );
+                    $imported++;
+                    if ($isDup) {
+                        $duplicates++;
                     }
-                    $uid = $userCacheByName[$nameKey];
+                    $batchInvoiceKeys[$dupKey] = true;
+                } catch (Throwable $e) {
+                    $skipped++;
+                    $errors[] = "Row {$rowNumber}: " . $e->getMessage();
                 }
             }
-
-            if (!$uid) {
-                $skipped++;
-                $hint = $userEmail !== ''
-                    ? "email '{$userEmail}'"
-                    : ($custName !== '' ? "customer '{$custName}'" : ($rowUid !== '' ? "userId '{$rowUid}'" : 'please provide userId, email, or customer name'));
-                $errors[] = "Row {$rowNumber}: User not found ({$hint})";
-                continue;
-            }
-
-            // Treat placeholder invoice numbers as blank so a unique ref is generated
-            if ($invNum === '' || in_array(strtoupper($invNum), ['-', '--', 'N/A', 'NA', 'NONE', 'NIL', 'NULL', '.', '0'], true)) {
-                $invNum = 'INV-MANUAL-' . strtoupper(bin2hex(random_bytes(4)));
-            }
-            $invNum = substr($invNum, 0, 100);
-
-            $invDate = $this->parseCsvDate($invDateRaw, $today) ?? $today;
-            $renewalDate = $this->parseCsvDate($renewalStr, null);
-
-            $status = in_array($rawStatus, ['', 'PAID', 'ACTIVE', 'COMPLETED', 'SUCCESS', 'SETTLED'], true)
-                ? 'PAID'
-                : substr($rawStatus, 0, 20);
-
-            $paymentDate = ($status === 'PAID')
-                ? ($payDateRaw !== '' ? $this->parseCsvDate($payDateRaw, $invDate) : $invDate)
-                : null;
-
-            $total = $parseAmount($totalStr);
-            $base  = $parseAmount($baseStr);
-            $gst   = $parseAmount($gstStr);
-
-            if ($total <= 0 && $base > 0) {
-                $total = round($base * 1.18, 2);
-                $gst   = round($total - $base, 2);
-            } elseif ($total > 0 && $base <= 0) {
-                $base = round($total / 1.18, 2);
-                $gst  = round($total - $base, 2);
-            }
-
-            // Accept every row (including duplicates) with its original invoiceNumber.
-            // Track whether (userId, invoiceNumber, renewalDate) already existed in DB or earlier in this batch.
-            $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
-            $isDup = isset($batchInvoiceKeys[$dupKey])
-                || (bool) Database::queryOne(
-                    "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren LIMIT 1",
-                    [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
-                );
-
-            try {
-                Database::insert(
-                    'INSERT INTO `invoices`
-                     (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
-                      baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
-                     VALUES
-                     (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
-                      :baseAmount, :gstAmount, :totalAmount, :currency, :status, \'MANUAL\', :notes, :createdBy)',
-                    [
-                        ':userId'        => $uid,
-                        ':invoiceNumber' => $invNum,
-                        ':invoiceDate'   => $invDate,
-                        ':paymentDate'   => $paymentDate,
-                        ':renewalDate'   => $renewalDate,
-                        ':planName'      => function_exists('mb_substr')
-                            ? mb_substr($planName ?: 'Cloud Storage', 0, 255, 'UTF-8')
-                            : substr($planName ?: 'Cloud Storage', 0, 255),
-                        ':itemDetails'   => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
-                        ':baseAmount'    => $base,
-                        ':gstAmount'     => $gst,
-                        ':totalAmount'   => $total,
-                        ':currency'      => substr($currency, 0, 10),
-                        ':status'        => $status,
-                        ':notes'         => $notes ?: 'Imported via CSV',
-                        ':createdBy'     => $adminId,
-                    ]
-                );
-                $imported++;
-                if ($isDup) {
-                    $duplicates++;
-                }
-                $batchInvoiceKeys[$dupKey] = true;
-            } catch (Throwable $e) {
-                $skipped++;
-                $errors[] = "Row {$rowNumber}: " . $e->getMessage();
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
             }
         }
-
-        fclose($stream);
 
         if (!$hasDataRows) {
             Response::error('CSV file is empty or missing data rows', 400);
@@ -898,107 +700,6 @@ class InvoiceController
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
-
-    /**
-     * Parses a CSV date string into YYYY-MM-DD, preferring Indian DD/MM/YYYY
-     * and explicit DateTimeImmutable formats before falling back to strtotime().
-     */
-    private function parseCsvDate(?string $raw, ?string $fallback = null): ?string
-    {
-        $value = trim((string) $raw);
-        if (
-            $value === ''
-            || $value === '-'
-            || strcasecmp($value, 'null') === 0
-            || strcasecmp($value, 'n/a') === 0
-        ) {
-            return $fallback;
-        }
-
-        $normalized = (string) preg_replace('/\s+/', ' ', $value);
-
-        // Handle slash-separated dates explicitly so Indian DD/MM/YYYY & D/M/YYYY (and 2-digit year d/m/y)
-        // never flip to US MM/DD/YYYY unless the second segment is > 12.
-        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s+.*)?$/', $normalized, $m)) {
-            $seg1 = (int) $m[1];
-            $seg2 = (int) $m[2];
-            $yearToken = $m[3];
-            $isTwoDigit = strlen($yearToken) === 2;
-            $datePart = "{$seg1}/{$seg2}/{$yearToken}";
-
-            if ($isTwoDigit) {
-                $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/y' : '!j/n/y';
-            } else {
-                $format = ($seg2 > 12 && $seg1 >= 1 && $seg1 <= 12) ? '!n/j/Y' : '!j/n/Y';
-            }
-            $dt = DateTimeImmutable::createFromFormat($format, $datePart);
-            $errs = DateTimeImmutable::getLastErrors();
-            if (
-                $dt !== false
-                && ($errs === false || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))
-            ) {
-                $year = (int) $dt->format('Y');
-                if ($year >= 1900 && $year <= 2100) {
-                    return $dt->format('Y-m-d');
-                }
-            }
-
-            return $fallback;
-        }
-
-        $formats = [
-            '!Y-m-d',
-            '!Y-n-j',
-            '!Y/m/d',
-            '!Y/n/j',
-            '!d-m-Y',
-            '!j-n-Y',
-            '!d.m.Y',
-            '!j.n.Y',
-            '!d-M-Y',
-            '!j-M-Y',
-            '!d M Y',
-            '!j M Y',
-            '!d-F-Y',
-            '!j-F-Y',
-            '!d F Y',
-            '!j F Y',
-            '!d-M-y',
-            '!j-M-y',
-            '!d M y',
-            '!j M y',
-            '!d-m-y',
-            '!j-n-y',
-            '!d.m.y',
-            '!j.n.y',
-            '!Y-m-d H:i:s',
-            '!Y-m-d H:i',
-        ];
-
-        foreach ($formats as $fmt) {
-            $dt = DateTimeImmutable::createFromFormat($fmt, $normalized);
-            $errs = DateTimeImmutable::getLastErrors();
-            if (
-                $dt !== false
-                && ($errs === false || ($errs['warning_count'] === 0 && $errs['error_count'] === 0))
-            ) {
-                $year = (int) $dt->format('Y');
-                if ($year >= 1900 && $year <= 2100) {
-                    return $dt->format('Y-m-d');
-                }
-            }
-        }
-
-        $ts = strtotime($normalized);
-        if ($ts !== false) {
-            $year = (int) date('Y', $ts);
-            if ($year >= 1900 && $year <= 2100) {
-                return date('Y-m-d', $ts);
-            }
-        }
-
-        return $fallback;
-    }
 
     private function getUploadDir(int $userId): string
     {

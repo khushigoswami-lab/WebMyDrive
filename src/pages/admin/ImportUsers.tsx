@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Download, CheckCircle2, Loader2, Copy,
   Users, RefreshCw, ChevronDown, ChevronUp, X, CloudDownload, Zap,
-  UserPlus, Search, Eye, EyeOff, Edit2, KeyRound, ShieldCheck, Calendar, CreditCard, Sparkles, Mail, Phone, UploadCloud, FileSpreadsheet,
+  UserPlus, Search, Eye, EyeOff, Edit2, KeyRound, ShieldCheck, Calendar, CreditCard, Sparkles, Mail, Phone, UploadCloud, FileSpreadsheet, AlertTriangle,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
-import { api } from "@/lib/api";
+import { api, getApiUrl, getAuthToken } from "@/lib/api";
+import CustomerCsvImportMappingModal from "@/components/admin/CustomerCsvImportMappingModal";
 import { toast } from "sonner";
 import { cn, safeDistanceToNow } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
@@ -938,8 +939,17 @@ export default function ImportUsersPage() {
   const [search, setSearch] = useState("");
   const [modalUser, setModalUser] = useState<ExistingUser | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [csvImporting, setCsvImporting] = useState(false);
   const [csvResults, setCsvResults] = useState<{ email: string; password?: string; success: boolean; updated?: boolean; error?: string }[]>([]);
+  const [csvImportSummary, setCsvImportSummary] = useState<{
+    imported: number;
+    created: number;
+    updated: number;
+    skipped: number;
+    totalRows?: number;
+    errors: string[];
+  } | null>(null);
   const [showCsvResults, setShowCsvResults] = useState(false);
   const csvFileRef = useRef<HTMLInputElement>(null);
   const [editExistingUser, setEditExistingUser] = useState<ExistingUser | null>(null);
@@ -1075,9 +1085,9 @@ export default function ImportUsersPage() {
     const today = new Date().toISOString().slice(0, 10);
     const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
     const csvContent =
-      "Email,First Name,Last Name,Mobile Phone,Recovery Email,WhatsApp,Company Name,GST Number,Plan Name,Billing Period,Base Amount,GST Amount,Total Amount,Activation Date,Last Payment Date,Renewal Date,Billing Address,City,State,Country,Zip Code,Status,Password,Notes\n" +
-      `john@webmydrive.com,John,Doe,+919876543210,john@gmail.com,+919876543210,Acme Pvt Ltd,27AABCU9603R1ZX,Cloud Storage - 5 TB,yearly,4200,756,4956,${today},${today},${nextYear},123 Main Street,Ahmedabad,Gujarat,India,380001,ACTIVE,,Annual subscription\n` +
-      `jane@webmydrive.com,Jane,Smith,+919876543211,jane@gmail.com,,,,Cloud Storage - 50 TB,yearly,7500,1350,8850,${today},${today},${nextYear},,Mumbai,Maharashtra,India,400001,ACTIVE,,Renewal\n`;
+      "Email,First Name,Last Name,Mobile Phone,Recovery Email,WhatsApp,Company Name,GST Number,Plan Name,Billing Period,Invoice Number,Base Amount,GST Amount,Total Amount,Activation Date,Last Payment Date,Renewal Date,Billing Address,City,State,Country,Zip Code,Status,Password,Notes\n" +
+      `john@webmydrive.com,John,Doe,+919876543210,john@gmail.com,+919876543210,Acme Pvt Ltd,27AABCU9603R1ZX,Cloud Storage - 5 TB,yearly,INV-2025-001,4200,756,4956,${today},${today},${nextYear},123 Main Street,Ahmedabad,Gujarat,India,380001,ACTIVE,,Annual subscription\n` +
+      `jane@webmydrive.com,Jane,Smith,+919876543211,jane@gmail.com,,,,Cloud Storage - 50 TB,yearly,,7500,1350,8850,${today},${today},${nextYear},,Mumbai,Maharashtra,India,400001,ACTIVE,,Renewal\n`;
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1090,32 +1100,63 @@ export default function ImportUsersPage() {
     toast.success("Customer CSV template downloaded");
   };
 
-  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPendingCsvFile(file);
+    if (csvFileRef.current) csvFileRef.current.value = "";
+  };
+
+  const handleConfirmCsvImport = async (file: File, columnMap: Record<string, number>) => {
     setCsvImporting(true);
+    setCsvImportSummary(null);
     try {
       const formData = new FormData();
       formData.append("csvFile", file);
-      const res = await fetch("/api/admin/existing-users/import-csv", {
+      formData.append("columnMap", JSON.stringify(columnMap));
+      const token = getAuthToken();
+      const res = await fetch(getApiUrl("/admin/existing-users/import-csv"), {
         method: "POST",
-        headers: { Authorization: `Bearer ${sessionStorage.getItem("token") || localStorage.getItem("token") || ""}` },
+        cache: "no-store",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Import failed");
-      setCsvResults(data.results || []);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success === false) {
+        throw new Error(data?.error || data?.message || `Import failed (HTTP ${res.status})`);
+      }
+      const importedCount = Number(data?.imported) || 0;
+      const createdCount = Number(data?.created) || 0;
+      const updatedCount = Number(data?.updated) || 0;
+      const skippedCount = Number(data?.skipped) || 0;
+      const totalRows =
+        data?.totalRows != null && !Number.isNaN(Number(data.totalRows))
+          ? Number(data.totalRows)
+          : undefined;
+      const errors: string[] = Array.isArray(data?.errors) ? data.errors.map(String) : [];
+
+      setCsvResults(Array.isArray(data?.results) ? data.results : []);
+      setCsvImportSummary({
+        imported: importedCount,
+        created: createdCount,
+        updated: updatedCount,
+        skipped: skippedCount,
+        totalRows,
+        errors,
+      });
       setShowCsvResults(true);
-      toast.success(`Processed ${data.imported} customer${data.imported !== 1 ? "s" : ""} (${data.created || 0} created, ${data.updated || 0} updated)${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
-      if (data.errors?.length) {
-        data.errors.forEach((e: string) => toast.warning(e, { duration: 6000 }));
+      setPendingCsvFile(null);
+      toast.success(
+        `Processed ${importedCount} customer${importedCount !== 1 ? "s" : ""} (${createdCount} created, ${updatedCount} updated)${skippedCount > 0 ? `, ${skippedCount} skipped` : ""}`
+      );
+      if (errors.length > 0) {
+        toast.warning(`${errors.length} row issue${errors.length !== 1 ? "s" : ""} reported — check the summary banner.`);
       }
       load();
     } catch (err: any) {
       toast.error(err?.message || "CSV import failed");
     } finally {
       setCsvImporting(false);
-      if (csvFileRef.current) csvFileRef.current.value = "";
     }
   };
 
@@ -1150,6 +1191,15 @@ export default function ImportUsersPage() {
         open={!!editExistingUser}
         onClose={() => setEditExistingUser(null)}
         onDone={load}
+      />
+
+      {/* Customer CSV Column Mapping & Preview modal */}
+      <CustomerCsvImportMappingModal
+        open={Boolean(pendingCsvFile)}
+        file={pendingCsvFile}
+        importing={csvImporting}
+        onClose={() => !csvImporting && setPendingCsvFile(null)}
+        onConfirm={handleConfirmCsvImport}
       />
 
       {/* Header */}
@@ -1276,6 +1326,44 @@ export default function ImportUsersPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Customer CSV Import warnings / skipped summary */}
+      {csvImportSummary && (csvImportSummary.errors.length > 0 || csvImportSummary.skipped > 0) && (
+        <div
+          role="region"
+          aria-label="Customer CSV Import Summary"
+          className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-xl px-5 py-3.5 space-y-2"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div>
+                <p className="font-semibold">
+                  Customer CSV import finished with {csvImportSummary.skipped} skipped row{csvImportSummary.skipped === 1 ? "" : "s"}
+                  {csvImportSummary.totalRows != null ? ` (out of ${csvImportSummary.totalRows} total)` : ""}
+                  {" — "}
+                  {csvImportSummary.created} created, {csvImportSummary.updated} updated
+                </p>
+                {csvImportSummary.errors.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 text-xs text-amber-800 dark:text-amber-300 list-disc pl-4 max-h-36 overflow-y-auto">
+                    {csvImportSummary.errors.map((errMsg, idx) => (
+                      <li key={idx}>{errMsg}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss CSV summary"
+              onClick={() => setCsvImportSummary(null)}
+              className="text-amber-600 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-200 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

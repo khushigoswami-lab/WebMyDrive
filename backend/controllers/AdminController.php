@@ -3966,327 +3966,156 @@ class AdminController
 
     public function importCustomersCsv(Request $req): void
     {
-        // Accept multipart file OR raw csvData body param
-        $csvContent = '';
-        if (!empty($_FILES['csvFile']) && $_FILES['csvFile']['error'] === UPLOAD_ERR_OK) {
-            $csvContent = file_get_contents($_FILES['csvFile']['tmp_name']);
-        } elseif (!empty($_POST['csvData'])) {
-            $csvContent = (string) $_POST['csvData'];
-        } elseif (!empty($req->body['csvData'])) {
-            $csvContent = (string) $req->body['csvData'];
-        }
+        $csv = CsvHelper::openStreamFromRequest($req);
+        $stream    = $csv['stream'];
+        $delimiter = $csv['delimiter'];
+        $headerMap = $csv['headerMap'];
+        $columnMap = $csv['columnMap'];
+        $rowNumber = $csv['rowNumber'];
 
-        if (empty(trim($csvContent))) {
-            Response::error('No CSV file or data provided', 400);
-        }
+        $createdBy = ((int) ($req->user['userId'] ?? 0)) ?: null;
+        $hasDeletedAtCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'deletedAt'"));
+        $userCache = [];
+        $today = date('Y-m-d');
 
-        $lines = preg_split("/\r\n|\n|\r/", trim($csvContent));
-        if (count($lines) < 2) {
-            Response::error('CSV file is empty or missing data rows', 400);
-        }
-
-        // Parse header
-        $header = str_getcsv(array_shift($lines));
-        $headerMap = [];
-        foreach ($header as $idx => $col) {
-            $headerMap[strtolower(trim(str_replace([' ', '-', '_'], '', $col)))] = $idx;
-        }
-
-        $getVal = function(array $aliases) use (&$row, $headerMap): string {
-            foreach ($aliases as $alias) {
-                $key = strtolower(str_replace([' ', '-', '_'], '', $alias));
-                if (isset($headerMap[$key]) && isset($row[$headerMap[$key]])) {
-                    return trim((string) $row[$headerMap[$key]]);
-                }
-            }
-            return '';
-        };
-
-        $imported = 0;
+        $imported     = 0;
         $createdCount = 0;
         $updatedCount = 0;
-        $skipped  = 0;
-        $errors   = [];
-        $results  = [];
+        $skipped      = 0;
+        $totalRows    = 0;
+        $hasDataRows  = false;
+        $errors       = [];
+        $results      = [];
 
-        foreach ($lines as $lineIndex => $line) {
-            if (trim($line) === '') continue;
-            $row = str_getcsv($line);
-
-            $rawEmail       = strtolower(trim($getVal(['email', 'username', 'workspaceemail', 'gsuitemail', 'googlemailid', 'invoiceemail'])));
-            $firstName      = $getVal(['firstname', 'fname', 'first']);
-            $lastName       = $getVal(['lastname', 'lname', 'last']);
-            $name           = $getVal(['name', 'fullname', 'customername', 'accountowner'])
-                              ?: trim("$firstName $lastName")
-                              ?: '';
-            $recoveryEmail  = $getVal(['recoveryemail', 'personalemail', 'backupemail', 'alternativeemail']);
-            $mobilePhone    = $getVal(['mobilephone', 'mobile', 'phone', 'recoveryphone', 'contactnumber', 'phonenumber']);
-            $whatsapp       = $getVal(['whatsapp', 'whatsappnumber']);
-            $companyName    = $getVal(['companyname', 'company', 'organization', 'businessname']);
-            $gstNumber      = $getVal(['gstnumber', 'gst', 'gstin', 'gstno']);
-            $planName       = $getVal(['planname', 'plan', 'storageplan', 'subscriptionplan']);
-            $billingPeriod  = strtolower($getVal(['billingperiod', 'billing', 'period', 'subscriptiontype'])) ?: 'yearly';
-            $baseAmount     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal']);
-            $gstAmount      = $getVal(['gstamount', 'gst', 'tax', 'taxamount']);
-            $totalAmountStr = $getVal(['totalamount', 'total', 'amount', 'lastpaymentamount', 'paymentamount']);
-            $activationDate = $getVal(['activationdate', 'joindate', 'startdate', 'createdate']);
-            $lastPayDate    = $getVal(['lastpaymentdate', 'paymentdate', 'lastpaid', 'lastpaydate']);
-            $lastPayAmt     = $totalAmountStr;  // alias for compatibility
-            $renewalDate    = $getVal(['renewaldate', 'nextrenewal', 'renewaldue', 'nextrenewdate', 'renewal']);
-            $billingAddress = $getVal(['billingaddress', 'address', 'streetaddress']);
-            $city           = $getVal(['city', 'billingcity']);
-            $stateVal       = $getVal(['state', 'billingstate', 'province']);
-            $country        = $getVal(['country', 'billingcountry']) ?: 'India';
-            $zipCode        = $getVal(['zipcode', 'pincode', 'postalcode', 'zip']);
-            $status         = strtoupper($getVal(['status', 'accountstatus'])) ?: 'ACTIVE';
-            $password       = $getVal(['password', 'custompassword', 'initialpassword']);
-            $notes          = $getVal(['notes', 'note', 'remarks', 'comment']);
-            $ou             = $getVal(['ou', 'orgunit', 'organizationalunit']) ?: '/';
-
-            if (!$rawEmail) {
-                $skipped++;
-                $errors[] = "Row " . ($lineIndex + 2) . ": Email/username is required";
-                continue;
-            }
-
-            $email = str_contains($rawEmail, '@') ? $rawEmail : $rawEmail . '@' . APP_DOMAIN;
-
-            // Resolve plan by name
-            $planId = null;
-            if ($planName) {
-                $plan = Database::queryOne(
-                    'SELECT id FROM `Plan` WHERE name LIKE :n LIMIT 1',
-                    [':n' => '%' . $planName . '%']
-                );
-                if ($plan) $planId = (int) $plan['id'];
-            }
-
-            // Dates & amounts
-            $actDate = $activationDate ? date('Y-m-d', strtotime($activationDate)) : date('Y-m-d');
-            $payDate = $lastPayDate    ? date('Y-m-d', strtotime($lastPayDate))    : $actDate;
-            $renDate = $renewalDate    ? date('Y-m-d', strtotime($renewalDate))
-                                       : date('Y-m-d', strtotime($payDate . ' +1 year'));
-            $totalRaw = (float) preg_replace('/[^\d.]/', '', $totalAmountStr ?: '0');
-            $baseRaw  = $baseAmount ? (float) preg_replace('/[^\d.]/', '', $baseAmount) : 0;
-            $gstRaw   = $gstAmount  ? (float) preg_replace('/[^\d.]/', '', $gstAmount)  : 0;
-            if ($totalRaw <= 0 && $baseRaw > 0) {
-                $totalRaw = round($baseRaw + $gstRaw, 2) ?: round($baseRaw * 1.18, 2);
-            }
-            if ($baseRaw <= 0 && $totalRaw > 0) {
-                $baseRaw = round($totalRaw / 1.18, 2);
-                $gstRaw  = round($totalRaw - $baseRaw, 2);
-            }
-            $payAmt = $totalRaw;
-
-            // Name / password
-            $fullName  = $name ?: explode('@', $email)[0];
-            $nameParts = explode(' ', $fullName, 2);
-            $fName = $firstName ?: ($nameParts[0] ?? $fullName);
-            $lName = $lastName  ?: ($nameParts[1] ?? '.');
-            $firstName = $fName;
-            $lastName  = $lName;
-            $basePass  = preg_replace('/[^a-z0-9]/i', '', $fName);
-            $plain     = $password ?: (ucfirst(strtolower($basePass)) . date('Y') . '!');
-            $hash      = password_hash($plain, PASSWORD_BCRYPT);
-
-            // Check if user already exists -> UPDATE details + record invoice
-            $existingUser = Database::queryOne('SELECT id, name, recoveryEmail, recoveryPhone FROM `User` WHERE email = :e', [':e' => $email]);
-            if ($existingUser) {
-                try {
-                    $userId = (int) $existingUser['id'];
-
-                    // Update User table fields if provided
-                    $userUpdates = [];
-                    $userParams  = [':uid' => $userId, ':now' => date('Y-m-d H:i:s')];
-                    if ($fullName && $fullName !== explode('@', $email)[0]) {
-                        $userUpdates[] = 'name = :name';
-                        $userParams[':name'] = $fullName;
-                    }
-                    if ($recoveryEmail) {
-                        $userUpdates[] = 'recoveryEmail = :rec';
-                        $userParams[':rec'] = $recoveryEmail;
-                    }
-                    if ($mobilePhone) {
-                        $userUpdates[] = 'recoveryPhone = :phone';
-                        $userParams[':phone'] = $mobilePhone;
-                    }
-                    if ($password) {
-                        $userUpdates[] = 'passwordHash = :hash';
-                        $userParams[':hash'] = password_hash($password, PASSWORD_BCRYPT);
-                    }
-                    if (!empty($userUpdates)) {
-                        $userUpdates[] = 'updatedAt = :now';
-                        Database::execute(
-                            'UPDATE `User` SET ' . implode(', ', $userUpdates) . ' WHERE id = :uid',
-                            $userParams
-                        );
-                    }
-
-                    // Update or create Workspace
-                    $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
-                    $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
-                    $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
-                    if ($ws) {
-                        $wsUpdates = ['updatedAt = :now'];
-                        $wsParams  = [':wsid' => $ws['id'], ':now' => date('Y-m-d H:i:s')];
-                        if ($planId) {
-                            $wsUpdates[] = 'planId = :pid';
-                            $wsParams[':pid'] = $planId;
-                        }
-                        if ($status) {
-                            $wsUpdates[] = 'status = :status';
-                            $wsParams[':status'] = $wsStatus;
-                        }
-                        if ($renewalDate) {
-                            $wsUpdates[] = 'renewalDate = :renewal';
-                            $wsParams[':renewal'] = $renDate . ' 00:00:00';
-                        }
-                        Database::execute(
-                            'UPDATE `Workspace` SET ' . implode(', ', $wsUpdates) . ' WHERE id = :wsid',
-                            $wsParams
-                        );
-                    } else {
-                        Database::insert(
-                            'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
-                             VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
-                            [
-                                ':uid'     => $userId,
-                                ':dom'     => $domainPart,
-                                ':email'   => $email,
-                                ':pid'     => $planId,
-                                ':status'  => $wsStatus,
-                                ':ou'      => $ou,
-                                ':renewal' => $renDate . ' 00:00:00',
-                                ':now1'    => date('Y-m-d H:i:s'),
-                                ':now2'    => date('Y-m-d H:i:s'),
-                            ]
-                        );
-                    }
-
-                    // Sync recovery details to Google Workspace
-                    if ($recoveryEmail || $mobilePhone) {
-                        try { GoogleWorkspaceService::updateRecovery($email, $recoveryEmail ?: null, $mobilePhone ?: null); }
-                        catch (Throwable $re) { /* non-fatal */ }
-                    }
-
-                    // Record invoice in transaction history if payment amount present
-                    if ($payAmt > 0) {
-                        $invNum = 'INV-CSV-' . strtoupper(bin2hex(random_bytes(4)));
-                        $base   = $baseRaw > 0 ? $baseRaw : round($payAmt / 1.18, 2);
-                        $gst    = $gstRaw  > 0 ? $gstRaw  : round($payAmt - $base, 2);
-                        Database::insert(
-                            'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
-                             VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :notes, :createdBy)',
-                            [
-                                ':uid'       => $userId,
-                                ':inv'       => $invNum,
-                                ':idate'     => $payDate,
-                                ':pdate'     => $payDate,
-                                ':rdate'     => $renDate,
-                                ':plan'      => $planName ?: 'Cloud Storage',
-                                ':item'      => $planName ?: 'Imported via Customer CSV',
-                                ':base'      => $base,
-                                ':gst'       => $gst,
-                                ':total'     => $payAmt,
-                                ':notes'     => implode(' | ', array_filter([
-                                    $notes ?: 'Imported via Customer CSV (Updated User)',
-                                    $companyName ? "Company: {$companyName}" : null,
-                                    $gstNumber   ? "GST: {$gstNumber}"       : null,
-                                    $billingAddress ? "Addr: {$billingAddress}, {$city}, {$stateVal} {$zipCode}" : null,
-                                ])),
-                                ':createdBy' => $req->adminId ?? null,
-                            ]
-                        );
-                    }
-
-                    AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV updated {$email} → User #{$userId}"]);
-                    $imported++;
-                    $updatedCount++;
-                    $results[] = [
-                        'email'    => $email,
-                        'password' => $password ?: '(Password unchanged)',
-                        'success'  => true,
-                        'updated'  => true,
-                    ];
+        try {
+            while (($row = fgetcsv($stream, 0, $delimiter)) !== false) {
+                $rowNumber++;
+                if (CsvHelper::isEmptyRow($row)) {
                     continue;
+                }
 
-                } catch (Throwable $e) {
+                $hasDataRows = true;
+                $totalRows++;
+
+                $getVal = static fn(array $aliases, ?string $fieldKey = null): string =>
+                    CsvHelper::getRowValue($row, $headerMap, $columnMap, $aliases, $fieldKey);
+
+                $rawEmail       = strtolower($getVal(['email', 'username', 'workspaceemail', 'gsuitemail', 'googlemailid', 'invoiceemail', 'useremail', 'customeremail', 'displayemail'], 'email'));
+                $firstName      = $getVal(['firstname', 'fname', 'first'], 'firstName');
+                $lastName       = $getVal(['lastname', 'lname', 'last'], 'lastName');
+                $name           = $getVal(['name', 'fullname', 'customername', 'accountowner'], 'name')
+                                  ?: trim("$firstName $lastName")
+                                  ?: '';
+                $recoveryEmail  = $getVal(['recoveryemail', 'personalemail', 'backupemail', 'alternativeemail'], 'recoveryEmail');
+                $mobilePhone    = $getVal(['mobilephone', 'mobile', 'phone', 'recoveryphone', 'contactnumber', 'phonenumber'], 'mobilePhone');
+                $whatsapp       = $getVal(['whatsapp', 'whatsappnumber'], 'whatsapp');
+                $companyName    = $getVal(['companyname', 'company', 'organization', 'businessname'], 'companyName');
+                $gstNumber      = $getVal(['gstnumber', 'gst', 'gstin', 'gstno'], 'gstNumber');
+                $planName       = $getVal(['planname', 'plan', 'storageplan', 'subscriptionplan'], 'planName');
+                $billingPeriod  = strtolower($getVal(['billingperiod', 'billing', 'period', 'subscriptiontype'], 'billingPeriod')) ?: 'yearly';
+                $invNumRaw      = $getVal(['invoicenumber', 'invoiceno', 'invoice', 'invnumber', 'invno', 'invoiceref', 'reference'], 'invoiceNumber');
+                $baseAmount     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
+                $gstAmount      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
+                $totalAmountStr = $getVal(['totalamount', 'total', 'amount', 'lastpaymentamount', 'paymentamount'], 'totalAmount');
+                $activationDate = $getVal(['activationdate', 'joindate', 'startdate', 'createdate'], 'activationDate');
+                $lastPayDate    = $getVal(['lastpaymentdate', 'paymentdate', 'lastpaid', 'lastpaydate'], 'lastPaymentDate');
+                $renewalDate    = $getVal(['renewaldate', 'nextrenewal', 'renewaldue', 'nextrenewdate', 'renewal'], 'renewalDate');
+                $billingAddress = $getVal(['billingaddress', 'address', 'streetaddress'], 'billingAddress');
+                $city           = $getVal(['city', 'billingcity'], 'city');
+                $stateVal       = $getVal(['state', 'billingstate', 'province'], 'state');
+                $country        = $getVal(['country', 'billingcountry'], 'country') ?: 'India';
+                $zipCode        = $getVal(['zipcode', 'pincode', 'postalcode', 'zip'], 'zipCode');
+                $rawStatus      = strtoupper($getVal(['status', 'accountstatus'], 'status'));
+                $status         = $rawStatus ?: 'ACTIVE';
+                $password       = $getVal(['password', 'custompassword', 'initialpassword'], 'password');
+                $notes          = $getVal(['notes', 'note', 'remarks', 'comment'], 'notes');
+                $ou             = $getVal(['ou', 'orgunit', 'organizationalunit'], 'ou') ?: '/';
+
+                if ($rawEmail === '') {
                     $skipped++;
-                    $errors[] = "Row " . ($lineIndex + 2) . " ({$email}): " . $e->getMessage();
-                    $results[] = ['email' => $email, 'success' => false, 'error' => $e->getMessage()];
+                    $errors[] = "Row {$rowNumber}: Email/username is required";
                     continue;
                 }
-            }
 
-            // Referral code
-            $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $basePass));
-            if (strlen($baseRef) < 4) $baseRef = str_pad($baseRef, 4, 'U');
-            else $baseRef = substr($baseRef, 0, 4);
-            $refCode = $baseRef . date('Y');
-            for ($a = 1; $a <= 10; $a++) {
-                if (!Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c', [':c' => $refCode])) break;
-                $refCode = $baseRef . mt_rand(1000, 9999);
-            }
+                // Resolve active user via strict priority (email -> displayEmail -> UserAlias -> recoveryEmail -> prefix@)
+                $resolvedUserId = CsvHelper::resolveActiveUserId($rawEmail, $userCache, $hasDeletedAtCol);
+                $existingUser = $resolvedUserId > 0
+                    ? Database::queryOne(
+                        'SELECT id, email, name, recoveryEmail, recoveryPhone FROM `User` WHERE id = :id LIMIT 1',
+                        [':id' => $resolvedUserId]
+                    )
+                    : null;
 
-            try {
-                // Try Google Workspace provisioning (non-fatal)
-                try {
-                    GoogleWorkspaceService::createUser($email, $firstName, $lastName, $ou, $plain);
-                    if ($recoveryEmail || $recoveryPhone) {
-                        try { GoogleWorkspaceService::updateRecovery($email, $recoveryEmail ?: null, $recoveryPhone ?: null); }
-                        catch (Throwable $re) { /* non-fatal */ }
-                    }
-                } catch (Throwable $ge) {
-                    $msg = $ge->getMessage();
-                    if (!str_contains($msg, 'Entity already exists') && !str_contains($msg, 'duplicate')) {
-                        Logger::warn("[importCustomersCsv] GWS: {$msg}");
+                $email = $existingUser
+                    ? (string) $existingUser['email']
+                    : (str_contains($rawEmail, '@') ? $rawEmail : $rawEmail . '@' . APP_DOMAIN);
+
+                // Resolve plan by name
+                $planId = null;
+                if ($planName !== '') {
+                    $plan = Database::queryOne(
+                        'SELECT id FROM `Plan` WHERE name LIKE :n LIMIT 1',
+                        [':n' => '%' . $planName . '%']
+                    );
+                    if ($plan) {
+                        $planId = (int) $plan['id'];
                     }
                 }
 
-                $now    = date('Y-m-d H:i:s');
-                $userId = Database::insert(
-                    'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
-                     VALUES (:name, :email, :rec, :phone, :hash, \'USER\', :code, 0, 1, 1, :act1, :act2)',
-                    [
-                        ':name'  => $fullName,
-                        ':email' => $email,
-                        ':rec'   => $recoveryEmail ?: null,
-                        ':phone' => $mobilePhone ?: null,
-                        ':hash'  => $hash,
-                        ':code'  => $refCode,
-                        ':act1'  => $actDate . ' 00:00:00',
-                        ':act2'  => $actDate . ' 00:00:00',
-                    ]
-                );
+                // Dates & amounts
+                $actDate = CsvHelper::parseDate($activationDate, $today) ?? $today;
+                $payDate = CsvHelper::parseDate($lastPayDate, $actDate) ?? $actDate;
+                $renDate = CsvHelper::parseDate($renewalDate, null);
 
-                $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
-                $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
-                Database::insert(
-                    'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
-                     VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
-                    [
-                        ':uid'     => $userId,
-                        ':dom'     => $domainPart,
-                        ':email'   => $email,
-                        ':pid'     => $planId,
-                        ':status'  => $wsStatus,
-                        ':ou'      => $ou,
-                        ':renewal' => $renDate . ' 00:00:00',
-                        ':now1'    => $now,
-                        ':now2'    => $now,
-                    ]
-                );
+                $totalRaw = CsvHelper::parseAmount($totalAmountStr);
+                $baseRaw  = CsvHelper::parseAmount($baseAmount);
+                $gstRaw   = CsvHelper::parseAmount($gstAmount);
+                if ($totalRaw <= 0 && $baseRaw > 0) {
+                    $totalRaw = round($baseRaw + $gstRaw, 2) ?: round($baseRaw * 1.18, 2);
+                }
+                if ($baseRaw <= 0 && $totalRaw > 0) {
+                    $baseRaw = round($totalRaw / 1.18, 2);
+                    $gstRaw  = round($totalRaw - $baseRaw, 2);
+                }
+                $payAmt = $totalRaw;
 
-                // Record last payment as invoice if amount provided
-                if ($payAmt > 0) {
-                    $invNum = 'INV-CSV-' . strtoupper(bin2hex(random_bytes(4)));
+                $invStatus = in_array($rawStatus, ['PENDING', 'UNPAID', 'OVERDUE', 'FAILED', 'REFUNDED', 'CANCELLED', 'VOID', 'DRAFT'], true)
+                    ? $rawStatus
+                    : 'PAID';
+
+                // Name / password
+                $fullName  = $name ?: explode('@', $email)[0];
+                $nameParts = explode(' ', $fullName, 2);
+                $fName     = $firstName ?: ($nameParts[0] ?? $fullName);
+                $lName     = $lastName  ?: ($nameParts[1] ?? '.');
+                $firstName = $fName;
+                $lastName  = $lName;
+                $basePass  = preg_replace('/[^a-z0-9]/i', '', $fName);
+                $plain     = $password ?: (ucfirst(strtolower($basePass)) . date('Y') . '!');
+                $hash      = password_hash($plain, PASSWORD_BCRYPT);
+
+                $recordInvoice = function (int $uid, bool $isUpdate) use (
+                    $payAmt, $invNumRaw, $baseRaw, $gstRaw, $payDate, $renDate, $planName,
+                    $invStatus, $notes, $companyName, $gstNumber, $billingAddress,
+                    $city, $stateVal, $zipCode, $createdBy
+                ): void {
+                    if ($payAmt <= 0) {
+                        return;
+                    }
+                    $invNum = $invNumRaw;
+                    if ($invNum === '' || in_array(strtoupper($invNum), ['-', '--', 'N/A', 'NA', 'NONE', 'NIL', 'NULL', '.', '0'], true)) {
+                        $invNum = 'INV-CSV-' . strtoupper(bin2hex(random_bytes(4)));
+                    }
+                    $invNum = substr($invNum, 0, 100);
                     $base   = $baseRaw > 0 ? $baseRaw : round($payAmt / 1.18, 2);
                     $gst    = $gstRaw  > 0 ? $gstRaw  : round($payAmt - $base, 2);
+                    $defaultNote = $isUpdate ? 'Imported via Customer CSV (Updated User)' : 'Imported via Customer CSV';
+
                     Database::insert(
                         'INSERT INTO `invoices` (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails, baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
-                         VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', \'PAID\', \'MANUAL\', :notes, :createdBy)',
+                         VALUES (:uid, :inv, :idate, :pdate, :rdate, :plan, :item, :base, :gst, :total, \'INR\', :status, \'MANUAL\', :notes, :createdBy)',
                         [
-                            ':uid'       => $userId,
+                            ':uid'       => $uid,
                             ':inv'       => $invNum,
                             ':idate'     => $payDate,
                             ':pdate'     => $payDate,
@@ -4296,37 +4125,217 @@ class AdminController
                             ':base'      => $base,
                             ':gst'       => $gst,
                             ':total'     => $payAmt,
+                            ':status'    => $invStatus,
                             ':notes'     => implode(' | ', array_filter([
-                                $notes ?: 'Imported via Customer CSV',
+                                $notes ?: $defaultNote,
                                 $companyName ? "Company: {$companyName}" : null,
                                 $gstNumber   ? "GST: {$gstNumber}"       : null,
                                 $billingAddress ? "Addr: {$billingAddress}, {$city}, {$stateVal} {$zipCode}" : null,
                             ])),
-                            ':createdBy' => $req->adminId ?? null,
+                            ':createdBy' => $createdBy,
                         ]
                     );
+                };
+
+                // Check if user already exists -> UPDATE details + record invoice
+                if ($existingUser) {
+                    try {
+                        $userId = (int) $existingUser['id'];
+
+                        // Update User table fields if provided
+                        $userUpdates = [];
+                        $userParams  = [':uid' => $userId, ':now' => date('Y-m-d H:i:s')];
+                        if ($fullName && $fullName !== explode('@', $email)[0]) {
+                            $userUpdates[] = 'name = :name';
+                            $userParams[':name'] = $fullName;
+                        }
+                        if ($recoveryEmail) {
+                            $userUpdates[] = 'recoveryEmail = :rec';
+                            $userParams[':rec'] = $recoveryEmail;
+                        }
+                        if ($mobilePhone) {
+                            $userUpdates[] = 'recoveryPhone = :phone';
+                            $userParams[':phone'] = $mobilePhone;
+                        }
+                        if ($password) {
+                            $userUpdates[] = 'passwordHash = :hash';
+                            $userParams[':hash'] = password_hash($password, PASSWORD_BCRYPT);
+                        }
+                        if (!empty($userUpdates)) {
+                            $userUpdates[] = 'updatedAt = :now';
+                            Database::execute(
+                                'UPDATE `User` SET ' . implode(', ', $userUpdates) . ' WHERE id = :uid',
+                                $userParams
+                            );
+                        }
+
+                        // Update or create Workspace
+                        $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
+                        $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+                        $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
+                        if ($ws) {
+                            $wsUpdates = ['updatedAt = :now'];
+                            $wsParams  = [':wsid' => $ws['id'], ':now' => date('Y-m-d H:i:s')];
+                            if ($planId) {
+                                $wsUpdates[] = 'planId = :pid';
+                                $wsParams[':pid'] = $planId;
+                            }
+                            if ($status) {
+                                $wsUpdates[] = 'status = :status';
+                                $wsParams[':status'] = $wsStatus;
+                            }
+                            if ($renDate !== null) {
+                                $wsUpdates[] = 'renewalDate = :renewal';
+                                $wsParams[':renewal'] = $renDate . ' 00:00:00';
+                            }
+                            Database::execute(
+                                'UPDATE `Workspace` SET ' . implode(', ', $wsUpdates) . ' WHERE id = :wsid',
+                                $wsParams
+                            );
+                        } else {
+                            $wsRenDate = $renDate ?? date('Y-m-d', strtotime($payDate . ' +1 year'));
+                            Database::insert(
+                                'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
+                                 VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
+                                [
+                                    ':uid'     => $userId,
+                                    ':dom'     => $domainPart,
+                                    ':email'   => $email,
+                                    ':pid'     => $planId,
+                                    ':status'  => $wsStatus,
+                                    ':ou'      => $ou,
+                                    ':renewal' => $wsRenDate . ' 00:00:00',
+                                    ':now1'    => date('Y-m-d H:i:s'),
+                                    ':now2'    => date('Y-m-d H:i:s'),
+                                ]
+                            );
+                        }
+
+                        // Sync recovery details to Google Workspace
+                        if ($recoveryEmail || $mobilePhone) {
+                            try { GoogleWorkspaceService::updateRecovery($email, $recoveryEmail ?: null, $mobilePhone ?: null); }
+                            catch (Throwable $re) { /* non-fatal */ }
+                        }
+
+                        // Record invoice in transaction history if payment amount present
+                        $recordInvoice($userId, true);
+
+                        AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV updated {$email} → User #{$userId}"]);
+                        $imported++;
+                        $updatedCount++;
+                        $results[] = [
+                            'email'    => $email,
+                            'password' => $password ?: '(Password unchanged)',
+                            'success'  => true,
+                            'updated'  => true,
+                        ];
+                        continue;
+
+                    } catch (Throwable $e) {
+                        $skipped++;
+                        $errors[] = "Row {$rowNumber} ({$email}): " . $e->getMessage();
+                        $results[] = ['email' => $email, 'success' => false, 'error' => $e->getMessage()];
+                        continue;
+                    }
                 }
 
-                AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV imported {$email} → User #{$userId}"]);
-                $imported++;
-                $createdCount++;
-                $results[] = ['email' => $email, 'password' => $plain, 'success' => true, 'updated' => false];
+                // Referral code
+                $baseRef = strtoupper(preg_replace('/[^A-Z0-9]/', '', $basePass));
+                if (strlen($baseRef) < 4) $baseRef = str_pad($baseRef, 4, 'U');
+                else $baseRef = substr($baseRef, 0, 4);
+                $refCode = $baseRef . date('Y');
+                for ($a = 1; $a <= 10; $a++) {
+                    if (!Database::queryOne('SELECT id FROM `User` WHERE referralCode = :c', [':c' => $refCode])) break;
+                    $refCode = $baseRef . mt_rand(1000, 9999);
+                }
 
-            } catch (Throwable $e) {
-                $skipped++;
-                $errors[] = "Row " . ($lineIndex + 2) . " ({$email}): " . $e->getMessage();
-                $results[] = ['email' => $email, 'success' => false, 'error' => $e->getMessage()];
+                try {
+                    // Try Google Workspace provisioning (non-fatal)
+                    try {
+                        GoogleWorkspaceService::createUser($email, $firstName, $lastName, $ou, $plain);
+                        if ($recoveryEmail || $mobilePhone) {
+                            try { GoogleWorkspaceService::updateRecovery($email, $recoveryEmail ?: null, $mobilePhone ?: null); }
+                            catch (Throwable $re) { /* non-fatal */ }
+                        }
+                    } catch (Throwable $ge) {
+                        $msg = $ge->getMessage();
+                        if (!str_contains($msg, 'Entity already exists') && !str_contains($msg, 'duplicate')) {
+                            Logger::warn("[importCustomersCsv] GWS: {$msg}");
+                        }
+                    }
+
+                    $now    = date('Y-m-d H:i:s');
+                    $userId = Database::insert(
+                        'INSERT INTO `User` (name, email, recoveryEmail, recoveryPhone, passwordHash, role, referralCode, walletBalance, passwordResetRequired, first_login, createdAt, updatedAt)
+                         VALUES (:name, :email, :rec, :phone, :hash, \'USER\', :code, 0, 1, 1, :act1, :act2)',
+                        [
+                            ':name'  => $fullName,
+                            ':email' => $email,
+                            ':rec'   => $recoveryEmail ?: null,
+                            ':phone' => $mobilePhone ?: null,
+                            ':hash'  => $hash,
+                            ':code'  => $refCode,
+                            ':act1'  => $actDate . ' 00:00:00',
+                            ':act2'  => $actDate . ' 00:00:00',
+                        ]
+                    );
+
+                    // Cache newly created user so subsequent CSV rows for the same customer update instead of colliding
+                    $userCache[strtolower($email)] = $userId;
+                    $userCache[$rawEmail] = $userId;
+
+                    $domainPart = explode('@', $email)[1] ?? APP_DOMAIN;
+                    $wsStatus   = ($status === 'SUSPENDED') ? 'SUSPENDED' : 'ACTIVE';
+                    $wsRenDate  = $renDate ?? date('Y-m-d', strtotime($payDate . ' +1 year'));
+                    Database::insert(
+                        'INSERT INTO `Workspace` (userId, domain, primaryEmail, planId, status, orgUnitPath, renewalDate, createdAt, updatedAt)
+                         VALUES (:uid, :dom, :email, :pid, :status, :ou, :renewal, :now1, :now2)',
+                        [
+                            ':uid'     => $userId,
+                            ':dom'     => $domainPart,
+                            ':email'   => $email,
+                            ':pid'     => $planId,
+                            ':status'  => $wsStatus,
+                            ':ou'      => $ou,
+                            ':renewal' => $wsRenDate . ' 00:00:00',
+                            ':now1'    => $now,
+                            ':now2'    => $now,
+                        ]
+                    );
+
+                    // Record last payment as invoice if amount provided
+                    $recordInvoice($userId, false);
+
+                    AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV imported {$email} → User #{$userId}"]);
+                    $imported++;
+                    $createdCount++;
+                    $results[] = ['email' => $email, 'password' => $plain, 'success' => true, 'updated' => false];
+
+                } catch (Throwable $e) {
+                    $skipped++;
+                    $errors[] = "Row {$rowNumber} ({$email}): " . $e->getMessage();
+                    $results[] = ['email' => $email, 'success' => false, 'error' => $e->getMessage()];
+                }
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
             }
         }
 
+        if (!$hasDataRows) {
+            Response::error('CSV file is empty or missing data rows', 400);
+        }
+
         Response::json([
-            'success'  => true,
-            'imported' => $imported,
-            'created'  => $createdCount,
-            'updated'  => $updatedCount,
-            'skipped'  => $skipped,
-            'errors'   => $errors,
-            'results'  => $results,
+            'success'   => true,
+            'totalRows' => $totalRows,
+            'imported'  => $imported,
+            'created'   => $createdCount,
+            'updated'   => $updatedCount,
+            'skipped'   => $skipped,
+            'errors'    => $errors,
+            'results'   => $results,
         ]);
     }
 
