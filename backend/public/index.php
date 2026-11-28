@@ -115,20 +115,20 @@ $router->get('/api/health', function (Request $req) {
 });
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-$router->post('/api/auth/register', [AuthController::class, 'register'], [RateLimiter::limit('REGISTER', 5, 900)]);
-$router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter::limit('LOGIN_ATTEMPT', 10, 900)]);
-$router->post('/api/auth/google-login', [AuthController::class, 'googleLogin'], [RateLimiter::limit('GOOGLE_LOGIN', 15, 900)]);
+$router->post('/api/auth/register', [AuthController::class, 'register'], [RateLimiter::limit('REGISTER', 15, 300)]);
+$router->post('/api/auth/login', [AuthController::class, 'login'], [RateLimiter::limit('LOGIN_ATTEMPT', 30, 300)]);
+$router->post('/api/auth/google-login', [AuthController::class, 'googleLogin'], [RateLimiter::limit('GOOGLE_LOGIN', 30, 300)]);
 $router->get('/api/auth/me', [AuthController::class, 'me'], $auth);
 $router->get('/api/auth/verify-reset-token', [AuthController::class, 'verifyResetToken']);
-$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 900)]);
-$router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 5, 900)]);
-$router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 10, 900)]);
+$router->post('/api/auth/forgot-password', [AuthController::class, 'forgotPassword'], [RateLimiter::limit('FORGOT_PASSWORD', 20, 300)]);
+$router->post('/api/auth/forgot-otp-request', [AuthController::class, 'forgotOtpRequest'], [RateLimiter::limit('FORGOT_OTP', 10, 300)]);
+$router->post('/api/auth/forgot-otp-verify', [AuthController::class, 'forgotOtpVerify'], [RateLimiter::limit('FORGOT_OTP_VERIFY', 15, 300)]);
 $router->post('/api/auth/change-password', [AuthController::class, 'changePassword'], $auth);
 $router->post('/api/auth/complete-password-reset', [AuthController::class, 'completePasswordReset'], $auth);
 $router->post('/api/auth/setup-workspace-password', [AuthController::class, 'setupWorkspacePassword'], $auth);
 $router->post('/api/auth/setup-credentials', [AuthController::class, 'setupCredentials'], $auth);
 $router->post('/api/auth/setup-webmydrive-id', [AuthController::class, 'setupWmdId'], $auth);
-$router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLookup'], [RateLimiter::limit('ACTIVATE_LOOKUP', 10, 900)]);
+$router->post('/api/auth/activate-lookup', [AuthController::class, 'activateLookup'], [RateLimiter::limit('ACTIVATE_LOOKUP', 20, 300)]);
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 $router->get('/api/admin/config', [AdminController::class, 'getConfig'], $adminOnly);
@@ -239,7 +239,7 @@ $router->post('/api/admin/users/:id/sync-storage',          [AdminController::cl
 $router->get('/api/admin/google-connection',                [AdminController::class, 'getGoogleConnection'],     $adminOnly);
 $router->post('/api/admin/google-connection',               [AdminController::class, 'saveGoogleConnection'],    $adminOnly);
 $router->post('/api/admin/google-connection/test',          [AdminController::class, 'testGoogleConnection'],    $adminOnly);
-$router->post('/api/admin/google-connection/unlock',        [AdminController::class, 'unlockGoogleCredentials'], [...$adminOnly, RateLimiter::limit('GWS_UNLOCK', 10, 900)]);
+$router->post('/api/admin/google-connection/unlock',        [AdminController::class, 'unlockGoogleCredentials'], [...$adminOnly, RateLimiter::limit('GWS_UNLOCK', 15, 300)]);
 $router->post('/api/admin/google-connection/lock-password', [AdminController::class, 'setGoogleLockPassword'],   $superAdminOnly);
 
 // ── Super-admin only ──────────────────────────────────────────────────────────

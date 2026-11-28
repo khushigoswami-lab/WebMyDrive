@@ -3,6 +3,29 @@ declare(strict_types=1);
 
 class RateLimiter
 {
+    private static function bucketFile(string $ip, string $action): ?string
+    {
+        $dir = sys_get_temp_dir() . '/wmd_ratelimit';
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            return null;
+        }
+
+        $safeAction = preg_replace('/[^A-Za-z0-9_-]/', '_', $action) ?: 'DEFAULT';
+        $safeIp     = $ip !== '' ? $ip : 'unknown';
+        return $dir . '/' . hash('sha256', $safeAction . '|' . $safeIp) . '.json';
+    }
+
+    /**
+     * Reset the rate-limit bucket for an IP and action (e.g. after a successful login/unlock).
+     */
+    public static function reset(string $ip, string $action): void
+    {
+        $file = self::bucketFile($ip, $action);
+        if ($file !== null && file_exists($file)) {
+            @unlink($file);
+        }
+    }
+
     /**
      * Check if request should be rate-limited.
      * Uses per-(action, IP) atomic sliding-window counters stored outside web root.
@@ -15,14 +38,10 @@ class RateLimiter
      */
     public static function check(string $ip, string $action, int $maxAttempts = 10, int $windowSeconds = 900): bool
     {
-        $dir = sys_get_temp_dir() . '/wmd_ratelimit';
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        $file = self::bucketFile($ip, $action);
+        if ($file === null) {
             return true;
         }
-
-        $safeAction = preg_replace('/[^A-Za-z0-9_-]/', '_', $action) ?: 'DEFAULT';
-        $safeIp     = $ip !== '' ? $ip : 'unknown';
-        $file       = $dir . '/' . hash('sha256', $safeAction . '|' . $safeIp) . '.json';
 
         $fh = @fopen($file, 'c+');
         if (!$fh) {

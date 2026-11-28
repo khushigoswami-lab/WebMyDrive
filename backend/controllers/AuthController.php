@@ -206,6 +206,9 @@ class AuthController
                 AuditService::log('LOGIN_ATTEMPT', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR', 'status' => 'failed']);
                 Response::error('Invalid credentials', 401);
             }
+            if (class_exists('RateLimiter')) {
+                RateLimiter::reset($req->ip ?? 'unknown', 'LOGIN_ATTEMPT');
+            }
             AuditService::log('LOGIN', null, $req->ip, ['email' => $loginInput, 'role' => 'DISTRIBUTOR']);
             $token = JwtHelper::generateToken(-(int) $distributor['id'], 'DISTRIBUTOR');
             $userToken = null;
@@ -274,6 +277,9 @@ class AuthController
         $defaultPass = ucfirst(strtolower($basePass)) . date('Y');
         $requiresPasswordChange = (bool) $user['passwordResetRequired'] || $password === $defaultPass;
 
+        if (class_exists('RateLimiter')) {
+            RateLimiter::reset($req->ip ?? 'unknown', 'LOGIN_ATTEMPT');
+        }
         AuditService::log('LOGIN', (int) $user['id'], $req->ip, ['email' => $user['email']]);
         $token = JwtHelper::generateToken((int) $user['id'], $user['role']);
 
@@ -330,6 +336,10 @@ class AuthController
                 [$email, $name] = self::verifyGoogleAccessToken((string) $accessToken);
             } else {
                 Response::error('Verified Google idToken or accessToken is required', 400);
+            }
+
+            if (class_exists('RateLimiter')) {
+                RateLimiter::reset($req->ip ?? 'unknown', 'GOOGLE_LOGIN');
             }
 
             // Admin check

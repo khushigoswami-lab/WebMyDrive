@@ -8369,6 +8369,9 @@ class AdminController
 
         try {
             $parsed = GoogleWorkspaceService::verifyPassphrase($password);
+            if (class_exists('RateLimiter')) {
+                RateLimiter::reset($req->ip ?? 'unknown', 'GWS_UNLOCK');
+            }
         } catch (Throwable $e) {
             AuditService::log('ADMIN_GOOGLE_UNLOCK_FAILED', $req->user['userId'] ?? null, $req->ip, [
                 'reason' => $e->getMessage(),
