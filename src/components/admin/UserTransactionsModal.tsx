@@ -94,6 +94,12 @@ function formatDate(dateStr?: string | null): string {
   }
 }
 
+const PAID_STATUSES = new Set(["PAID", "ACTIVE", "COMPLETED", "SUCCESS", "SETTLED"]);
+
+function isPaidStatus(status?: string | null): boolean {
+  return PAID_STATUSES.has((status || "").toUpperCase());
+}
+
 export default function UserTransactionsModal({
   open,
   user,
@@ -123,6 +129,7 @@ export default function UserTransactionsModal({
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [csvImportResult, setCsvImportResult] = useState<{
     success: boolean;
+    totalRows?: number;
     imported: number;
     skipped: number;
     errors: string[];
@@ -197,6 +204,10 @@ export default function UserTransactionsModal({
         body: formData,
       });
       const data = await res.json().catch(() => ({}));
+      const totalRows =
+        data?.totalRows != null && !Number.isNaN(Number(data.totalRows))
+          ? Number(data.totalRows)
+          : undefined;
       const imported = Number(data?.imported) || 0;
       const skipped = Number(data?.skipped) || 0;
       const errors: string[] = Array.isArray(data?.errors) ? data.errors.map(String) : [];
@@ -204,6 +215,7 @@ export default function UserTransactionsModal({
       if (res.ok && data?.success) {
         setCsvImportResult({
           success: true,
+          totalRows,
           imported,
           skipped,
           errors,
@@ -224,6 +236,7 @@ export default function UserTransactionsModal({
         const errorMessage = data?.error || `Failed to import CSV invoices (HTTP ${res.status})`;
         setCsvImportResult({
           success: false,
+          totalRows,
           imported,
           skipped,
           errors,
@@ -349,7 +362,7 @@ export default function UserTransactionsModal({
       const amt = Number(inv.totalAmount) || 0;
       totalBilled += amt;
       const st = (inv.status || "").toUpperCase();
-      if (st === "PAID") {
+      if (isPaidStatus(st)) {
         totalPaid += amt;
       } else if (st === "PENDING" || st === "UNPAID") {
         pendingCount++;
@@ -373,7 +386,7 @@ export default function UserTransactionsModal({
       const st = (inv.status || "").toUpperCase();
       let matchesStatus = true;
       if (statusFilter === "PAID") {
-        matchesStatus = st === "PAID";
+        matchesStatus = isPaidStatus(st);
       } else if (statusFilter === "PENDING") {
         matchesStatus = st === "PENDING" || st === "UNPAID";
       }
@@ -386,10 +399,10 @@ export default function UserTransactionsModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
+      <DialogContent className="max-w-6xl w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
         {/* Header */}
         <DialogHeader className="p-6 pb-4 border-b border-border bg-surface-2/30 shrink-0">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-4 pr-8">
             <div>
               <DialogTitle className="text-xl font-bold flex items-center gap-2.5 text-foreground font-display">
                 <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -591,9 +604,19 @@ export default function UserTransactionsModal({
                       <p>{csvImportResult.error}</p>
                     ) : (
                       <p>
-                        Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
-                        invoice(s), skipped{" "}
-                        <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                        {csvImportResult.totalRows !== undefined ? (
+                          <>
+                            Detected <span className="font-semibold">{csvImportResult.totalRows}</span> row(s):{" "}
+                            <span className="font-semibold">{csvImportResult.imported}</span> imported,{" "}
+                            <span className="font-semibold">{csvImportResult.skipped}</span> skipped.
+                          </>
+                        ) : (
+                          <>
+                            Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
+                            invoice(s), skipped{" "}
+                            <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                          </>
+                        )}
                       </p>
                     )}
                     {csvImportResult.errors.length > 0 && (
@@ -638,24 +661,24 @@ export default function UserTransactionsModal({
               </p>
             </div>
           ) : (
-            <div className="rounded-xl border border-border overflow-hidden bg-surface-1 shadow-2xs">
+            <div className="rounded-xl border border-border overflow-x-auto bg-surface-1 shadow-2xs">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-surface-2/70 text-muted-foreground font-semibold">
-                    <th className="py-2.5 px-3.5">Invoice #</th>
-                    <th className="py-2.5 px-3.5">Date</th>
-                    <th className="py-2.5 px-3.5">Plan / Description</th>
-                    <th className="py-2.5 px-3.5 text-right">Taxable</th>
-                    <th className="py-2.5 px-3.5 text-right">GST (18%)</th>
-                    <th className="py-2.5 px-3.5 text-right font-bold text-foreground">Total Paid</th>
-                    <th className="py-2.5 px-3.5 text-center">Status</th>
-                    <th className="py-2.5 px-3.5 text-right">Actions</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Invoice #</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                    <th className="py-2.5 px-3">Plan / Description</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Taxable</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">GST (18%)</th>
+                    <th className="py-2.5 px-3 text-right font-bold text-foreground whitespace-nowrap">Total Paid</th>
+                    <th className="py-2.5 px-3 text-center whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {filteredInvoices.map((inv) => {
                     const st = (inv.status || "").toUpperCase();
-                    const isPaid = st === "PAID";
+                    const isPaid = isPaidStatus(st);
                     const isPending = st === "PENDING" || st === "UNPAID";
                     const isVoid = st === "CANCELLED" || st === "VOID";
 
@@ -665,7 +688,7 @@ export default function UserTransactionsModal({
                         className="hover:bg-surface-2/40 transition-colors group"
                       >
                         {/* Invoice # */}
-                        <td className="py-3 px-3.5 font-mono font-bold text-foreground">
+                        <td className="py-2.5 px-3 font-mono font-bold text-foreground whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <span>{inv.invoiceNumber || `#${inv.id}`}</span>
                             <button
@@ -689,7 +712,7 @@ export default function UserTransactionsModal({
                         </td>
 
                         {/* Date */}
-                        <td className="py-3 px-3.5 text-muted-foreground whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
                           <div>{formatDate(inv.invoiceDate || inv.createdAt)}</div>
                           {inv.paymentDate && inv.paymentDate !== inv.invoiceDate && (
                             <span className="text-[10px] text-muted-foreground/80 block">
@@ -699,7 +722,7 @@ export default function UserTransactionsModal({
                         </td>
 
                         {/* Plan Name */}
-                        <td className="py-3 px-3.5 max-w-[200px]">
+                        <td className="py-2.5 px-3 max-w-[200px]">
                           <p className="font-semibold text-foreground truncate">
                             {inv.planName || "Cloud Storage"}
                           </p>
@@ -711,22 +734,22 @@ export default function UserTransactionsModal({
                         </td>
 
                         {/* Base Amount */}
-                        <td className="py-3 px-3.5 text-right font-mono text-muted-foreground">
+                        <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
                           {inv.baseAmount ? formatMoney(inv.baseAmount) : "—"}
                         </td>
 
                         {/* GST Amount */}
-                        <td className="py-3 px-3.5 text-right font-mono text-muted-foreground">
+                        <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
                           {inv.gstAmount ? formatMoney(inv.gstAmount) : "—"}
                         </td>
 
                         {/* Total Amount */}
-                        <td className="py-3 px-3.5 text-right font-mono font-bold text-foreground text-sm">
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground text-sm whitespace-nowrap">
                           {formatMoney(inv.totalAmount)}
                         </td>
 
                         {/* Status Badge */}
-                        <td className="py-3 px-3.5 text-center whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           <span
                             className={cn(
                               "inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider border",
@@ -744,7 +767,7 @@ export default function UserTransactionsModal({
                         </td>
 
                         {/* Download PDF Action */}
-                        <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <Button
                             size="sm"
                             variant="outline"
@@ -758,7 +781,7 @@ export default function UserTransactionsModal({
                             ) : (
                               <Download className="w-3 h-3" />
                             )}
-                            <span className="hidden sm:inline">PDF</span>
+                            <span>PDF</span>
                           </Button>
                         </td>
                       </tr>

@@ -74,6 +74,7 @@ interface KpiStats {
 
 interface CsvImportResult {
     success: boolean;
+    totalRows?: number;
     imported: number;
     skipped: number;
     errors: string[];
@@ -147,6 +148,9 @@ export default function AdminInvoices() {
 
         const formData = new FormData();
         formData.append("csvFile", file);
+        if (selectedFilterUser?.id) {
+            formData.append("fallbackUserId", String(selectedFilterUser.id));
+        }
 
         setUploadingCsv(true);
         setCsvImportResult(null);
@@ -158,6 +162,10 @@ export default function AdminInvoices() {
                 body: formData,
             });
             const data = await res.json().catch(() => ({}));
+            const totalRows =
+                data?.totalRows != null && !Number.isNaN(Number(data.totalRows))
+                    ? Number(data.totalRows)
+                    : undefined;
             const imported = Number(data?.imported) || 0;
             const skipped = Number(data?.skipped) || 0;
             const errors: string[] = Array.isArray(data?.errors) ? data.errors.map(String) : [];
@@ -165,6 +173,7 @@ export default function AdminInvoices() {
             if (res.ok && data?.success) {
                 setCsvImportResult({
                     success: true,
+                    totalRows,
                     imported,
                     skipped,
                     errors,
@@ -183,6 +192,7 @@ export default function AdminInvoices() {
                 const errorMessage = data?.error || `Failed to import CSV invoices (HTTP ${res.status})`;
                 setCsvImportResult({
                     success: false,
+                    totalRows,
                     imported,
                     skipped,
                     errors,
@@ -555,9 +565,19 @@ export default function AdminInvoices() {
                                     <p>{csvImportResult.error}</p>
                                 ) : (
                                     <p>
-                                        Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
-                                        invoice(s), skipped{" "}
-                                        <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                                        {csvImportResult.totalRows !== undefined ? (
+                                            <>
+                                                Detected <span className="font-semibold">{csvImportResult.totalRows}</span> row(s):{" "}
+                                                <span className="font-semibold">{csvImportResult.imported}</span> imported,{" "}
+                                                <span className="font-semibold">{csvImportResult.skipped}</span> skipped.
+                                            </>
+                                        ) : (
+                                            <>
+                                                Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
+                                                invoice(s), skipped{" "}
+                                                <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                                            </>
+                                        )}
                                     </p>
                                 )}
                                 {csvImportResult.errors.length > 0 && (
