@@ -821,23 +821,36 @@ class GoogleWorkspaceService
     /**
      * List Shared Drives the user is a member of with cached metrics.
      * Prioritizes fast database membership index, with live API fallback.
+     * When $forceRefresh is true, fetches the user's shared drives from Drive API,
+     * upserts them into shared_drives & shared_drive_members, measures bytes (within a 25s budget),
+     * and persists storage_bytes, storage_mb, and storage_checked_at before returning.
      */
     public static function getSharedDrives(string $workspaceEmail, bool $forceRefresh = false): array
     {
         if (!self::isProvisioned($workspaceEmail)) return [];
 
         self::ensureSharedDriveMembersIndexed();
+
+        $apiRefreshed = false;
+        if ($forceRefresh) {
+            $apiRefreshed = self::refreshUserSharedDrivesFromApi($workspaceEmail);
+        }
+
         $memberDrives = self::listMemberSharedDrivesForEmail($workspaceEmail);
         if (!empty($memberDrives)) {
             $formatted = [];
             foreach ($memberDrives as $md) {
-                $storageBytes = (int) (($md['storage_mb'] ?? 0) * 1048576);
+                $storageBytes = max((int) ($md['storage_bytes'] ?? 0), (int) (($md['storage_mb'] ?? 0) * 1048576));
+                $storageMb = (int) ($md['storage_mb'] ?? 0);
+                if ($storageBytes > 0 && $storageMb === 0) {
+                    $storageMb = max(1, (int) round($storageBytes / 1048576));
+                }
                 $formatted[] = [
                     'id'           => $md['id'],
                     'name'         => $md['name'],
                     'createdTime'  => $md['created_at'] ?? null,
                     'storageUsed'  => $storageBytes,
-                    'storageMb'    => (int) ($md['storage_mb'] ?? 0),
+                    'storageMb'    => $storageMb,
                     'activeBytes'  => $storageBytes,
                     'trashBytes'   => 0,
                     'fileCount'    => 0,
@@ -852,6 +865,10 @@ class GoogleWorkspaceService
                 ];
             }
             return $formatted;
+        }
+
+        if ($apiRefreshed) {
+            return [];
         }
 
         // Fallback: list from Google directly if DB is empty or during initial boot
@@ -883,6 +900,163 @@ class GoogleWorkspaceService
             Logger::error("[GWS] getSharedDrives fallback failed for $workspaceEmail: " . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * Refresh a user's shared drives from Google Drive API, upsert DB rows & memberships,
+     * and measure live storage bytes within a 25s total budget.
+     */
+    private static function refreshUserSharedDrivesFromApi(string $workspaceEmail): bool
+    {
+        $start = microtime(true);
+        $totalBudgetSeconds = 25;
+        $userEmail = strtolower(trim($workspaceEmail));
+        if ($userEmail === '' || !str_contains($userEmail, '@')) {
+            return false;
+        }
+
+        self::ensureSharedDriveMembersTable();
+
+        try {
+            $drive = self::getDriveServiceForUser($workspaceEmail);
+            $apiDrives = [];
+            $pageToken = null;
+            do {
+                $opts = ['pageSize' => 100, 'fields' => 'nextPageToken,drives(id,name,createdTime)'];
+                if ($pageToken) {
+                    $opts['pageToken'] = $pageToken;
+                }
+                $resp = $drive->drives->listDrives($opts);
+                foreach ($resp->getDrives() ?? [] as $d) {
+                    $did = (string) $d->getId();
+                    if ($did === '') {
+                        continue;
+                    }
+                    $apiDrives[] = [
+                        'id'          => $did,
+                        'name'        => (string) $d->getName(),
+                        'createdTime' => $d->getCreatedTime(),
+                    ];
+                }
+                $pageToken = $resp->getNextPageToken();
+            } while ($pageToken);
+        } catch (Throwable $e) {
+            Logger::error("[GWS] refreshUserSharedDrivesFromApi listDrives failed for $workspaceEmail: " . $e->getMessage());
+            return false;
+        }
+
+        $driveIds = [];
+        foreach ($apiDrives as $d) {
+            $driveIds[] = $d['id'];
+            $createdAt = !empty($d['createdTime'])
+                ? date('Y-m-d H:i:s', strtotime((string) $d['createdTime']))
+                : null;
+            try {
+                Database::execute(
+                    "INSERT INTO shared_drives (id, name, storage_mb, storage_bytes, status, created_at, last_synced_at)
+                     VALUES (:id, :name, 0, 0, 'active', :ca, NOW())
+                     ON DUPLICATE KEY UPDATE
+                       name           = VALUES(name),
+                       status         = 'active',
+                       created_at     = COALESCE(VALUES(created_at), created_at),
+                       last_synced_at = NOW()",
+                    [':id' => $d['id'], ':name' => $d['name'], ':ca' => $createdAt]
+                );
+                Database::execute(
+                    "INSERT INTO shared_drive_members (drive_id, user_email, role)
+                     VALUES (:did, :email, 'member')
+                     ON DUPLICATE KEY UPDATE drive_id = VALUES(drive_id)",
+                    [':did' => $d['id'], ':email' => $userEmail]
+                );
+            } catch (Throwable $e) {
+                Logger::warn("[GWS] refreshUserSharedDrivesFromApi upsert failed for {$d['id']}: " . $e->getMessage());
+            }
+        }
+
+        // Remove stale memberships for this user no longer returned by Drive API
+        try {
+            $activeMap = array_flip($driveIds);
+            $existingMemberRows = Database::query(
+                'SELECT drive_id FROM shared_drive_members WHERE user_email = :email',
+                [':email' => $userEmail]
+            );
+            $staleDriveIds = [];
+            foreach ($existingMemberRows as $row) {
+                $did = (string) ($row['drive_id'] ?? '');
+                if ($did !== '' && !isset($activeMap[$did])) {
+                    $staleDriveIds[] = $did;
+                }
+            }
+            foreach (array_chunk($staleDriveIds, 200) as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                Database::execute(
+                    "DELETE FROM shared_drive_members WHERE user_email = ? AND drive_id IN ($placeholders)",
+                    array_merge([$userEmail], $chunk)
+                );
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[GWS] refreshUserSharedDrivesFromApi stale cleanup failed for $userEmail: " . $e->getMessage());
+        }
+
+        if (empty($driveIds)) {
+            return true;
+        }
+
+        // Prioritize unchecked drives, then oldest checked drives, within the 25s total budget
+        $drivesToMeasure = [];
+        try {
+            foreach (array_chunk($driveIds, 200) as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                $rows = Database::query(
+                    "SELECT id, storage_checked_at FROM shared_drives WHERE id IN ($placeholders)",
+                    $chunk
+                );
+                foreach ($rows as $row) {
+                    $drivesToMeasure[] = $row;
+                }
+            }
+            usort($drivesToMeasure, static function (array $a, array $b): int {
+                $ta = $a['storage_checked_at'] ?? '1970-01-01 00:00:00';
+                $tb = $b['storage_checked_at'] ?? '1970-01-01 00:00:00';
+                return strcmp((string) $ta, (string) $tb) ?: strcmp((string) $a['id'], (string) $b['id']);
+            });
+        } catch (Throwable $e) {
+            foreach ($driveIds as $did) {
+                $drivesToMeasure[] = ['id' => $did, 'storage_checked_at' => null];
+            }
+        }
+
+        foreach ($drivesToMeasure as $row) {
+            if ((microtime(true) - $start) >= $totalBudgetSeconds) {
+                break;
+            }
+            $driveId = (string) $row['id'];
+            try {
+                $measured = self::measureSharedDriveBytes($driveId, $workspaceEmail, 15);
+                $totalBytes = (int) ($measured['bytes'] ?? 0);
+                $storageMb = (int) round($totalBytes / 1048576);
+                if ($totalBytes > 0 && $storageMb === 0) {
+                    $storageMb = 1;
+                }
+
+                Database::reconnect();
+                if (!empty($measured['truncated'])) {
+                    Database::execute(
+                        'UPDATE shared_drives SET storage_mb = GREATEST(storage_mb, :sm), storage_bytes = GREATEST(storage_bytes, :sb), storage_checked_at = NOW() WHERE id = :id',
+                        [':sm' => $storageMb, ':sb' => $totalBytes, ':id' => $driveId]
+                    );
+                } else {
+                    Database::execute(
+                        'UPDATE shared_drives SET storage_mb = :sm, storage_bytes = :sb, storage_checked_at = NOW() WHERE id = :id',
+                        [':sm' => $storageMb, ':sb' => $totalBytes, ':id' => $driveId]
+                    );
+                }
+            } catch (Throwable $e) {
+                Logger::warn("[GWS] refreshUserSharedDrivesFromApi measure failed for $driveId ($workspaceEmail): " . $e->getMessage());
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -972,6 +1146,7 @@ class GoogleWorkspaceService
     {
         $start   = microtime(true);
         $synced  = 0;
+        $deleted = 0;
         $errors  = 0;
 
         self::ensureSharedDriveMembersTable();
@@ -998,10 +1173,11 @@ class GoogleWorkspaceService
                     [':id' => $drive['id']]
                 );
                 Database::execute(
-                    "INSERT INTO shared_drives (id, name, creator_email, domain, member_count, members_json, storage_mb, created_at, last_synced_at)
-                     VALUES (:id, :name, :ce, :dom, :mc, :mj, 0, :ca, NOW())
+                    "INSERT INTO shared_drives (id, name, creator_email, domain, member_count, members_json, storage_mb, status, created_at, last_synced_at)
+                     VALUES (:id, :name, :ce, :dom, :mc, :mj, 0, 'active', :ca, NOW())
                      ON DUPLICATE KEY UPDATE
                        name           = VALUES(name),
+                       status         = 'active',
                        created_at     = VALUES(created_at),
                        last_synced_at = NOW()",
                     [
@@ -1023,33 +1199,107 @@ class GoogleWorkspaceService
             self::updateSyncJob('shared_drives', 'running', $total, $synced + $errors, $errors);
         }
 
+        if ($total > 0) {
+            $activeIds = [];
+            foreach ($drives as $drive) {
+                $did = (string) ($drive['id'] ?? '');
+                if ($did !== '') {
+                    $activeIds[$did] = true;
+                }
+            }
+            try {
+                $dbRows = Database::query(
+                    "SELECT id FROM shared_drives WHERE (status IS NULL OR status = '' OR status != 'deleted')"
+                );
+                $deletedIds = [];
+                foreach ($dbRows as $row) {
+                    $eid = (string) ($row['id'] ?? '');
+                    if ($eid !== '' && !isset($activeIds[$eid])) {
+                        $deletedIds[] = $eid;
+                    }
+                }
+                foreach (array_chunk($deletedIds, 200) as $chunk) {
+                    $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                    Database::execute(
+                        "UPDATE shared_drives SET status = 'deleted' WHERE id IN ($placeholders)",
+                        $chunk
+                    );
+                    Database::execute(
+                        "DELETE FROM shared_drive_members WHERE drive_id IN ($placeholders)",
+                        $chunk
+                    );
+                }
+                $deleted = count($deletedIds);
+                // Ensure no lingering member rows remain for any deleted drives
+                Database::execute(
+                    "DELETE sdm FROM shared_drive_members sdm
+                     INNER JOIN shared_drives sd ON sd.id = sdm.drive_id
+                     WHERE sd.status = 'deleted'"
+                );
+            } catch (Throwable $e) {
+                Logger::error('[GWS] syncSharedDrivesToDb deleted-drive cleanup failed: ' . $e->getMessage());
+            }
+        }
+
         $duration = round(microtime(true) - $start, 1);
-        Logger::info("[GWS] syncSharedDrivesToDb complete — synced: $synced, errors: $errors, duration: {$duration}s");
+        Logger::info("[GWS] syncSharedDrivesToDb complete — synced: $synced, deleted: $deleted, errors: $errors, duration: {$duration}s");
 
         self::updateSyncJob('shared_drives', 'done', $total, $synced + $errors, $errors);
 
-        return ['synced' => $synced, 'errors' => $errors, 'duration_sec' => $duration];
+        return ['synced' => $synced, 'deleted' => $deleted, 'errors' => $errors, 'duration_sec' => $duration];
     }
 
     /**
      * Sync members for all drives that have no members_json yet (or all drives if $forceAll=true).
      */
-    public static function syncMembersToDb(bool $forceAll = false, int $maxSeconds = 50): array
+    public static function syncMembersToDb(bool $forceAll = false, int $maxSeconds = 20): array
     {
         @ini_set('memory_limit', '512M');
         $start = microtime(true);
         $synced = 0; $errors = 0;
 
-        $where = $forceAll ? '1=1' : "(members_json IS NULL OR members_json = '[]' OR members_json = '')";
-        $drives = Database::query("SELECT id, name FROM shared_drives WHERE $where ORDER BY id");
+        self::ensureSharedDriveMembersTable();
+
+        $activeFilter = "(status IS NULL OR status = '' OR status = 'active')";
+        if ($forceAll) {
+            $drives = Database::query(
+                "SELECT id, name FROM shared_drives
+                 WHERE $activeFilter
+                 ORDER BY (CASE WHEN members_json IS NULL OR members_json = '[]' OR members_json = '' THEN 0 ELSE 1 END) ASC,
+                          COALESCE(last_synced_at, '1970-01-01 00:00:00') ASC,
+                          id ASC"
+            );
+        } else {
+            $drives = Database::query(
+                "SELECT id, name FROM shared_drives
+                 WHERE $activeFilter
+                   AND (members_json IS NULL OR members_json = '[]' OR members_json = '')
+                 ORDER BY id ASC"
+            );
+        }
+
+        $countRemaining = static function (): int {
+            return (int) Database::scalar(
+                "SELECT COUNT(*) FROM shared_drives
+                 WHERE (status IS NULL OR status = '' OR status = 'active')
+                   AND (members_json IS NULL OR members_json = '[]' OR members_json = '')"
+            );
+        };
 
         $total = count($drives);
         self::updateSyncJob('shared_drives_members', 'running', $total, 0, 0);
 
         foreach ($drives as $i => $drive) {
             if ((microtime(true) - $start) >= $maxSeconds) {
+                $remaining = $countRemaining();
                 self::updateSyncJob('shared_drives_members', 'partial', $total, $synced + $errors, $errors);
-                return ['synced' => $synced, 'errors' => $errors, 'duration_sec' => round(microtime(true) - $start, 1), 'remaining' => $total - $i];
+                return [
+                    'synced'       => $synced,
+                    'errors'       => $errors,
+                    'duration_sec' => round(microtime(true) - $start, 1),
+                    'remaining'    => $remaining,
+                    'status'       => 'partial',
+                ];
             }
             $members = []; $membersJson = '[]'; $memberCount = 0;
             try {
@@ -1059,7 +1309,7 @@ class GoogleWorkspaceService
             } catch (Throwable $e) {
                 Logger::error("[GWS] syncMembers failed for {$drive['id']}: " . $e->getMessage());
                 $errors++;
-                self::updateSyncJob('shared_drives_members', 'running', count($drives), $i + 1, $errors);
+                self::updateSyncJob('shared_drives_members', 'running', $total, $i + 1, $errors);
                 continue;
             }
 
@@ -1081,13 +1331,21 @@ class GoogleWorkspaceService
                 Logger::error("[GWS] syncMembers update failed for {$drive['id']}: " . $e->getMessage());
                 $errors++;
             }
-            self::updateSyncJob('shared_drives_members', 'running', count($drives), $i + 1, $errors);
+            self::updateSyncJob('shared_drives_members', 'running', $total, $i + 1, $errors);
         }
 
         $duration = round(microtime(true) - $start, 1);
-        self::updateSyncJob('shared_drives_members', 'done', count($drives), $synced + $errors, $errors);
-        Logger::info("[GWS] syncMembersToDb complete — synced: $synced, errors: $errors, duration: {$duration}s");
-        return ['synced' => $synced, 'errors' => $errors, 'duration_sec' => $duration];
+        $remaining = $countRemaining();
+        $jobStatus = $remaining > 0 ? 'partial' : 'done';
+        self::updateSyncJob('shared_drives_members', $jobStatus, $total, $synced + $errors, $errors);
+        Logger::info("[GWS] syncMembersToDb complete — synced: $synced, errors: $errors, remaining: $remaining, duration: {$duration}s");
+        return [
+            'synced'       => $synced,
+            'errors'       => $errors,
+            'duration_sec' => $duration,
+            'remaining'    => $remaining,
+            'status'       => $jobStatus,
+        ];
     }
 
     /**
@@ -1095,6 +1353,11 @@ class GoogleWorkspaceService
      */
     public static function ensureSharedDriveMembersTable(): void
     {
+        static $schemaSynced = false;
+        if ($schemaSynced) {
+            return;
+        }
+
         Database::execute(
             "CREATE TABLE IF NOT EXISTS shared_drives (
                 id             VARCHAR(64)  NOT NULL PRIMARY KEY,
@@ -1113,6 +1376,29 @@ class GoogleWorkspaceService
             []
         );
 
+        $cols = [];
+        foreach (Database::query('SHOW COLUMNS FROM shared_drives') as $col) {
+            if (!empty($col['Field'])) {
+                $cols[strtolower((string) $col['Field'])] = true;
+            }
+        }
+        $requiredCols = [
+            'storage_bytes'      => 'BIGINT UNSIGNED NOT NULL DEFAULT 0',
+            'status'             => "VARCHAR(32) DEFAULT 'active'",
+            'storage_checked_at' => 'DATETIME DEFAULT NULL',
+        ];
+        foreach ($requiredCols as $colName => $definition) {
+            if (!isset($cols[$colName])) {
+                try {
+                    Database::execute("ALTER TABLE shared_drives ADD COLUMN `$colName` $definition");
+                } catch (Throwable $e) {
+                    if (!str_contains($e->getMessage(), 'Duplicate column')) {
+                        throw $e;
+                    }
+                }
+            }
+        }
+
         Database::execute(
             "CREATE TABLE IF NOT EXISTS shared_drive_members (
                 drive_id    VARCHAR(64)  NOT NULL,
@@ -1123,6 +1409,8 @@ class GoogleWorkspaceService
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
             []
         );
+
+        $schemaSynced = true;
     }
 
     public static function ensureSharedDriveMembersIndexed(): void
@@ -1206,12 +1494,12 @@ class GoogleWorkspaceService
         }
         try {
             return Database::query(
-                "SELECT sd.id, sd.name, sd.member_count, sd.storage_mb, sd.created_at, sd.creator_email, sdm.role
+                "SELECT sd.id, sd.name, sd.member_count, sd.storage_mb, sd.storage_bytes, sd.storage_checked_at, sd.created_at, sd.creator_email, sdm.role
                  FROM shared_drive_members sdm
                  JOIN shared_drives sd ON sd.id = sdm.drive_id
                  WHERE sdm.user_email = :email
                    AND (sd.status IS NULL OR sd.status = '' OR sd.status = 'active')
-                 ORDER BY sd.storage_mb DESC, sd.name ASC",
+                 ORDER BY GREATEST(COALESCE(sd.storage_bytes, 0), COALESCE(sd.storage_mb, 0) * 1048576) DESC, sd.name ASC",
                 [':email' => $email]
             );
         } catch (Throwable $e) {
@@ -1330,7 +1618,7 @@ class GoogleWorkspaceService
         ];
     }
 
-    public static function syncStorageToDb(int $maxSeconds = 50, bool $forceAll = false): array
+    public static function syncStorageToDb(int $maxSeconds = 20, bool $forceAll = false): array
     {
         @ini_set('memory_limit', '512M');
         $start = microtime(true);
@@ -1338,33 +1626,46 @@ class GoogleWorkspaceService
 
         self::ensureSharedDriveMembersTable();
 
+        $activeFilter = "(status IS NULL OR status = '' OR status = 'active')";
         $batchLimit = 50;
         if ($forceAll) {
             $drives = Database::query(
                 "SELECT id, name, domain, creator_email FROM shared_drives
-                 ORDER BY (CASE WHEN storage_mb = 0 THEN 0 ELSE 1 END), name
+                 WHERE $activeFilter
+                 ORDER BY COALESCE(storage_checked_at, '1970-01-01 00:00:00') ASC, id ASC
                  LIMIT {$batchLimit}"
             );
         } else {
             $drives = Database::query(
                 "SELECT id, name, domain, creator_email FROM shared_drives
-                 WHERE storage_checked_at IS NULL
-                 ORDER BY name
+                 WHERE $activeFilter
+                   AND storage_checked_at IS NULL
+                 ORDER BY id ASC
                  LIMIT {$batchLimit}"
             );
         }
+
+        $countRemaining = static function (): int {
+            return (int) Database::scalar(
+                "SELECT COUNT(*) FROM shared_drives
+                 WHERE (status IS NULL OR status = '' OR status = 'active')
+                   AND storage_checked_at IS NULL"
+            );
+        };
+
         $total = count($drives);
         self::updateSyncJob('shared_drives_storage', 'running', $total, 0, 0);
 
         foreach ($drives as $i => $drive) {
             if ((microtime(true) - $start) >= $maxSeconds) {
+                $remaining = $countRemaining();
                 self::updateSyncJob('shared_drives_storage', 'partial', $total, $synced + $errors + $skipped, $errors);
                 return [
                     'synced'       => $synced,
                     'errors'       => $errors,
                     'skipped'      => $skipped,
                     'duration_sec' => round(microtime(true) - $start, 1),
-                    'remaining'    => $total - $i,
+                    'remaining'    => $remaining,
                     'status'       => 'partial',
                 ];
             }
@@ -1409,7 +1710,7 @@ class GoogleWorkspaceService
 
             if (!empty($measured['truncated'])) {
                 Database::execute(
-                    'UPDATE shared_drives SET storage_mb = GREATEST(storage_mb, :sm), storage_bytes = GREATEST(storage_bytes, :sb) WHERE id = :id',
+                    'UPDATE shared_drives SET storage_mb = GREATEST(storage_mb, :sm), storage_bytes = GREATEST(storage_bytes, :sb), storage_checked_at = NOW() WHERE id = :id',
                     [':sm' => $storageMb, ':sb' => $totalBytes, ':id' => $drive['id']]
                 );
             } else {
@@ -1423,9 +1724,18 @@ class GoogleWorkspaceService
         }
 
         $duration = round(microtime(true) - $start, 1);
-        self::updateSyncJob('shared_drives_storage', 'done', $total, $synced + $errors + $skipped, $errors);
-        Logger::info("[GWS] syncStorageToDb complete — synced: $synced, errors: $errors, skipped: $skipped, duration: {$duration}s");
-        return ['synced' => $synced, 'errors' => $errors, 'skipped' => $skipped, 'duration_sec' => $duration];
+        $remaining = $countRemaining();
+        $jobStatus = $remaining > 0 ? 'partial' : 'done';
+        self::updateSyncJob('shared_drives_storage', $jobStatus, $total, $synced + $errors + $skipped, $errors);
+        Logger::info("[GWS] syncStorageToDb complete — synced: $synced, errors: $errors, skipped: $skipped, remaining: $remaining, duration: {$duration}s");
+        return [
+            'synced'       => $synced,
+            'errors'       => $errors,
+            'skipped'      => $skipped,
+            'duration_sec' => $duration,
+            'remaining'    => $remaining,
+            'status'       => $jobStatus,
+        ];
     }
 
     /**

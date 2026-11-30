@@ -8,7 +8,7 @@ import {
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
   Users as UsersIcon, KeyRound, Eye,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
-  ChevronDown, Check, ReceiptText,
+  ChevronDown, Check, ReceiptText, FolderSync,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -355,6 +355,7 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
   const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
   const [syncingAllStorage, setSyncingAllStorage] = useState(false);
+  const [syncingSharedDrives, setSyncingSharedDrives] = useState(false);
 
   const handleSyncStorage = async (targetUser: User) => {
     setSyncingStorageId(targetUser.id);
@@ -398,6 +399,105 @@ export default function UsersPage() {
       toast.error(err.message || "Failed to batch sync live storage");
     } finally {
       setSyncingAllStorage(false);
+    }
+  };
+
+  const handleSyncSharedDrives = async () => {
+    setSyncingSharedDrives(true);
+    const toastId = "shared-drives-sync";
+    const MAX_STAGE_BATCHES = 10;
+
+    try {
+      toast.loading("Syncing shared drives list...", { id: toastId });
+      const drivesRes: any = await api.post("/admin/shared-drives/sync", { stage: "drives" });
+      if (!drivesRes?.success) {
+        toast.error(drivesRes?.error || "Failed to sync shared drives list", { id: toastId });
+        return;
+      }
+
+      const syncedDrives = drivesRes?.drives?.synced ?? 0;
+      const initialMembers =
+        typeof drivesRes?.remainingMembers === "number"
+          ? drivesRes.remainingMembers
+          : typeof drivesRes?.members?.remaining === "number"
+            ? drivesRes.members.remaining
+            : 1;
+      let remainingStorage =
+        typeof drivesRes?.remainingStorage === "number"
+          ? drivesRes.remainingStorage
+          : typeof drivesRes?.storage?.remaining === "number"
+            ? drivesRes.storage.remaining
+            : 1;
+
+      const runStageBatches = async (
+        stage: "members" | "storage",
+        initialRemaining: number
+      ) => {
+        let remaining = initialRemaining;
+        let synced = 0;
+        let batches = 0;
+        while (remaining > 0 && batches < MAX_STAGE_BATCHES) {
+          batches += 1;
+          toast.loading(
+            stage === "members"
+              ? `Synced ${syncedDrives} drives. Syncing members (batch ${batches}/${MAX_STAGE_BATCHES}, ${remaining} remaining)...`
+              : `Syncing shared drive storage (batch ${batches}/${MAX_STAGE_BATCHES}, ${remaining} remaining)...`,
+            { id: toastId }
+          );
+          const res: any = await api.post("/admin/shared-drives/sync", {
+            stage,
+            forceAll: false,
+            maxSeconds: 18,
+          });
+          if (!res?.success) {
+            throw new Error(res?.error || `Failed to sync shared drive ${stage}`);
+          }
+          const stageSynced = res?.[stage]?.synced ?? 0;
+          synced += stageSynced;
+          const remainingKey = stage === "members" ? "remainingMembers" : "remainingStorage";
+          const nextRemaining =
+            typeof res?.[remainingKey] === "number"
+              ? res[remainingKey]
+              : typeof res?.[stage]?.remaining === "number"
+                ? res[stage].remaining
+                : 0;
+          if (stage === "members" && typeof res?.remainingStorage === "number") {
+            remainingStorage = res.remainingStorage;
+          }
+          if (nextRemaining >= remaining && stageSynced === 0) {
+            remaining = nextRemaining;
+            break;
+          }
+          remaining = nextRemaining;
+        }
+        return { synced, remaining };
+      };
+
+      const membersResult = await runStageBatches("members", initialMembers);
+      const storageResult = await runStageBatches("storage", remainingStorage);
+
+      fetchUsers();
+
+      const summaryParts = [
+        `${syncedDrives} drives`,
+        `${membersResult.synced} member sets`,
+        `${storageResult.synced} storage totals`,
+      ];
+      if (membersResult.remaining > 0 || storageResult.remaining > 0) {
+        const remainingParts: string[] = [];
+        if (membersResult.remaining > 0) remainingParts.push(`${membersResult.remaining} member sets`);
+        if (storageResult.remaining > 0) remainingParts.push(`${storageResult.remaining} storage checks`);
+        toast.success(
+          `Synced ${summaryParts.join(", ")}. ${remainingParts.join(" and ")} remaining — click Sync Shared Drives again to continue.`,
+          { id: toastId, duration: 6000 }
+        );
+      } else {
+        toast.success(`Shared drives sync complete: ${summaryParts.join(", ")}.`, { id: toastId });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to sync shared drives", { id: toastId });
+    } finally {
+      setSyncingSharedDrives(false);
     }
   };
 
@@ -632,17 +732,30 @@ export default function UsersPage() {
             <span>Sync Directory</span>
           </Button>
           {(isSuperAdmin || userRights?.canSyncGoogleWorkspace !== false) && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSyncAllStorage}
-              disabled={syncingAllStorage || loading}
-              className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
-              title="Fetch real-time storage quotas from Google Workspace"
-            >
-              <HardDrive className={`w-3.5 h-3.5 ${syncingAllStorage ? "animate-spin text-primary" : "text-indigo-500"}`} />
-              <span>{syncingAllStorage ? "Syncing Storage..." : "Sync Live Storage"}</span>
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSyncAllStorage}
+                disabled={syncingAllStorage || syncingSharedDrives || loading}
+                className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+                title="Fetch real-time storage quotas from Google Workspace"
+              >
+                <HardDrive className={`w-3.5 h-3.5 ${syncingAllStorage ? "animate-spin text-primary" : "text-indigo-500"}`} />
+                <span>{syncingAllStorage ? "Syncing Storage..." : "Sync Live Storage"}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSyncSharedDrives}
+                disabled={syncingSharedDrives || syncingAllStorage || loading}
+                className="gap-2 bg-card hover:bg-surface-3 border-border text-xs h-9"
+                title="Sync tenant Shared Drives, members, and storage"
+              >
+                <FolderSync className={`w-3.5 h-3.5 ${syncingSharedDrives ? "animate-spin text-primary" : "text-indigo-500"}`} />
+                <span>{syncingSharedDrives ? "Syncing Shared Drives..." : "Sync Shared Drives"}</span>
+              </Button>
+            </>
           )}
           {can("users", "create") && (isSuperAdmin || userRights?.canCreateGoogleUser !== false) && (
             <Button
@@ -1260,6 +1373,7 @@ export default function UsersPage() {
         open={!!userSharedDrivesModal}
         user={userSharedDrivesModal}
         onClose={() => setUserSharedDrivesModal(null)}
+        onSynced={fetchUsers}
       />
 
       <AdminUserAuditLogsModal

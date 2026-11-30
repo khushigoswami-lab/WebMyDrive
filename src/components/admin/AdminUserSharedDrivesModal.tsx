@@ -20,6 +20,7 @@ interface AdminUserSharedDrivesModalProps {
   open: boolean;
   user: any | null;
   onClose: () => void;
+  onSynced?: () => void;
 }
 
 interface SharedDriveItem {
@@ -100,8 +101,10 @@ export default function AdminUserSharedDrivesModal({
   open,
   user,
   onClose,
+  onSynced,
 }: AdminUserSharedDrivesModalProps) {
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [storageData, setStorageData] = useState<StorageData | null>(null);
   const [sharedDrives, setSharedDrives] = useState<SharedDriveItem[]>([]);
   const [workspaceEmail, setWorkspaceEmail] = useState<string | null>(null);
@@ -140,6 +143,31 @@ export default function AdminUserSharedDrivesModal({
       toast.error(err.message || "Failed to load user storage and shared drives data");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSyncLiveStorage = async () => {
+    if (!user?.id) return;
+    setSyncing(true);
+    try {
+      const res: any = await api.post(`/admin/users/${user.id}/sync-storage`, {});
+      if (res && res.success === false) {
+        toast.error(res.error || "Failed to sync live storage");
+        return;
+      }
+      const driveCount =
+        res?.sharedDrivesCount ?? (Array.isArray(res?.drives) ? res.drives.length : 0);
+      const driveStorage = res?.sharedDrivesStorage ?? 0;
+      const totalUsed = res?.storageUsed ?? 0;
+      toast.success(
+        `Synced ${driveCount} shared ${driveCount === 1 ? "drive" : "drives"} (${formatBytes(driveStorage)}) • Total storage ${formatBytes(totalUsed)}`
+      );
+      await loadUserData(user.id);
+      onSynced?.();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to sync live storage");
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -205,7 +233,7 @@ export default function AdminUserSharedDrivesModal({
   return (
     <Dialog open={open} onOpenChange={openState => !openState && onClose()}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto bg-card border-border">
-        <DialogHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border/60 pb-4">
+        <DialogHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border/60 pb-4 pr-6">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
@@ -224,13 +252,23 @@ export default function AdminUserSharedDrivesModal({
             </DialogDescription>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 h-8 text-xs"
+              onClick={handleSyncLiveStorage}
+              disabled={syncing || loading || !user?.id}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : "Sync Live Storage"}
+            </Button>
             <Button
               variant="outline"
               size="sm"
               className="gap-1.5 h-8 text-xs"
               onClick={() => user?.id && loadUserData(user.id)}
-              disabled={loading}
+              disabled={loading || syncing}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh

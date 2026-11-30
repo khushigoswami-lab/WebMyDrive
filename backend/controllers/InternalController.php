@@ -271,6 +271,27 @@ class InternalController
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // ── v10: Shared drives storage tracking columns ───────────────────────
+        $createTable('shared_drives', "
+            CREATE TABLE IF NOT EXISTS `shared_drives` (
+                `id`                 VARCHAR(64)     NOT NULL PRIMARY KEY,
+                `name`               VARCHAR(255)    NOT NULL,
+                `creator_email`      VARCHAR(255)    DEFAULT NULL,
+                `domain`             VARCHAR(255)    DEFAULT NULL,
+                `member_count`       INT UNSIGNED    NOT NULL DEFAULT 0,
+                `members_json`       MEDIUMTEXT      DEFAULT NULL,
+                `storage_mb`         BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                `storage_bytes`      BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                `status`             VARCHAR(32)     DEFAULT 'active',
+                `storage_checked_at` DATETIME        DEFAULT NULL,
+                `created_at`         DATETIME        DEFAULT NULL,
+                `last_synced_at`     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $addCol('shared_drives', 'storage_bytes',      'BIGINT UNSIGNED NOT NULL DEFAULT 0');
+        $addCol('shared_drives', 'status',             "VARCHAR(32) DEFAULT 'active'");
+        $addCol('shared_drives', 'storage_checked_at', 'DATETIME DEFAULT NULL');
+
         Logger::info('[Internal/Migration] v4 completed: ' . json_encode($results));
         http_response_code(200);
         header('Content-Type: application/json');

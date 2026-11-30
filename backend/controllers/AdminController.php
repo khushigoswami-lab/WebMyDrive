@@ -288,6 +288,8 @@ class AdminController
             $params
         );
 
+        GoogleWorkspaceService::ensureSharedDriveMembersTable();
+
         $users = Database::query(
             "SELECT u.*, w.status AS wsStatus, w.planId AS wsPlanId, w.renewalDate AS wsRenewalDate,
                     w.billingPeriod AS wsBillingPeriod, w.autoRenew AS wsAutoRenew, w.graceExpiry AS wsGraceExpiry,
@@ -304,9 +306,12 @@ class AdminController
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
              LEFT JOIN (
-                 SELECT sdm.user_email, COUNT(sd.id) AS sd_count, COALESCE(SUM(sd.storage_mb * 1048576), 0) AS sd_bytes
+                 SELECT sdm.user_email,
+                        COUNT(sd.id) AS sd_count,
+                        COALESCE(SUM(GREATEST(COALESCE(sd.storage_bytes, 0), COALESCE(sd.storage_mb, 0) * 1048576)), 0) AS sd_bytes
                  FROM shared_drive_members sdm
                  JOIN shared_drives sd ON sd.id = sdm.drive_id
+                 WHERE (sd.status IS NULL OR sd.status = '' OR sd.status != 'deleted')
                  GROUP BY sdm.user_email
              ) sdm_agg ON LOWER(sdm_agg.user_email) = LOWER(u.email)
              WHERE $userWhere
@@ -6734,30 +6739,75 @@ class AdminController
     public function getAllSharedDrives(Request $req): void
     {
         GoogleWorkspaceService::ensureSharedDriveMembersTable();
-        $drives = Database::query(
-            "SELECT id, name, creator_email, domain, member_count, storage_mb, storage_bytes, status, storage_checked_at, created_at, last_synced_at
-             FROM shared_drives
-             ORDER BY storage_mb DESC, name ASC"
-        );
-        Response::json([
-            'success' => true,
-            'drives'  => $drives,
-            'total'   => count($drives),
-        ]);
+        try {
+            $drives = Database::query(
+                "SELECT id, name, creator_email, domain, member_count, storage_mb, storage_bytes, status, storage_checked_at, created_at, last_synced_at
+                 FROM shared_drives
+                 WHERE (status IS NULL OR status = '' OR status != 'deleted')
+                 ORDER BY GREATEST(COALESCE(storage_bytes, 0), COALESCE(storage_mb, 0) * 1048576) DESC, name ASC"
+            );
+            Response::json([
+                'success' => true,
+                'drives'  => $drives,
+                'total'   => count($drives),
+            ]);
+        } catch (Throwable $e) {
+            Logger::error('[Admin/getAllSharedDrives] ' . $e->getMessage());
+            Response::error('Failed to load shared drives: ' . $e->getMessage(), 500);
+        }
     }
 
     public function syncSharedDrives(Request $req): void
     {
         $this->requireRight($req, 'canSyncGoogleWorkspace', 'Forbidden: You do not have permission to sync Google Workspace shared drives');
-        $drivesRes  = GoogleWorkspaceService::syncSharedDrivesToDb();
-        $membersRes = GoogleWorkspaceService::syncMembersToDb(true, 45);
-        $storageRes = GoogleWorkspaceService::syncStorageToDb(45, true);
+
+        $rawStage = strtolower(trim((string) $req->input('stage', $req->query('stage', 'all'))));
+        $stage = in_array($rawStage, ['all', 'drives', 'members', 'storage'], true) ? $rawStage : 'all';
+
+        $rawForceAll = $req->input('forceAll', $req->query('forceAll', false));
+        $forceAll = filter_var($rawForceAll, FILTER_VALIDATE_BOOLEAN);
+
+        $rawMaxSeconds = (int) $req->input('maxSeconds', $req->query('maxSeconds', 18));
+        $maxSeconds = max(5, min(25, $rawMaxSeconds));
+
+        GoogleWorkspaceService::ensureSharedDriveMembersTable();
+        GoogleWorkspaceService::ensureSyncJobTable();
+
+        $drivesRes = null;
+        $membersRes = null;
+        $storageRes = null;
+
+        if ($stage === 'all' || $stage === 'drives') {
+            $drivesRes = GoogleWorkspaceService::syncSharedDrivesToDb();
+        }
+        if ($stage === 'all' || $stage === 'members') {
+            $membersRes = GoogleWorkspaceService::syncMembersToDb($forceAll, $maxSeconds);
+        }
+        if ($stage === 'all' || $stage === 'storage') {
+            $storageRes = GoogleWorkspaceService::syncStorageToDb($maxSeconds, $forceAll);
+        }
+
+        $remainingMembers = (int) Database::scalar(
+            "SELECT COUNT(*) FROM shared_drives
+             WHERE (status IS NULL OR status = '' OR status = 'active')
+               AND (members_json IS NULL OR members_json = '[]' OR members_json = '')"
+        );
+        $remainingStorage = (int) Database::scalar(
+            "SELECT COUNT(*) FROM shared_drives
+             WHERE (status IS NULL OR status = '' OR status = 'active')
+               AND storage_checked_at IS NULL"
+        );
+        $syncJobs = Database::query('SELECT * FROM sync_jobs');
 
         Response::json([
-            'success' => true,
-            'drives'  => $drivesRes,
-            'members' => $membersRes,
-            'storage' => $storageRes,
+            'success'          => true,
+            'stage'            => $stage,
+            'drives'           => $drivesRes,
+            'members'          => $membersRes,
+            'storage'          => $storageRes,
+            'remainingMembers' => $remainingMembers,
+            'remainingStorage' => $remainingStorage,
+            'syncJobs'         => $syncJobs,
         ]);
     }
 
@@ -7805,7 +7855,7 @@ class AdminController
         $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
         $usedBytes = $storageInfo ? (int) $storageInfo['used'] : 0;
 
-        $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
+        $drives = GoogleWorkspaceService::getSharedDrives($wsEmail, true);
         $driveCount = is_array($drives) ? count($drives) : 0;
         $driveStorage = 0;
         if (is_array($drives)) {
