@@ -4192,7 +4192,10 @@ class AdminController
                         }
 
                         // Update or create Workspace
-                        $ws = Database::queryOne('SELECT id FROM `Workspace` WHERE userId = :uid', [':uid' => $userId]);
+                        $ws = Database::queryOne(
+                            'SELECT id FROM `Workspace` WHERE userId = :uid ORDER BY id DESC LIMIT 1',
+                            [':uid' => $userId]
+                        );
                         if ($ws) {
                             $wsUpdates = ['updatedAt = :now'];
                             $wsParams  = [':wsid' => $ws['id'], ':now' => date('Y-m-d H:i:s')];
@@ -4203,10 +4206,6 @@ class AdminController
                             if ($status) {
                                 $wsUpdates[] = 'status = :status';
                                 $wsParams[':status'] = $wsStatus;
-                            }
-                            if ($renDate !== null) {
-                                $wsUpdates[] = 'renewalDate = :renewal';
-                                $wsParams[':renewal'] = $renDate . ' 00:00:00';
                             }
                             Database::execute(
                                 'UPDATE `Workspace` SET ' . implode(', ', $wsUpdates) . ' WHERE id = :wsid',
@@ -4224,6 +4223,9 @@ class AdminController
 
                         // Record invoice in transaction history if payment amount present
                         $recordInvoice($userId, true);
+
+                        $syncCandidate = in_array($invStatus, ['CANCELLED', 'VOID', 'REFUNDED', 'FAILED'], true) ? null : $renDate;
+                        CsvHelper::syncWorkspaceRenewalFromInvoices($userId, null, $syncCandidate);
 
                         AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV updated {$email} → User #{$userId}"]);
                         $imported++;
@@ -4292,6 +4294,9 @@ class AdminController
 
                     // Record last payment as invoice if amount provided
                     $recordInvoice($userId, false);
+
+                    $syncCandidate = in_array($invStatus, ['CANCELLED', 'VOID', 'REFUNDED', 'FAILED'], true) ? null : $renDate;
+                    CsvHelper::syncWorkspaceRenewalFromInvoices($userId, null, $syncCandidate);
 
                     AuditService::log('IMPORT_CUSTOMER_CSV', null, null, ['detail' => "CSV imported {$email} → User #{$userId}"]);
                     $imported++;

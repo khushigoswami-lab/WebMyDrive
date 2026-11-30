@@ -1272,6 +1272,7 @@ export default function UsersPage() {
         open={!!userTransactionsModal}
         user={userTransactionsModal}
         onClose={() => setUserTransactionsModal(null)}
+        onUpdated={fetchUsers}
       />
 
       <RenewalFollowupModal

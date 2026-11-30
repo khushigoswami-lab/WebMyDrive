@@ -416,4 +416,90 @@ class CsvHelper
 
         return 0;
     }
+
+    /**
+     * Synchronize `Workspace.renewalDate` for a user from their latest eligible invoice
+     * (`MAX(renewalDate)` excluding CANCELLED/VOID/REFUNDED/FAILED) and an optional
+     * `$candidateRenewalDate`. Never wipes an existing Workspace.renewalDate to NULL,
+     * and avoids downgrading a newer date unless rolling back `$previousRenewalDate`.
+     */
+    public static function syncWorkspaceRenewalFromInvoices(
+        int $userId,
+        ?string $previousRenewalDate = null,
+        ?string $candidateRenewalDate = null
+    ): ?string {
+        if ($userId <= 0) {
+            return null;
+        }
+
+        $maxInvRow = Database::queryOne(
+            "SELECT MAX(renewalDate) AS maxRenewal
+             FROM `invoices`
+             WHERE userId = :uid
+               AND renewalDate IS NOT NULL
+               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED')",
+            [':uid' => $userId]
+        );
+
+        $maxInvRenewal = null;
+        if (!empty($maxInvRow['maxRenewal'])) {
+            $maxInvRenewal = self::parseDate(substr((string) $maxInvRow['maxRenewal'], 0, 10), null);
+        }
+
+        $candidateDate = ($candidateRenewalDate !== null && trim($candidateRenewalDate) !== '')
+            ? self::parseDate($candidateRenewalDate, null)
+            : null;
+
+        $bestDate = $maxInvRenewal;
+        if ($candidateDate !== null && ($bestDate === null || $candidateDate > $bestDate)) {
+            $bestDate = $candidateDate;
+        }
+
+        if ($bestDate === null) {
+            return null;
+        }
+
+        $ws = Database::queryOne(
+            'SELECT id, renewalDate FROM `Workspace` WHERE userId = :uid ORDER BY id DESC LIMIT 1',
+            [':uid' => $userId]
+        );
+
+        $prevRaw  = $previousRenewalDate !== null ? trim($previousRenewalDate) : '';
+        $prevDate = $prevRaw !== '' ? substr($prevRaw, 0, 10) : null;
+
+        if ($ws) {
+            $wsRaw  = trim((string) ($ws['renewalDate'] ?? ''));
+            $wsDate = $wsRaw !== '' ? substr($wsRaw, 0, 10) : null;
+
+            $shouldUpdate = $wsDate === null
+                || $wsDate === ''
+                || $bestDate > $wsDate
+                || ($prevDate !== null && $prevDate !== '' && $wsDate === $prevDate && $bestDate !== $wsDate);
+
+            if ($shouldUpdate) {
+                Database::execute(
+                    'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now WHERE id = :id',
+                    [
+                        ':rd'  => $bestDate . ' 00:00:00',
+                        ':now' => date('Y-m-d H:i:s'),
+                        ':id'  => (int) $ws['id'],
+                    ]
+                );
+            }
+        } else {
+            $now = date('Y-m-d H:i:s');
+            Database::insert(
+                'INSERT INTO `Workspace` (userId, status, renewalDate, createdAt, updatedAt)
+                 VALUES (:uid, \'ACTIVE\', :rd, :now1, :now2)',
+                [
+                    ':uid'  => $userId,
+                    ':rd'   => $bestDate . ' 00:00:00',
+                    ':now1' => $now,
+                    ':now2' => $now,
+                ]
+            );
+        }
+
+        return $bestDate;
+    }
 }

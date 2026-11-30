@@ -320,6 +320,10 @@ class InvoiceController
             ]
         );
 
+        $invStatus = strtoupper(trim((string) (($body['status'] ?? '') ?: 'PAID')));
+        $syncCandidate = in_array($invStatus, ['CANCELLED', 'VOID', 'REFUNDED', 'FAILED'], true) ? null : $renewalDate;
+        CsvHelper::syncWorkspaceRenewalFromInvoices($userId, null, $syncCandidate);
+
         $invoice = Database::queryOne(
             "SELECT *,
                     CASE WHEN (pdfPath IS NOT NULL AND pdfPath != '') OR (invoiceNumber IS NOT NULL AND invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
@@ -367,6 +371,7 @@ class InvoiceController
         $userCacheByEmail = [];
         $userCacheByName = [];
         $batchInvoiceKeys = [];
+        $affectedUserIds = [];
         $hasCompanyNameCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'companyName'"));
         $hasDeletedAtCol   = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'deletedAt'"));
         $activeUserCond     = $hasDeletedAtCol ? ' AND deletedAt IS NULL' : '';
@@ -532,6 +537,7 @@ class InvoiceController
                         ]
                     );
                     $imported++;
+                    $affectedUserIds[$uid] = true;
                     if ($isDup) {
                         $duplicates++;
                     }
@@ -549,6 +555,10 @@ class InvoiceController
 
         if (!$hasDataRows) {
             Response::error('CSV file is empty or missing data rows', 400);
+        }
+
+        foreach (array_keys($affectedUserIds) as $affectedUid) {
+            CsvHelper::syncWorkspaceRenewalFromInvoices((int) $affectedUid);
         }
 
         Response::json([
@@ -582,6 +592,12 @@ class InvoiceController
             $pdfPath = $newPath;
         }
 
+        $newUserId = isset($body['userId']) && $body['userId'] ? (int) $body['userId'] : (int) $existing['userId'];
+        $newRenewalDate = array_key_exists('renewalDate', $body)
+            ? CsvHelper::parseDate(is_string($body['renewalDate']) ? $body['renewalDate'] : null, null)
+            : ($existing['renewalDate'] ? substr((string) $existing['renewalDate'], 0, 10) : null);
+        $newStatus = strtoupper(trim((string) ($body['status'] ?? ($existing['status'] ?? ''))));
+
         Database::execute(
             'UPDATE `invoices` SET
                 userId        = :userId,
@@ -602,13 +618,13 @@ class InvoiceController
                 notes         = :notes
              WHERE id = :id',
             [
-                ':userId'        => isset($body['userId']) && $body['userId'] ? (int) $body['userId'] : (int) $existing['userId'],
+                ':userId'        => $newUserId,
                 ':invoiceNumber' => $body['invoiceNumber'] ?? $existing['invoiceNumber'],
                 ':invoiceDate'   => $body['invoiceDate']   ?? $existing['invoiceDate'],
                 ':dueDate'       => ($body['dueDate']      ?? $existing['dueDate'])     ?: null,
                 ':paymentDate'   => ($body['paymentDate']  ?? $existing['paymentDate']) ?: null,
                 ':expiryDate'    => ($body['expiryDate']   ?? $existing['expiryDate'])  ?: null,
-                ':renewalDate'   => ($body['renewalDate']  ?? $existing['renewalDate']) ?: null,
+                ':renewalDate'   => $newRenewalDate,
                 ':planName'      => ($body['planName']     ?? $existing['planName'])    ?: null,
                 ':itemDetails'   => ($body['itemDetails']  ?? $existing['itemDetails']) ?: null,
                 ':baseAmount'    => isset($body['baseAmount'])  ? ((float) $body['baseAmount'])  : $existing['baseAmount'],
@@ -621,6 +637,12 @@ class InvoiceController
                 ':id'            => $invoiceId,
             ]
         );
+
+        $syncCandidate = in_array($newStatus, ['CANCELLED', 'VOID', 'REFUNDED', 'FAILED'], true) ? null : $newRenewalDate;
+        CsvHelper::syncWorkspaceRenewalFromInvoices($newUserId, $existing['renewalDate'] ?? null, $syncCandidate);
+        if ($newUserId !== (int) $existing['userId']) {
+            CsvHelper::syncWorkspaceRenewalFromInvoices((int) $existing['userId'], $existing['renewalDate'] ?? null);
+        }
 
         $invoice = Database::queryOne(
             "SELECT *,
@@ -687,7 +709,7 @@ class InvoiceController
         $invoiceId = (int) ($req->params['id'] ?? 0);
         if (!$invoiceId) Response::error('id is required', 400);
 
-        $existing = Database::queryOne('SELECT pdfPath FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
+        $existing = Database::queryOne('SELECT id, userId, pdfPath, renewalDate FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
         if (!$existing) Response::error('Invoice not found', 404);
 
         // Remove PDF file from disk
@@ -696,6 +718,7 @@ class InvoiceController
         }
 
         Database::execute('DELETE FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
+        CsvHelper::syncWorkspaceRenewalFromInvoices((int) $existing['userId'], $existing['renewalDate'] ?? null);
         Response::json(['success' => true]);
     }
 

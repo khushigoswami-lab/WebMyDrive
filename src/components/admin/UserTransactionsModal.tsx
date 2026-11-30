@@ -73,6 +73,7 @@ interface UserTransactionsModalProps {
     planName?: string | null;
   } | null;
   onClose: () => void;
+  onUpdated?: () => void;
 }
 
 function formatMoney(amount: number | string | null | undefined): string {
@@ -147,6 +148,7 @@ export default function UserTransactionsModal({
   open,
   user,
   onClose,
+  onUpdated,
 }: UserTransactionsModalProps) {
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -260,6 +262,7 @@ export default function UserTransactionsModal({
           addFileInputRef.current.value = "";
         }
         fetchInvoices();
+        onUpdated?.();
       } else {
         toast.error(res?.error || "Failed to create invoice");
       }
@@ -374,6 +377,9 @@ export default function UserTransactionsModal({
         }
         setPendingCsvFile(null);
         await fetchInvoices();
+        if (imported > 0 || updated > 0) {
+          onUpdated?.();
+        }
       } else {
         const errorMessage = data?.error || `Failed to import CSV invoices (HTTP ${res.status})`;
         setCsvImportResult({
@@ -528,6 +534,7 @@ export default function UserTransactionsModal({
       await api.delete(`/admin/invoices/${inv.id}`);
       setInvoices((prev) => prev.filter((item) => item.id !== inv.id));
       toast.success(`Invoice ${label} deleted`);
+      onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete invoice");
     } finally {
@@ -567,6 +574,7 @@ export default function UserTransactionsModal({
 
       if (deletedIds.size > 0) {
         setInvoices((prev) => prev.filter((item) => !deletedIds.has(item.id)));
+        onUpdated?.();
       }
 
       if (failedMessages.length === 0) {

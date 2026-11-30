@@ -1,7 +1,23 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
 import { api } from "@/lib/api";
+
+function makeCsvFile(content: string, name = "invoices.csv"): File {
+  const bytes = new TextEncoder().encode(content);
+  const file = new File([bytes], name, { type: "text/csv" });
+  if (typeof file.arrayBuffer !== "function") {
+    Object.defineProperty(file, "arrayBuffer", {
+      value: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    });
+  }
+  if (typeof file.text !== "function") {
+    Object.defineProperty(file, "text", {
+      value: async () => content,
+    });
+  }
+  return file;
+}
 
 const mockInvoices = [
   {
@@ -158,6 +174,10 @@ describe("UserTransactionsModal repro", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("renders all 6 Approach Media invoices across 2026..2021 without false duplicate badges on different renewal dates", async () => {
     render(
       <UserTransactionsModal
@@ -200,6 +220,127 @@ describe("UserTransactionsModal repro", () => {
     fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("calls onUpdated after single invoice delete and bulk delete", async () => {
+    const onUpdated = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.delete).mockResolvedValue({ success: true });
+
+    render(
+      <UserTransactionsModal
+        open={true}
+        user={{ id: 185, name: "Approach Media", email: "approachmedia@webmydrive.com" }}
+        onClose={() => {}}
+        onUpdated={onUpdated}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("2025-2026/000288")).toBeInTheDocument();
+    });
+
+    // Single delete
+    fireEvent.click(screen.getByRole("button", { name: "Delete invoice 2025-2026/000288" }));
+    await waitFor(() => {
+      expect(api.delete).toHaveBeenCalledWith("/admin/invoices/78");
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+    });
+
+    // Bulk delete remaining filtered rows
+    fireEvent.click(screen.getByRole("button", { name: /Delete All \(5\)/i }));
+    await waitFor(() => {
+      expect(api.delete).toHaveBeenCalledTimes(6);
+      expect(onUpdated).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("calls onUpdated after CSV import only when rows are imported or updated", async () => {
+    const onUpdated = vi.fn();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, totalRows: 1, imported: 1, updated: 0, skipped: 0 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, totalRows: 1, imported: 0, updated: 0, skipped: 1 }),
+      } as Response);
+
+    render(
+      <UserTransactionsModal
+        open={true}
+        user={{ id: 185, name: "Approach Media", email: "approachmedia@webmydrive.com" }}
+        onClose={() => {}}
+        onUpdated={onUpdated}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("2025-2026/000288")).toBeInTheDocument();
+    });
+
+    const csvInput = document.querySelector('input[type="file"][accept*=".csv"]') as HTMLInputElement;
+    expect(csvInput).toBeTruthy();
+
+    // First import: imported=1 -> triggers onUpdated
+    const csvContent =
+      "invoiceNumber,invoiceDate,planName,totalAmount,status,renewalDate\nINV-2026-999,2026-01-15,Cloud Storage - Premium,5310,PAID,2027-01-15\n";
+    fireEvent.change(csvInput, { target: { files: [makeCsvFile(csvContent, "import1.csv")] } });
+
+    const importBtn1 = await screen.findByRole("button", { name: /Import 1 Row/i });
+    fireEvent.click(importBtn1);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+    });
+
+    // Second import: imported=0, updated=0 -> does NOT trigger onUpdated
+    fireEvent.change(csvInput, { target: { files: [makeCsvFile(csvContent, "import2.csv")] } });
+    const importBtn2 = await screen.findByRole("button", { name: /Import 1 Row/i });
+    fireEvent.click(importBtn2);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(api.get).toHaveBeenCalledTimes(3);
+    });
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onUpdated after creating a manual invoice", async () => {
+    const onUpdated = vi.fn();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, invoice: { invoiceNumber: "INV-2026-NEW" } }),
+    } as Response);
+
+    render(
+      <UserTransactionsModal
+        open={true}
+        user={{ id: 185, name: "Approach Media", email: "approachmedia@webmydrive.com" }}
+        onClose={() => {}}
+        onUpdated={onUpdated}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("2025-2026/000288")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add Invoice/i }));
+    const amountInput = await screen.findByPlaceholderText("e.g. 4956");
+    fireEvent.change(amountInput, { target: { value: "5310" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create Invoice/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(onUpdated).toHaveBeenCalledTimes(1);
     });
   });
 });
