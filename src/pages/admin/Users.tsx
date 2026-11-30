@@ -731,7 +731,7 @@ export default function UsersPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
             <span>Sync Directory</span>
           </Button>
-          {(isSuperAdmin || userRights?.canSyncGoogleWorkspace !== false) && (
+          {(isSuperAdmin || (can("users", "edit") && userRights?.canSyncGoogleWorkspace !== false)) && (
             <>
               <Button
                 variant="outline"
@@ -870,18 +870,20 @@ export default function UsersPage() {
                               <span className="font-bold text-foreground">
                                 {formatBytes(user.storageUsed || 0)}
                               </span>
-                              <button
-                                type="button"
-                                disabled={syncingStorageId === user.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleSyncStorage(user);
-                                }}
-                                className="p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer rounded hover:bg-surface-3 shrink-0"
-                                title="Sync live storage quota from Google Workspace"
-                              >
-                                <RefreshCw className={cn("w-3 h-3", syncingStorageId === user.id && "animate-spin text-primary")} />
-                              </button>
+                              {(isSuperAdmin || (can("users", "edit") && userRights?.canSyncGoogleWorkspace !== false)) && (
+                                <button
+                                  type="button"
+                                  disabled={syncingStorageId === user.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSyncStorage(user);
+                                  }}
+                                  className="p-0.5 text-muted-foreground hover:text-primary transition-colors cursor-pointer rounded hover:bg-surface-3 shrink-0"
+                                  title="Sync live storage quota from Google Workspace"
+                                >
+                                  <RefreshCw className={cn("w-3 h-3", syncingStorageId === user.id && "animate-spin text-primary")} />
+                                </button>
+                              )}
                             </div>
                             <span className="text-[10px] text-muted-foreground font-medium shrink-0">
                               {storagePct.toFixed(1)}% of {formatBytes(storageLimit)}
@@ -958,107 +960,127 @@ export default function UsersPage() {
                       {/* 5. Follow-up (Inline Interactive Status) */}
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <div className="flex items-center gap-1.5">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                disabled={updatingFollowupStatusId === user.id}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer hover:shadow-xs hover:brightness-105 active:scale-95 ${
-                                  user.followupStatus === "RENEWED"
-                                    ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
-                                    : user.followupStatus === "IN_DISCUSSION"
-                                    ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
-                                    : user.followupStatus === "CONTACTED"
-                                    ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
-                                    : user.followupStatus === "DECLINED"
-                                    ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
-                                    : user.followupStatus === "CHURNED"
-                                    ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30 hover:bg-zinc-500/25"
-                                    : "bg-surface-3 text-muted-foreground border-border hover:bg-surface-3/80"
-                                }`}
-                                title="Click to update follow-up status"
-                              >
-                                {updatingFollowupStatusId === user.id ? (
-                                  <Loader2 className="w-2.5 h-2.5 animate-spin mr-0.5" />
-                                ) : null}
-                                <span>{user.followupStatus || "PENDING"}</span>
-                                <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="bg-card border-border w-52 p-1.5 shadow-xl rounded-xl z-50">
-                              <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-2 py-1">
-                                Update Status Directly
-                              </DropdownMenuLabel>
-                              <DropdownMenuSeparator className="my-1" />
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "PENDING")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-slate-400" />
-                                  Pending
-                                </span>
-                                {user.followupStatus === "PENDING" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "CONTACTED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-blue-500" />
-                                  Contacted
-                                </span>
-                                {user.followupStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "IN_DISCUSSION")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-purple-500" />
-                                  In Discussion
-                                </span>
-                                {user.followupStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
-                              </DropdownMenuItem>
+                          {(isSuperAdmin || can("renewals", "edit") || can("users", "edit")) ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  disabled={updatingFollowupStatusId === user.id}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer hover:shadow-xs hover:brightness-105 active:scale-95 ${
+                                    user.followupStatus === "RENEWED"
+                                      ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/25"
+                                      : user.followupStatus === "IN_DISCUSSION"
+                                      ? "bg-purple-500/15 text-purple-600 border-purple-500/30 hover:bg-purple-500/25"
+                                      : user.followupStatus === "CONTACTED"
+                                      ? "bg-blue-500/15 text-blue-600 border-blue-500/30 hover:bg-blue-500/25"
+                                      : user.followupStatus === "DECLINED"
+                                      ? "bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25"
+                                      : user.followupStatus === "CHURNED"
+                                      ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30 hover:bg-zinc-500/25"
+                                      : "bg-surface-3 text-muted-foreground border-border hover:bg-surface-3/80"
+                                  }`}
+                                  title="Click to update follow-up status"
+                                >
+                                  {updatingFollowupStatusId === user.id ? (
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin mr-0.5" />
+                                  ) : null}
+                                  <span>{user.followupStatus || "PENDING"}</span>
+                                  <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="start" className="bg-card border-border w-52 p-1.5 shadow-xl rounded-xl z-50">
+                                <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-2 py-1">
+                                  Update Status Directly
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator className="my-1" />
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "PENDING")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-slate-400" />
+                                    Pending
+                                  </span>
+                                  {user.followupStatus === "PENDING" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "CONTACTED")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                    Contacted
+                                  </span>
+                                  {user.followupStatus === "CONTACTED" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "IN_DISCUSSION")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-purple-500" />
+                                    In Discussion
+                                  </span>
+                                  {user.followupStatus === "IN_DISCUSSION" && <Check className="w-3.5 h-3.5 text-primary" />}
+                                </DropdownMenuItem>
 
-                              <DropdownMenuSeparator className="my-1" />
+                                <DropdownMenuSeparator className="my-1" />
 
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "RENEWED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-bold text-emerald-600 bg-emerald-500/10 focus:bg-emerald-500/20"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  Mark as Renewed
-                                </span>
-                                <Sparkles className="w-3 h-3 text-emerald-500" />
-                              </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "RENEWED")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-bold text-emerald-600 bg-emerald-500/10 focus:bg-emerald-500/20"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                    Mark as Renewed
+                                  </span>
+                                  <Sparkles className="w-3 h-3 text-emerald-500" />
+                                </DropdownMenuItem>
 
-                              <DropdownMenuSeparator className="my-1" />
+                                <DropdownMenuSeparator className="my-1" />
 
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "DECLINED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-rose-600"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                                  Declined
-                                </span>
-                                {user.followupStatus === "DECLINED" && <Check className="w-3.5 h-3.5 text-rose-600" />}
-                              </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "DECLINED")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-rose-600"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                                    Declined
+                                  </span>
+                                  {user.followupStatus === "DECLINED" && <Check className="w-3.5 h-3.5 text-rose-600" />}
+                                </DropdownMenuItem>
 
-                              <DropdownMenuItem
-                                onClick={() => handleUpdateFollowupStatus(user, "CHURNED")}
-                                className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-zinc-500"
-                              >
-                                <span className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
-                                  Churned
-                                </span>
-                                {user.followupStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                <DropdownMenuItem
+                                  onClick={() => handleUpdateFollowupStatus(user, "CHURNED")}
+                                  className="text-xs cursor-pointer flex items-center justify-between py-1.5 px-2 rounded-lg font-medium text-zinc-500"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-zinc-400" />
+                                    Churned
+                                  </span>
+                                  {user.followupStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                user.followupStatus === "RENEWED"
+                                  ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
+                                  : user.followupStatus === "IN_DISCUSSION"
+                                  ? "bg-purple-500/15 text-purple-600 border-purple-500/30"
+                                  : user.followupStatus === "CONTACTED"
+                                  ? "bg-blue-500/15 text-blue-600 border-blue-500/30"
+                                  : user.followupStatus === "DECLINED"
+                                  ? "bg-rose-500/15 text-rose-600 border-rose-500/30"
+                                  : user.followupStatus === "CHURNED"
+                                  ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30"
+                                  : "bg-surface-3 text-muted-foreground border-border"
+                              }`}
+                            >
+                              {user.followupStatus || "PENDING"}
+                            </span>
+                          )}
 
                           {can("renewals", "view") && (
                             <Button
@@ -1133,7 +1155,7 @@ export default function UsersPage() {
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Mark as Renewed
                                 </DropdownMenuItem>
                               )}
-                              {(isSuperAdmin || userRights?.canSyncGoogleWorkspace !== false) && (
+                              {(isSuperAdmin || (can("users", "edit") && userRights?.canSyncGoogleWorkspace !== false)) && (
                                 <DropdownMenuItem
                                   className="gap-2 text-xs cursor-pointer font-semibold text-indigo-600 focus:text-indigo-600"
                                   onClick={() => handleSyncStorage(user)}
@@ -1178,31 +1200,31 @@ export default function UsersPage() {
                             </>
                           )}
 
-                          {userRights?.canGenerateResetLink !== false && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canGenerateResetLink !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "reset-password")}>
                               <ShieldAlert className="w-3.5 h-3.5 text-foreground" /> Generate Reset Link
                             </DropdownMenuItem>
                           )}
 
-                          {userRights?.canManage2FABackupCodes !== false && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canManage2FABackupCodes !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-blue-600 focus:text-blue-600" onClick={() => setBackupCodesModal(user)}>
                               <KeyRound className="w-3.5 h-3.5" /> 2FA Backup Codes
                             </DropdownMenuItem>
                           )}
 
-                          {userRights?.canDriveBinRecovery !== false && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canDriveBinRecovery !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-amber-600 focus:text-amber-600" onClick={() => setDriveTrashModal(user)}>
                               <Trash2 className="w-3.5 h-3.5" /> Drive Bin Recovery
                             </DropdownMenuItem>
                           )}
 
-                          {userRights?.canManageSendAs !== false && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canManageSendAs !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600" onClick={() => setSendAsModal(user)}>
                               <AtSign className="w-3.5 h-3.5" /> Send-As Addresses
                             </DropdownMenuItem>
                           )}
 
-                          {(isSuperAdmin || userRights?.canManageGoogleForwarding !== false) && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canManageGoogleForwarding !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-emerald-600 focus:text-emerald-600 font-medium" onClick={() => setEmailForwardingModal(user)}>
                               <Forward className="w-3.5 h-3.5" /> Email Forwarding & CC/BCC
                             </DropdownMenuItem>
@@ -1218,9 +1240,11 @@ export default function UsersPage() {
                             <History className="w-3.5 h-3.5" /> User Audit Logs
                           </DropdownMenuItem>
 
-                          <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-medium" onClick={() => setUserTransactionsModal(user)}>
-                            <ReceiptText className="w-3.5 h-3.5" /> View Transactions & Invoices
-                          </DropdownMenuItem>
+                          {(isSuperAdmin || can("invoices", "view")) && (
+                            <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-medium" onClick={() => setUserTransactionsModal(user)}>
+                              <ReceiptText className="w-3.5 h-3.5" /> View Transactions & Invoices
+                            </DropdownMenuItem>
+                          )}
 
                           {isSuperAdmin && user.role !== "ADMIN" && user.role !== "SUPERADMIN" && (
                             <DropdownMenuItem
@@ -1249,7 +1273,7 @@ export default function UsersPage() {
                             )
                           )}
 
-                          {userRights?.canForceLogout !== false && (
+                          {(isSuperAdmin || (can("users", "edit") && userRights?.canForceLogout !== false)) && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer" onClick={() => handleAction(user, "force-logout")}>
                               <LogOut className="w-3.5 h-3.5" /> Force Logout
                             </DropdownMenuItem>

@@ -34,6 +34,7 @@ import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
+import { usePermissions } from "@/contexts/PermissionsContext";
 
 interface Invoice {
     id: number;
@@ -145,6 +146,12 @@ function compareInvoicesByRenewalDesc(a: Invoice, b: Invoice): number {
 }
 
 export default function AdminInvoices() {
+    const { can } = usePermissions();
+    const canCreateInvoice = can("invoices", "create");
+    const canEditInvoice = can("invoices", "edit");
+    const canDeleteInvoice = can("invoices", "delete");
+    const showActionsCol = canEditInvoice || canDeleteInvoice;
+
     // Master data
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [loading, setLoading] = useState(true);
@@ -687,53 +694,61 @@ export default function AdminInvoices() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                    <input
-                        type="file"
-                        ref={rowAttachInputRef}
-                        accept=".pdf,.png,.jpg,.jpeg,.webp"
-                        className="hidden"
-                        onChange={handleRowAttachUpload}
-                    />
-                    <input
-                        type="file"
-                        ref={csvFileRef}
-                        accept=".csv"
-                        className="hidden"
-                        onChange={handleCsvFileSelect}
-                    />
+                    {canEditInvoice && (
+                        <input
+                            type="file"
+                            ref={rowAttachInputRef}
+                            accept=".pdf,.png,.jpg,.jpeg,.webp"
+                            className="hidden"
+                            onChange={handleRowAttachUpload}
+                        />
+                    )}
+                    {canCreateInvoice && (
+                        <input
+                            type="file"
+                            ref={csvFileRef}
+                            accept=".csv"
+                            className="hidden"
+                            onChange={handleCsvFileSelect}
+                        />
+                    )}
                     <Button onClick={() => fetchInvoices()} variant="outline" size="sm" className="gap-1">
                         <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
                         Refresh
                     </Button>
-                    <Button
-                        onClick={downloadSampleCsv}
-                        variant="outline"
-                        size="sm"
-                        className="gap-1 text-xs"
-                        title="Download CSV template format"
-                    >
-                        <Download className="w-3.5 h-3.5" />
-                        Sample CSV
-                    </Button>
-                    <Button
-                        disabled={uploadingCsv}
-                        onClick={() => csvFileRef.current?.click()}
-                        variant="outline"
-                        size="sm"
-                        className="gap-1 border-primary/30 text-primary hover:bg-primary/10"
-                        title="Upload CSV to update invoices"
-                    >
-                        {uploadingCsv ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                            <Upload className="w-4 h-4" />
-                        )}
-                        Upload CSV
-                    </Button>
-                    <Button onClick={() => openCreate()} size="sm" className="gap-1 bg-primary text-primary-foreground">
-                        <Plus className="w-4 h-4" />
-                        Create Invoice
-                    </Button>
+                    {canCreateInvoice && (
+                        <>
+                            <Button
+                                onClick={downloadSampleCsv}
+                                variant="outline"
+                                size="sm"
+                                className="gap-1 text-xs"
+                                title="Download CSV template format"
+                            >
+                                <Download className="w-3.5 h-3.5" />
+                                Sample CSV
+                            </Button>
+                            <Button
+                                disabled={uploadingCsv}
+                                onClick={() => csvFileRef.current?.click()}
+                                variant="outline"
+                                size="sm"
+                                className="gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                                title="Upload CSV to update invoices"
+                            >
+                                {uploadingCsv ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                    <Upload className="w-4 h-4" />
+                                )}
+                                Upload CSV
+                            </Button>
+                            <Button onClick={() => openCreate()} size="sm" className="gap-1 bg-primary text-primary-foreground">
+                                <Plus className="w-4 h-4" />
+                                Create Invoice
+                            </Button>
+                        </>
+                    )}
                 </div>
             </div>
 
@@ -1041,13 +1056,13 @@ export default function AdminInvoices() {
                                 <TableHead>Status</TableHead>
                                 <TableHead>Source</TableHead>
                                 <TableHead className="text-center whitespace-nowrap w-[120px]">Attachment</TableHead>
-                                <TableHead className="text-right w-[100px]">Actions</TableHead>
+                                {showActionsCol && <TableHead className="text-right w-[100px]">Actions</TableHead>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {loading ? (
                                 <TableRow>
-                                    <TableCell colSpan={10} className="text-center py-12">
+                                    <TableCell colSpan={showActionsCol ? 10 : 9} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <Loader2 className="w-6 h-6 animate-spin text-primary" />
                                             <span className="text-xs">Loading invoices...</span>
@@ -1056,19 +1071,23 @@ export default function AdminInvoices() {
                                 </TableRow>
                             ) : displayedInvoices.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={10} className="text-center py-12">
+                                    <TableCell colSpan={showActionsCol ? 10 : 9} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <FileText className="w-10 h-10 stroke-1 text-muted-foreground/50" />
                                             <p className="text-sm font-medium">No invoices found</p>
                                             <p className="text-xs max-w-sm">
                                                 {searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || renewalYearFilter !== "ALL"
                                                     ? "Try clearing your filters or searching with a different keyword."
-                                                    : "Click \"Create Invoice\" to attach an invoice to a customer."}
+                                                    : canCreateInvoice
+                                                    ? "Click \"Create Invoice\" to attach an invoice to a customer."
+                                                    : "No invoices have been recorded yet."}
                                             </p>
-                                            <Button onClick={() => openCreate()} size="sm" variant="outline" className="mt-2 text-xs">
-                                                <Plus className="w-3.5 h-3.5 mr-1" />
-                                                Create First Invoice
-                                            </Button>
+                                            {canCreateInvoice && (
+                                                <Button onClick={() => openCreate()} size="sm" variant="outline" className="mt-2 text-xs">
+                                                    <Plus className="w-3.5 h-3.5 mr-1" />
+                                                    Create First Invoice
+                                                </Button>
+                                            )}
                                         </div>
                                     </TableCell>
                                 </TableRow>
@@ -1214,7 +1233,7 @@ export default function AdminInvoices() {
                                                     }
 
                                                     if (!hasAttachment) {
-                                                        return (
+                                                        return canEditInvoice ? (
                                                             <Button
                                                                 variant="outline"
                                                                 size="sm"
@@ -1230,6 +1249,8 @@ export default function AdminInvoices() {
                                                                 )}
                                                                 <span>Attach</span>
                                                             </Button>
+                                                        ) : (
+                                                            <span className="text-[11px] text-muted-foreground/50">—</span>
                                                         );
                                                     }
 
@@ -1250,54 +1271,62 @@ export default function AdminInvoices() {
                                                                     <Download className="w-3.5 h-3.5" />
                                                                 )}
                                                             </Button>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
-                                                                title="Replace Attachment"
-                                                                aria-label="Replace Attachment"
-                                                                disabled={isRowAttaching}
-                                                                onClick={() => triggerRowAttach(inv.id)}
-                                                            >
-                                                                {isRowAttaching ? (
-                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                                ) : (
-                                                                    <Paperclip className="w-3.5 h-3.5" />
-                                                                )}
-                                                            </Button>
+                                                            {canEditInvoice && (
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
+                                                                    title="Replace Attachment"
+                                                                    aria-label="Replace Attachment"
+                                                                    disabled={isRowAttaching}
+                                                                    onClick={() => triggerRowAttach(inv.id)}
+                                                                >
+                                                                    {isRowAttaching ? (
+                                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                    ) : (
+                                                                        <Paperclip className="w-3.5 h-3.5" />
+                                                                    )}
+                                                                </Button>
+                                                            )}
                                                         </div>
                                                     );
                                                 })()}
                                             </TableCell>
 
                                             {/* Actions */}
-                                            <TableCell className="text-right">
-                                                <div className="flex items-center justify-end gap-1">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                                                        title="Edit Metadata"
-                                                        onClick={() => openEdit(inv)}
-                                                    >
-                                                        <Pencil className="w-3.5 h-3.5" />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-7 w-7 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                                                        title="Delete Invoice"
-                                                        disabled={deletingId === inv.id}
-                                                        onClick={() => handleDelete(inv)}
-                                                    >
-                                                        {deletingId === inv.id ? (
-                                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                        ) : (
-                                                            <Trash2 className="w-3.5 h-3.5" />
+                                            {showActionsCol && (
+                                                <TableCell className="text-right">
+                                                    <div className="flex items-center justify-end gap-1">
+                                                        {canEditInvoice && (
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                                                title="Edit Metadata"
+                                                                onClick={() => openEdit(inv)}
+                                                            >
+                                                                <Pencil className="w-3.5 h-3.5" />
+                                                            </Button>
                                                         )}
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
+                                                        {canDeleteInvoice && (
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="h-7 w-7 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                                                                title="Delete Invoice"
+                                                                disabled={deletingId === inv.id}
+                                                                onClick={() => handleDelete(inv)}
+                                                            >
+                                                                {deletingId === inv.id ? (
+                                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                )}
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                            )}
                                         </TableRow>
                                     );
                                 };
@@ -1309,7 +1338,7 @@ export default function AdminInvoices() {
                                 return groupedDisplayedInvoices.map((group) => (
                                     <Fragment key={group.yearKey}>
                                         <TableRow className="bg-muted/50 hover:bg-muted/50 border-y border-border/80">
-                                            <TableCell colSpan={10} className="py-2 px-4 whitespace-nowrap">
+                                            <TableCell colSpan={showActionsCol ? 10 : 9} className="py-2 px-4 whitespace-nowrap">
                                                 <div className="flex items-center justify-between gap-4">
                                                     <div className="inline-flex items-center gap-2">
                                                         <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />

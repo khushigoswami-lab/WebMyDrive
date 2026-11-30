@@ -43,7 +43,7 @@ class AuthMiddleware
             Response::error('Invalid token', 401);
         }
 
-        // Check disabled / suspended state across all roles
+        // Check disabled / deleted / expired state across all roles
         if ($role === 'DISTRIBUTOR') {
             $distId = $userId < 0 ? abs($userId) : ($userId > 1000000 ? ($userId - 1000000) : null);
             if ($distId !== null) {
@@ -55,22 +55,10 @@ class AuthMiddleware
                     Response::error('Your distributor account has been suspended. Please contact support.', 403);
                 }
             } else {
-                $user = Database::queryOne(
-                    'SELECT isDisabled FROM "User" WHERE id = :id',
-                    [':id' => $userId]
-                );
-                if ($user && (bool) $user['isDisabled']) {
-                    Response::error('Your account has been suspended. Please contact support.', 403);
-                }
+                self::checkUserAccountStatus($userId);
             }
         } else {
-            $user = Database::queryOne(
-                'SELECT isDisabled FROM "User" WHERE id = :id',
-                [':id' => $userId]
-            );
-            if ($user && (bool) $user['isDisabled']) {
-                Response::error('Your account has been suspended. Please contact support.', 403);
-            }
+            self::checkUserAccountStatus($userId);
         }
 
         $request->user = ['userId' => $userId, 'role' => $role];
@@ -80,6 +68,65 @@ class AuthMiddleware
             if ($gwsPassphrase !== null && $gwsPassphrase !== '') {
                 GoogleWorkspaceService::setRuntimePassphrase($gwsPassphrase);
             }
+        }
+    }
+
+    /**
+     * Validate that a User row is not deleted, disabled, or past temporary admin expiry.
+     */
+    private static function checkUserAccountStatus(int $userId): void
+    {
+        try {
+            $user = Database::queryOne(
+                'SELECT isDisabled, deletedAt, rights FROM "User" WHERE id = :id',
+                [':id' => $userId]
+            );
+        } catch (Throwable $e) {
+            try {
+                $user = Database::queryOne(
+                    'SELECT isDisabled, rights FROM "User" WHERE id = :id',
+                    [':id' => $userId]
+                );
+            } catch (Throwable $e2) {
+                $user = Database::queryOne(
+                    'SELECT isDisabled FROM "User" WHERE id = :id',
+                    [':id' => $userId]
+                );
+            }
+        }
+
+        if (!$user) {
+            return;
+        }
+        if (!empty($user['deletedAt'])) {
+            Response::error('Account has been removed', 403);
+        }
+        if ((bool) ($user['isDisabled'] ?? false)) {
+            Response::error('Your account has been suspended. Please contact support.', 403);
+        }
+        if (!empty($user['rights'])) {
+            $rights = is_string($user['rights']) ? json_decode($user['rights'], true) : $user['rights'];
+            if (is_array($rights) && !empty($rights['expiresAt'])) {
+                $expTs = strtotime((string) $rights['expiresAt']);
+                if ($expTs !== false && $expTs <= time()) {
+                    Response::error('Temporary admin access has expired', 403);
+                }
+            }
+        }
+    }
+
+    /**
+     * Block mutating HTTP methods for read-only ADMIN accounts (never blocks SUPERADMIN).
+     */
+    private static function enforceReadOnlyAdminGuard(Request $request, array $user): void
+    {
+        if (
+            strtoupper((string) ($user['role'] ?? '')) === 'ADMIN'
+            && !in_array(strtoupper((string) $request->method), ['GET', 'HEAD', 'OPTIONS'], true)
+            && class_exists('ConfigService')
+            && ConfigService::isReadOnlyAdmin((int) $user['userId'], (string) $user['role'])
+        ) {
+            Response::error('Forbidden: View-only admin accounts cannot make changes', 403);
         }
     }
 
@@ -96,6 +143,7 @@ class AuthMiddleware
             if ($user === null || !in_array($user['role'], $roles, true)) {
                 Response::error('Forbidden', 403);
             }
+            self::enforceReadOnlyAdminGuard($request, $user);
         };
     }
 
@@ -125,6 +173,7 @@ class AuthMiddleware
                 Response::error('Unauthorized', 401);
             }
             if (in_array($user['role'], ['ADMIN', 'SUPERADMIN'], true)) {
+                self::enforceReadOnlyAdminGuard($request, $user);
                 return;
             }
             $dbUser = Database::queryOne('SELECT hasAdminAccess FROM `User` WHERE id = :id', [':id' => $user['userId']]);

@@ -364,6 +364,15 @@ class AdminController
                 $isOverdue = $diffSec < 0;
             }
 
+            $decodedRights = !empty($u['rights']) ? json_decode((string) $u['rights'], true) : null;
+            $decodedPerms  = !empty($u['permissions']) ? json_decode((string) $u['permissions'], true) : null;
+            if (!is_array($decodedRights)) {
+                $decodedRights = null;
+            }
+            if (!is_array($decodedPerms)) {
+                $decodedPerms = null;
+            }
+
             $combined[] = [
                 'id'                 => (int) $u['id'],
                 'name'               => $u['name'],
@@ -395,8 +404,11 @@ class AdminController
                 'status'             => $u['wsStatus'] ?? 'NO_WORKSPACE',
                 'isDisabled'         => (bool) ($u['isDisabled'] ?? false),
                 'hasAdminAccess'     => (bool) ($u['hasAdminAccess'] ?? false),
-                'rights'             => !empty($u['rights']) ? json_decode($u['rights'], true) : null,
-                'permissions'        => !empty($u['permissions']) ? json_decode($u['permissions'], true) : null,
+                'rights'             => $decodedRights,
+                'permissions'        => $decodedPerms,
+                'portalOnly'         => !empty($decodedRights['portalOnly']),
+                'viewOnly'           => !empty($decodedRights['viewOnly']),
+                'expiresAt'          => $decodedRights['expiresAt'] ?? null,
                 'effectiveRights'    => ConfigService::getEffectiveUserRights((int)$u['id'], (string)($u['role'] ?? 'USER')),
                 'effectivePermissions'=> ConfigService::getEffectiveRolePermissions((int)$u['id'], (string)($u['role'] ?? 'ADMIN')),
                 'deletedAt'          => $u['deletedAt'] ?? null,
@@ -501,31 +513,64 @@ class AdminController
         $requestedRole = strtoupper((string) ($req->body['role'] ?? 'USER'));
         $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
 
+        $portalOnly   = filter_var($req->body['portalOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $viewOnly     = filter_var($req->body['viewOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $expiresAtRaw = trim((string) ($req->body['expiresAt'] ?? ''));
+
         if (!$rawEmail) {
             Response::error('Email or username is required', 400);
-        }
-
-        // Auto-normalize email: if no domain provided, append @APP_DOMAIN
-        $recoveryEmail = null;
-        if (!str_contains($rawEmail, '@')) {
-            $email = $rawEmail . '@' . APP_DOMAIN;
-        } elseif (str_ends_with($rawEmail, '@' . APP_DOMAIN) || str_ends_with($rawEmail, '@webmydrive.com')) {
-            $email = $rawEmail;
-        } else {
-            // External email provided (e.g. user@gmail.com):
-            // The Google Workspace account is user@APP_DOMAIN, and external email is recoveryEmail
-            $recoveryEmail = $rawEmail;
-            $email = explode('@', $rawEmail)[0] . '@' . APP_DOMAIN;
         }
 
         // Only SUPERADMIN may create ADMIN-role (support) users
         if ($requestedRole === 'ADMIN' && $callerRole !== 'SUPERADMIN') {
             Response::error('Only SUPERADMIN can create support users', 403);
         }
-        // ADMIN portal accounts must use @APP_DOMAIN or @webmydrive.com
-        if ($requestedRole === 'ADMIN' && !str_ends_with($email, '@' . APP_DOMAIN) && !str_ends_with($email, '@webmydrive.com')) {
-            Response::error('Support admin accounts must use an @' . APP_DOMAIN . ' or @webmydrive.com email', 400);
+
+        // Validate and normalize optional temporary access expiry
+        $expiresAt = null;
+        if ($expiresAtRaw !== '') {
+            if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $expiresAtRaw, $m)) {
+                if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                    Response::error('Invalid expiresAt date', 400);
+                }
+                $expiresAt = $expiresAtRaw . ' 23:59:59';
+            } else {
+                $ts = strtotime($expiresAtRaw);
+                if ($ts === false) {
+                    Response::error('Invalid expiresAt date/time', 400);
+                }
+                $expiresAt = date('Y-m-d H:i:s', $ts);
+            }
+            if (strtotime($expiresAt) <= time()) {
+                Response::error('expiresAt must be in the future', 400);
+            }
         }
+
+        // Auto-normalize email (portal-only ADMIN accepts any valid external or internal email untouched)
+        $recoveryEmail = null;
+        if ($requestedRole === 'ADMIN' && $portalOnly) {
+            if (!filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) {
+                Response::error('Please provide a valid email address for a portal-only admin', 400);
+            }
+            $email = $rawEmail;
+        } else {
+            if (!str_contains($rawEmail, '@')) {
+                $email = $rawEmail . '@' . APP_DOMAIN;
+            } elseif (str_ends_with($rawEmail, '@' . APP_DOMAIN) || str_ends_with($rawEmail, '@webmydrive.com')) {
+                $email = $rawEmail;
+            } else {
+                // External email provided (e.g. user@gmail.com):
+                // The Google Workspace account is user@APP_DOMAIN, and external email is recoveryEmail
+                $recoveryEmail = $rawEmail;
+                $email = explode('@', $rawEmail)[0] . '@' . APP_DOMAIN;
+            }
+
+            // Standard ADMIN portal accounts must use @APP_DOMAIN or @webmydrive.com
+            if ($requestedRole === 'ADMIN' && !str_ends_with($email, '@' . APP_DOMAIN) && !str_ends_with($email, '@webmydrive.com')) {
+                Response::error('Support admin accounts must use an @' . APP_DOMAIN . ' or @webmydrive.com email', 400);
+            }
+        }
+
         // Never allow creating another SUPERADMIN via this endpoint
         $role = in_array($requestedRole, ['USER', 'ADMIN'], true) ? $requestedRole : 'USER';
 
@@ -563,12 +608,14 @@ class AdminController
         $lastName  = $nameParts[1] ?? '.';
 
         if ($role === 'ADMIN') {
-            // Portal admin: try Google Workspace if configured, but do not fail if unprovisioned
-            try {
-                GoogleWorkspaceService::createUser($email, $firstName, $lastName, '/', $plainPassword);
-                Logger::info("[AdminController] Google Workspace account created for admin: $email");
-            } catch (Throwable $ge) {
-                Logger::warn("[AdminController] Google Workspace provisioning bypassed for admin $email: " . $ge->getMessage());
+            if (!$portalOnly) {
+                // Portal admin: try Google Workspace if configured, but do not fail if unprovisioned
+                try {
+                    GoogleWorkspaceService::createUser($email, $firstName, $lastName, '/', $plainPassword);
+                    Logger::info("[AdminController] Google Workspace account created for admin: $email");
+                } catch (Throwable $ge) {
+                    Logger::warn("[AdminController] Google Workspace provisioning bypassed for admin $email: " . $ge->getMessage());
+                }
             }
         } else {
             try {
@@ -593,9 +640,24 @@ class AdminController
             }
         }
 
+        $rightsJson = null;
+        $permsJson  = null;
+        if ($role === 'ADMIN') {
+            if ($viewOnly) {
+                $rightsJson = json_encode(ConfigService::viewOnlyRights($portalOnly, $expiresAt));
+                $permsJson  = json_encode(ConfigService::viewOnlyPermissions());
+            } elseif ($portalOnly || $expiresAt !== null) {
+                $rightsArr = ['portalOnly' => $portalOnly];
+                if ($expiresAt !== null) {
+                    $rightsArr['expiresAt'] = $expiresAt;
+                }
+                $rightsJson = json_encode($rightsArr);
+            }
+        }
+
         $id = Database::insert(
-            'INSERT INTO `User` (name, email, passwordHash, role, recoveryEmail, referralCode, walletBalance, createdAt, updatedAt)
-             VALUES (:name, :email, :hash, :role, :recEmail, :code, 0, :now1, :now2)',
+            'INSERT INTO `User` (name, email, passwordHash, role, recoveryEmail, referralCode, walletBalance, rights, permissions, createdAt, updatedAt)
+             VALUES (:name, :email, :hash, :role, :recEmail, :code, 0, :rights, :perms, :now1, :now2)',
             [
                 ':name'     => $name,
                 ':email'    => $email,
@@ -603,6 +665,8 @@ class AdminController
                 ':role'     => $role,
                 ':recEmail' => $recoveryEmail,
                 ':code'     => $referralCode,
+                ':rights'   => $rightsJson,
+                ':perms'    => $permsJson,
                 ':now1'     => $now,
                 ':now2'     => $now,
             ]
@@ -620,34 +684,57 @@ class AdminController
             );
         }
 
-        AuditService::log('CREATE_USER_AND_GOOGLE_WORKSPACE', null, null, [
-            'userId' => $id,
-            'email'  => $email,
-            'role'   => $role,
-        ]);
+        AuditService::log(
+            ($role === 'ADMIN' && $portalOnly) ? 'CREATE_PORTAL_ADMIN' : 'CREATE_USER_AND_GOOGLE_WORKSPACE',
+            $req->user['userId'] ?? null,
+            $req->ip,
+            [
+                'userId'     => $id,
+                'email'      => $email,
+                'role'       => $role,
+                'portalOnly' => $portalOnly,
+                'viewOnly'   => $viewOnly,
+                'expiresAt'  => $expiresAt,
+            ]
+        );
 
         $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $id]);
+        if ($user) {
+            $decodedR = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : null;
+            $decodedP = !empty($user['permissions']) ? json_decode((string) $user['permissions'], true) : null;
+            $user['rights']      = is_array($decodedR) ? $decodedR : null;
+            $user['permissions'] = is_array($decodedP) ? $decodedP : null;
+            $user['portalOnly']  = is_array($decodedR) && !empty($decodedR['portalOnly']);
+            $user['viewOnly']    = is_array($decodedR) && !empty($decodedR['viewOnly']);
+            $user['expiresAt']   = is_array($decodedR) ? ($decodedR['expiresAt'] ?? null) : null;
+        }
 
-        // Dispatch welcome email with login credentials
-        EmailService::sendAccountCreatedEmail(
-            $recoveryEmail ?: $email,
-            $name,
-            $plainPassword,
-            $recoveryEmail
-        );
+        // Dispatch welcome email with login credentials (non-fatal for portal-only accounts)
+        try {
+            EmailService::sendAccountCreatedEmail(
+                $recoveryEmail ?: $email,
+                $name,
+                $plainPassword,
+                $recoveryEmail
+            );
+        } catch (Throwable $emailErr) {
+            Logger::warn('[AdminController] Welcome email failed for ' . $email . ': ' . $emailErr->getMessage());
+        }
 
         Response::json([
             'user'          => $user,
             'plainPassword' => $plainPassword,
-            'googleAccount' => $email,
-            'message'       => 'User and Google Workspace account created successfully.',
+            'googleAccount' => ($role === 'ADMIN' && $portalOnly) ? null : $email,
+            'message'       => ($role === 'ADMIN' && $portalOnly)
+                ? 'Portal-only admin account created successfully.'
+                : 'User and Google Workspace account created successfully.',
         ]);
     }
 
     public function resetUserPassword(Request $req): void
     {
         $id = (int) ($req->params['id'] ?? 0);
-        $user = Database::queryOne('SELECT id, email, name, recoveryEmail FROM `User` WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT id, email, name, recoveryEmail, role, rights FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user)
             Response::error('User not found', 404);
 
@@ -659,6 +746,9 @@ class AdminController
                 Response::error('Forbidden: You do not have permission to generate reset links', 403);
             }
         }
+
+        $targetRights = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : [];
+        $isPortalOnly = is_array($targetRights) && !empty($targetRights['portalOnly']);
 
         $token = bin2hex(random_bytes(14));
         $expiresAt = date('Y-m-d H:i:s', strtotime('+24 hours'));
@@ -672,17 +762,24 @@ class AdminController
 
         $resetLink = SITE_URL . '/reset-password?token=' . $token;
 
-        // Dispatch reset link email
-        EmailService::sendPasswordResetLinkEmail(
-            $user['email'],
-            $user['name'] ?? '',
-            $resetLink,
-            $user['recoveryEmail'] ?? null
-        );
+        // Dispatch reset link email (non-fatal)
+        try {
+            EmailService::sendPasswordResetLinkEmail(
+                $user['email'],
+                $user['name'] ?? '',
+                $resetLink,
+                $user['recoveryEmail'] ?? null
+            );
+        } catch (Throwable $e) {
+            Logger::warn('[AdminController] Reset link email failed for ' . $user['email'] . ': ' . $e->getMessage());
+        }
 
         Response::json([
             'plainPassword' => $resetLink,
-            'message' => 'Security link generated and emailed to user. Valid for 24 hours.',
+            'portalOnly'    => $isPortalOnly,
+            'message'       => $isPortalOnly
+                ? 'Portal password reset link generated (Google Workspace untouched). Valid for 24 hours.'
+                : 'Security link generated and emailed to user. Valid for 24 hours.',
         ]);
     }
 
@@ -691,7 +788,7 @@ class AdminController
         $id = (int) ($req->params['id'] ?? 0);
         if (!$id) Response::error('User ID required', 400);
 
-        $user = Database::queryOne('SELECT id, email, role FROM `User` WHERE id = :id', [':id' => $id]);
+        $user = Database::queryOne('SELECT id, email, role, rights FROM `User` WHERE id = :id', [':id' => $id]);
         if (!$user) Response::error('User not found', 404);
 
         $caller = $req->user;
@@ -703,12 +800,17 @@ class AdminController
             }
         }
 
-        // Revoke Google Workspace sessions if provisioned
-        try {
-            if (GoogleWorkspaceService::isProvisioned($user['email'])) {
-                GoogleWorkspaceService::signOutUser($user['email']);
-            }
-        } catch (Throwable $e) {}
+        $targetRights = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : [];
+        $isPortalOnly = is_array($targetRights) && !empty($targetRights['portalOnly']);
+
+        // Revoke Google Workspace sessions if provisioned and not portal-only
+        if (!$isPortalOnly) {
+            try {
+                if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+                    GoogleWorkspaceService::signOutUser($user['email']);
+                }
+            } catch (Throwable $e) {}
+        }
 
         // Revoke local tokens/sessions
         try {
@@ -718,6 +820,7 @@ class AdminController
         AuditService::log('ADMIN_FORCE_LOGOUT', $caller['userId'] ?? null, $req->ip, [
             'targetUserId' => $id,
             'email'        => $user['email'],
+            'portalOnly'   => $isPortalOnly,
         ]);
 
         Response::json([
@@ -748,6 +851,32 @@ class AdminController
             Response::error('Only SUPERADMIN can delete an ADMIN account', 403);
         if (!empty($user['deletedAt']))
             Response::error('User is already pending deletion', 409);
+
+        $targetRights = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : [];
+        $isPortalOnlyAdmin = strtoupper((string) ($user['role'] ?? '')) === 'ADMIN'
+            && is_array($targetRights)
+            && !empty($targetRights['portalOnly']);
+
+        if ($isPortalOnlyAdmin) {
+            try {
+                Database::execute(
+                    'UPDATE `User` SET isDisabled = 1, deletedAt = NOW(), scheduledGwsDeleteAt = NULL WHERE id = :id',
+                    [':id' => $id]
+                );
+            } catch (Throwable $e) {
+                Database::execute(
+                    'UPDATE `User` SET isDisabled = 1 WHERE id = :id',
+                    [':id' => $id]
+                );
+            }
+
+            AuditService::log('[Admin] SOFT_DELETE_PORTAL_ADMIN', $req->user['userId'] ?? null, $req->ip, [
+                'targetUserId' => $id,
+                'email'        => $user['email'],
+                'portalOnly'   => true,
+            ]);
+            Response::json(['success' => true, 'portalOnly' => true, 'scheduledDeleteAt' => null]);
+        }
 
         // Suspend Google Workspace account immediately (non-fatal)
         GoogleWorkspaceService::suspendUser($user['email']);
@@ -1469,14 +1598,18 @@ class AdminController
             );
         } catch (Throwable $e) {}
 
-        // Sync to Google Workspace
+        // Sync to Google Workspace (skip for portal-only admins)
+        $targetRights = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : [];
+        $isPortalOnly = is_array($targetRights) && !empty($targetRights['portalOnly']);
         $googleSynced = false;
-        try {
-            if (GoogleWorkspaceService::isProvisioned($user['email'])) {
-                $googleSynced = GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+        if (!$isPortalOnly) {
+            try {
+                if (GoogleWorkspaceService::isProvisioned($user['email'])) {
+                    $googleSynced = GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
+                }
+            } catch (Throwable $e) {
+                Logger::error('[GWS] changeUserPassword sync failed: ' . $e->getMessage());
             }
-        } catch (Throwable $e) {
-            Logger::error('[GWS] changeUserPassword sync failed: ' . $e->getMessage());
         }
 
         AuditService::log('ADMIN_PASSWORD_CHANGED', $req->user['userId'] ?? null, $req->ip, [

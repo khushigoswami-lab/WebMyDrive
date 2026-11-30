@@ -16,6 +16,7 @@ import {
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { formatBytes, safeDistanceToNow } from "@/lib/utils";
+import { usePermissions } from "@/contexts/PermissionsContext";
 import { MarkRenewedModal } from "./MarkRenewedModal";
 
 export interface RenewalFollowupUser {
@@ -67,6 +68,8 @@ export function RenewalFollowupModal({
   user,
   onUpdated,
 }: RenewalFollowupModalProps) {
+  const { can } = usePermissions();
+  const canEditRenewals = can("renewals", "edit");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncingStorage, setSyncingStorage] = useState(false);
@@ -317,17 +320,19 @@ export function RenewalFollowupModal({
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                   <HardDrive className="w-3.5 h-3.5 text-primary" /> Storage Usage
                 </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-2 text-[11px] gap-1 hover:bg-surface-3 text-muted-foreground hover:text-foreground"
-                  onClick={handleSyncStorage}
-                  disabled={syncingStorage}
-                  title="Query Google Workspace API directly"
-                >
-                  <RefreshCw className={`w-3 h-3 ${syncingStorage ? "animate-spin text-primary" : ""}`} />
-                  Sync Live
-                </Button>
+                {canEditRenewals && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] gap-1 hover:bg-surface-3 text-muted-foreground hover:text-foreground"
+                    onClick={handleSyncStorage}
+                    disabled={syncingStorage}
+                    title="Query Google Workspace API directly"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingStorage ? "animate-spin text-primary" : ""}`} />
+                    Sync Live
+                  </Button>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -370,76 +375,81 @@ export function RenewalFollowupModal({
         </div>
 
         {/* Offline / Advance Payment Renewal Banner */}
-        <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4" />
+        {canEditRenewals && (
+          <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-foreground">Offline / Advance Payment Received?</p>
+                <p className="text-[11px] text-muted-foreground">Extend validity cumulatively and record UTR/payment details directly.</p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-bold text-foreground">Offline / Advance Payment Received?</p>
-              <p className="text-[11px] text-muted-foreground">Extend validity cumulatively and record UTR/payment details directly.</p>
-            </div>
+            <Button
+              type="button"
+              onClick={() => setMarkRenewedOpen(true)}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-8 px-4 shrink-0 shadow-xs"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Mark as Renewed</span>
+            </Button>
           </div>
-          <Button
-            type="button"
-            onClick={() => setMarkRenewedOpen(true)}
-            className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-8 px-4 shrink-0 shadow-xs"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Mark as Renewed</span>
-          </Button>
-        </div>
+        )}
 
         {/* Quick Communication Action Hub */}
-        <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" /> Instant Contact & Reminder Triggers
-            </span>
-            <span className="text-[11px] text-muted-foreground">Click to contact user directly</span>
-          </div>
+        {canEditRenewals && (
+          <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" /> Instant Contact & Reminder Triggers
+              </span>
+              <span className="text-[11px] text-muted-foreground">Click to contact user directly</span>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {/* WhatsApp Trigger */}
-            <Button
-              type="button"
-              onClick={handleOpenWhatsApp}
-              className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 font-semibold shadow-xs"
-            >
-              <MessageSquare className="w-4 h-4 fill-white/20" />
-              <span>WhatsApp Reminder</span>
-            </Button>
-
-            {/* Email Reminder Trigger */}
-            <Button
-              type="button"
-              onClick={handleSendEmailReminder}
-              disabled={sendingReminder}
-              className="gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 font-semibold shadow-xs"
-            >
-              {sendingReminder ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-              <span>Send Renewal Email</span>
-            </Button>
-
-            {/* Direct Phone Call */}
-            {phone ? (
-              <Button asChild variant="outline" className="gap-2 border-border text-xs h-9 font-semibold hover:bg-surface-3">
-                <a href={`tel:${phone}`}>
-                  <Phone className="w-3.5 h-3.5 text-primary" />
-                  <span>Call {phone}</span>
-                </a>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* WhatsApp Trigger */}
+              <Button
+                type="button"
+                onClick={handleOpenWhatsApp}
+                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 font-semibold shadow-xs"
+              >
+                <MessageSquare className="w-4 h-4 fill-white/20" />
+                <span>WhatsApp Reminder</span>
               </Button>
-            ) : (
-              <Button variant="outline" disabled className="gap-2 border-border text-xs h-9 opacity-50">
-                <Phone className="w-3.5 h-3.5" />
-                <span>No Phone Recorded</span>
+
+              {/* Email Reminder Trigger */}
+              <Button
+                type="button"
+                onClick={handleSendEmailReminder}
+                disabled={sendingReminder}
+                className="gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 font-semibold shadow-xs"
+              >
+                {sendingReminder ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                <span>Send Renewal Email</span>
               </Button>
-            )}
+
+              {/* Direct Phone Call */}
+              {phone ? (
+                <Button asChild variant="outline" className="gap-2 border-border text-xs h-9 font-semibold hover:bg-surface-3">
+                  <a href={`tel:${phone}`}>
+                    <Phone className="w-3.5 h-3.5 text-primary" />
+                    <span>Call {phone}</span>
+                  </a>
+                </Button>
+              ) : (
+                <Button variant="outline" disabled className="gap-2 border-border text-xs h-9 opacity-50">
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>No Phone Recorded</span>
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Follow-up Notes & Pipeline Update Form */}
-        <form onSubmit={handleSaveFollowup} className="space-y-4 pt-2 border-t border-border/60">
+        {canEditRenewals && (
+          <form onSubmit={handleSaveFollowup} className="space-y-4 pt-2 border-t border-border/60">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* Phone Input */}
             <div className="space-y-1">
@@ -513,12 +523,13 @@ export function RenewalFollowupModal({
               </div>
             </div>
 
-            <Button type="submit" disabled={saving} size="sm" className="gap-2 bg-primary hover:bg-primary/90 text-white h-9 px-5">
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              <span>{saving ? "Saving..." : "Log Note & Save"}</span>
-            </Button>
-          </div>
-        </form>
+              <Button type="submit" disabled={saving} size="sm" className="gap-2 bg-primary hover:bg-primary/90 text-white h-9 px-5">
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                <span>{saving ? "Saving..." : "Log Note & Save"}</span>
+              </Button>
+            </div>
+          </form>
+        )}
 
         {/* History Notes Timeline */}
         <div className="pt-3 border-t border-border/60 space-y-2">

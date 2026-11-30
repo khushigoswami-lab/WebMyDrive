@@ -38,6 +38,7 @@ import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
+import { usePermissions } from "@/contexts/PermissionsContext";
 
 interface InvoiceRecord {
   id: number;
@@ -150,6 +151,11 @@ export default function UserTransactionsModal({
   onClose,
   onUpdated,
 }: UserTransactionsModalProps) {
+  const { can } = usePermissions();
+  const canCreateInvoice = can("invoices", "create");
+  const canEditInvoice = can("invoices", "edit");
+  const canDeleteInvoice = can("invoices", "delete");
+
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -837,22 +843,26 @@ export default function UserTransactionsModal({
 
             {/* Action Buttons: Delete All/Filtered + Sample CSV + Upload CSV + Add Invoice */}
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              <input
-                type="file"
-                ref={attachFileRef}
-                accept=".pdf,.png,.jpg,.jpeg,.webp"
-                className="hidden"
-                onChange={handleRowAttachUpload}
-              />
-              <input
-                type="file"
-                ref={csvFileRef}
-                accept=".csv,text/csv,application/vnd.ms-excel"
-                className="hidden"
-                onChange={handleCsvFileSelect}
-              />
+              {canEditInvoice && (
+                <input
+                  type="file"
+                  ref={attachFileRef}
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  className="hidden"
+                  onChange={handleRowAttachUpload}
+                />
+              )}
+              {canCreateInvoice && (
+                <input
+                  type="file"
+                  ref={csvFileRef}
+                  accept=".csv,text/csv,application/vnd.ms-excel"
+                  className="hidden"
+                  onChange={handleCsvFileSelect}
+                />
+              )}
 
-              {filteredInvoices.length > 0 && (
+              {canDeleteInvoice && filteredInvoices.length > 0 && (
                 <Button
                   type="button"
                   variant="outline"
@@ -879,44 +889,48 @@ export default function UserTransactionsModal({
                 </Button>
               )}
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={downloadSampleCsv}
-                className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-muted-foreground hover:text-foreground"
-                title="Download CSV Template with sample format"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="hidden sm:inline">Sample CSV</span>
-              </Button>
+              {canCreateInvoice && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={downloadSampleCsv}
+                    className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-muted-foreground hover:text-foreground"
+                    title="Download CSV Template with sample format"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span className="hidden sm:inline">Sample CSV</span>
+                  </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={uploadingCsv}
-                onClick={() => csvFileRef.current?.click()}
-                className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-foreground"
-                title="Upload CSV of invoices for this user"
-              >
-                {uploadingCsv ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                )}
-                <span>Upload CSV</span>
-              </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploadingCsv}
+                    onClick={() => csvFileRef.current?.click()}
+                    className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-foreground"
+                    title="Upload CSV of invoices for this user"
+                  >
+                    {uploadingCsv ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    )}
+                    <span>Upload CSV</span>
+                  </Button>
 
-              <Button
-                type="button"
-                size="sm"
-                onClick={openAddModal}
-                className="h-8 px-3 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 shadow-2xs font-semibold cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Invoice</span>
-              </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openAddModal}
+                    className="h-8 px-3 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 shadow-2xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Invoice</span>
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -1240,7 +1254,7 @@ export default function UserTransactionsModal({
                               const isRowDeleting = deletingId === inv.id;
                               const rowBusy = isRowDownloading || isRowAttaching || isRowDeleting || bulkDeleting;
 
-                              const deleteBtn = (
+                              const deleteBtn = canDeleteInvoice ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1256,7 +1270,7 @@ export default function UserTransactionsModal({
                                     <Trash2 className="w-3 h-3" />
                                   )}
                                 </Button>
-                              );
+                              ) : null;
 
                               if (!isManual) {
                                 return (
@@ -1282,23 +1296,28 @@ export default function UserTransactionsModal({
                               }
 
                               if (!hasAttachment) {
+                                if (!canEditInvoice && !deleteBtn) {
+                                  return <span className="text-[11px] text-muted-foreground/50">—</span>;
+                                }
                                 return (
                                   <div className="inline-flex items-center justify-end gap-1.5">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => triggerAttachFile(inv.id)}
-                                      disabled={rowBusy}
-                                      className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                      title="Attach PDF or receipt image"
-                                    >
-                                      {isRowAttaching ? (
-                                        <Loader2 className="w-3 h-3 animate-spin" />
-                                      ) : (
-                                        <Paperclip className="w-3 h-3" />
-                                      )}
-                                      <span>Attach</span>
-                                    </Button>
+                                    {canEditInvoice && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => triggerAttachFile(inv.id)}
+                                        disabled={rowBusy}
+                                        className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                        title="Attach PDF or receipt image"
+                                      >
+                                        {isRowAttaching ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Paperclip className="w-3 h-3" />
+                                        )}
+                                        <span>Attach</span>
+                                      </Button>
+                                    )}
                                     {deleteBtn}
                                   </div>
                                 );
@@ -1321,21 +1340,23 @@ export default function UserTransactionsModal({
                                     )}
                                     <span>Attachment</span>
                                   </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => triggerAttachFile(inv.id)}
-                                    disabled={rowBusy}
-                                    className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
-                                    title="Replace attachment"
-                                    aria-label="Replace attachment"
-                                  >
-                                    {isRowAttaching ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : (
-                                      <Paperclip className="w-3 h-3" />
-                                    )}
-                                  </Button>
+                                  {canEditInvoice && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => triggerAttachFile(inv.id)}
+                                      disabled={rowBusy}
+                                      className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
+                                      title="Replace attachment"
+                                      aria-label="Replace attachment"
+                                    >
+                                      {isRowAttaching ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Paperclip className="w-3 h-3" />
+                                      )}
+                                    </Button>
+                                  )}
                                   {deleteBtn}
                                 </div>
                               );

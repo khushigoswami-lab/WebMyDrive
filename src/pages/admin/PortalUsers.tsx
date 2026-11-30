@@ -24,6 +24,35 @@ interface PortalUser {
   email: string;
   role: string;
   createdAt: string;
+  isDisabled?: boolean;
+  deletedAt?: string | null;
+  rights?: Record<string, any> | null;
+  permissions?: Record<string, string> | null;
+  portalOnly?: boolean;
+  viewOnly?: boolean;
+  expiresAt?: string | null;
+}
+
+function formatExpiryBadge(val?: string | null): { expired: boolean; label: string; title: string } | null {
+  if (!val) return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T23:59:59` : trimmed;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return { expired: false, label: `Expires ${trimmed}`, title: `Expires ${trimmed}` };
+  }
+  const expired = parsed.getTime() < Date.now();
+  const formatted = parsed.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return {
+    expired,
+    label: expired ? "Expired" : `Expires ${formatted}`,
+    title: expired ? `Expired on ${formatted}` : `Access expires on ${formatted}`,
+  };
 }
 
 // ── Add Admin Modal ───────────────────────────────────────────────────────────
@@ -33,26 +62,67 @@ function AddAdminModal({ open, onClose, onCreated }: {
   onCreated: (user: PortalUser, password: string) => void;
 }) {
   const [name, setName] = useState("");
+  const [viewOnly, setViewOnly] = useState(true);
+  const [portalOnly, setPortalOnly] = useState(true);
+  const [portalEmail, setPortalEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
   const [saving, setSaving] = useState(false);
 
   if (!open) return null;
 
-  const email = username.trim().toLowerCase() + "@" + APP_DOMAIN;
+  const email = portalOnly
+    ? portalEmail.trim().toLowerCase()
+    : username.trim().toLowerCase() + "@" + APP_DOMAIN;
+
+  const handleSelectMode = (isViewOnlyMode: boolean) => {
+    setViewOnly(isViewOnlyMode);
+    setPortalOnly(isViewOnlyMode);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim()) { toast.error("Username is required"); return; }
+    if (portalOnly) {
+      if (!portalEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(portalEmail.trim())) {
+        toast.error("Please enter a valid email address");
+        return;
+      }
+    } else if (!username.trim()) {
+      toast.error("Username is required");
+      return;
+    }
     setSaving(true);
     try {
-      const res = await api.post("/admin/users", { name, email, password: password || undefined, role: "ADMIN" });
+      const payload: Record<string, any> = {
+        name,
+        email,
+        password: password || undefined,
+        role: "ADMIN",
+        portalOnly,
+        viewOnly,
+        ...(expiresAt ? { expiresAt } : {}),
+      };
+      const res = await api.post("/admin/users", payload);
       const created: PortalUser = res.user || {
-        id: Date.now(), name: name || email, email, role: "ADMIN", createdAt: new Date().toISOString(),
+        id: Date.now(),
+        name: name || email,
+        email,
+        role: "ADMIN",
+        createdAt: new Date().toISOString(),
+        portalOnly,
+        viewOnly,
+        expiresAt: expiresAt || null,
       };
       toast.success(`Support admin created — password: ${res.plainPassword ?? "(see below)"}`);
       onCreated(created, res.plainPassword ?? "");
-      setName(""); setUsername(""); setPassword("");
+      setName("");
+      setUsername("");
+      setPortalEmail("");
+      setPassword("");
+      setExpiresAt("");
+      setViewOnly(true);
+      setPortalOnly(true);
       onClose();
     } catch (err: any) {
       toast.error(err.message || "Failed to create admin");
@@ -65,40 +135,125 @@ function AddAdminModal({ open, onClose, onCreated }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-md mx-4 p-6"
+        className="bg-card rounded-2xl shadow-xl border border-border w-full max-w-md mx-4 p-6 max-h-[92vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2 className="text-lg font-bold text-foreground">Add Support Admin</h2>
             <p className="text-sm text-muted-foreground">Creates an ADMIN-role portal account</p>
           </div>
-          <button onClick={onClose} className="p-2 text-muted-foreground hover:text-foreground rounded-lg hover:bg-surface-3">
+          <button type="button" onClick={onClose} className="p-2 text-muted-foreground hover:text-foreground rounded-lg hover:bg-surface-3">
             <X className="w-4 h-4" />
           </button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Full Name</Label>
-            <Input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="mt-1" />
-          </div>
-          <div>
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Username</Label>
-            <div className="flex mt-1">
-              <Input
-                value={username}
-                onChange={e => setUsername(e.target.value.replace(/[@\s]/g, ""))}
-                placeholder="dhwani.panchal"
-                className="rounded-r-none flex-1"
-                required
-              />
-              <span className="flex items-center px-3 bg-muted border border-l-0 border-input rounded-r-md text-sm text-muted-foreground select-none">
-                @{APP_DOMAIN}
-              </span>
+            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Access Mode</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectMode(true)}
+                aria-pressed={viewOnly}
+                className={`text-left p-2.5 rounded-xl border transition-all ${
+                  viewOnly
+                    ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary/30"
+                    : "border-border bg-surface-2/40 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-foreground">Portal View-Only (Temporary Audit)</span>
+                </div>
+                <p className="text-[10px] text-primary font-medium mt-0.5">Recommended • Read-only access</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode(false)}
+                aria-pressed={!viewOnly}
+                className={`text-left p-2.5 rounded-xl border transition-all ${
+                  !viewOnly
+                    ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary/30"
+                    : "border-border bg-surface-2/40 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="text-xs font-semibold text-foreground block">Standard Support Admin</span>
+                <p className="text-[10px] text-muted-foreground mt-0.5">Configurable rights &amp; workspace</p>
+              </button>
             </div>
           </div>
+
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <label htmlFor="admin-portal-only" className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input
+                id="admin-portal-only"
+                type="checkbox"
+                checked={portalOnly}
+                onChange={e => setPortalOnly(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+              />
+              <div>
+                <span className="text-xs font-semibold text-foreground block">
+                  Portal-Only Email (No Google Workspace email created)
+                </span>
+                {portalOnly && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                    Uses this permanent email for portal login only. No temporary Google Workspace email is created or suspended on removal.
+                  </p>
+                )}
+              </div>
+            </label>
+          </div>
+
           <div>
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Password (Optional)</Label>
-            <Input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Leave blank to auto-generate" className="mt-1" autoComplete="new-password" />
+            <Label htmlFor="admin-full-name" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Full Name</Label>
+            <Input id="admin-full-name" value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="mt-1" />
+          </div>
+
+          {portalOnly ? (
+            <div>
+              <Label htmlFor="admin-portal-email" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email</Label>
+              <Input
+                id="admin-portal-email"
+                type="email"
+                value={portalEmail}
+                onChange={e => setPortalEmail(e.target.value)}
+                placeholder="e.g. hername@gmail.com or name@company.com"
+                className="mt-1"
+                required
+              />
+            </div>
+          ) : (
+            <div>
+              <Label htmlFor="admin-username" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Username</Label>
+              <div className="flex mt-1">
+                <Input
+                  id="admin-username"
+                  value={username}
+                  onChange={e => setUsername(e.target.value.replace(/[@\s]/g, ""))}
+                  placeholder="dhwani.panchal"
+                  className="rounded-r-none flex-1"
+                  required
+                />
+                <span className="flex items-center px-3 bg-muted border border-l-0 border-input rounded-r-md text-sm text-muted-foreground select-none">
+                  @{APP_DOMAIN}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <Label htmlFor="admin-expires-at" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Access Expires On (Optional)</Label>
+            <Input
+              id="admin-expires-at"
+              type="date"
+              value={expiresAt}
+              onChange={e => setExpiresAt(e.target.value)}
+              className="mt-1"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="admin-password" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Password (Optional)</Label>
+            <Input id="admin-password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Leave blank to auto-generate" className="mt-1" autoComplete="new-password" />
           </div>
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose}>Cancel</Button>
@@ -139,7 +294,7 @@ export default function PortalUsers() {
     api.get("/admin/users?limit=500&skip=0")
       .then(data => {
         const all: PortalUser[] = data.users || [];
-        setUsers(all.filter(u => u.role === "ADMIN"));
+        setUsers(all.filter(u => u.role === "ADMIN" && !u.deletedAt && !u.isDisabled));
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -233,7 +388,12 @@ export default function PortalUsers() {
           </div>
         ) : (
           <AnimatePresence initial={false}>
-            {filtered.map((user, i) => (
+            {filtered.map((user, i) => {
+              const isViewOnly = Boolean(user.viewOnly ?? user.rights?.viewOnly);
+              const isPortalOnly = Boolean(user.portalOnly ?? user.rights?.portalOnly);
+              const expiryBadge = formatExpiryBadge(user.expiresAt ?? user.rights?.expiresAt);
+
+              return (
               <motion.div
                 key={user.id}
                 initial={{ opacity: 0 }}
@@ -242,7 +402,31 @@ export default function PortalUsers() {
                 className={`grid grid-cols-[1fr_160px_180px] items-center border-b border-border last:border-0 ${i % 2 === 0 ? "bg-card" : "bg-muted/20"}`}
               >
                 <div className="px-4 py-3.5">
-                  <p className="text-sm font-medium text-foreground">{user.name || "—"}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-sm font-medium text-foreground">{user.name || "—"}</p>
+                    {isViewOnly && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">
+                        View-Only
+                      </span>
+                    )}
+                    {isPortalOnly && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/25">
+                        Portal-Only
+                      </span>
+                    )}
+                    {expiryBadge && (
+                      <span
+                        title={expiryBadge.title}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          expiryBadge.expired
+                            ? "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25"
+                            : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                        }`}
+                      >
+                        {expiryBadge.label}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-muted-foreground">{user.email}</p>
                 </div>
                 <div className="px-4 py-3.5 text-xs text-muted-foreground">
@@ -280,7 +464,8 @@ export default function PortalUsers() {
                   </Button>
                 </div>
               </motion.div>
-            ))}
+              );
+            })}
           </AnimatePresence>
         )}
       </div>
@@ -312,8 +497,13 @@ export default function PortalUsers() {
         <AlertDialogContent className="bg-card border-border">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Admin Account</AlertDialogTitle>
-            <AlertDialogDescription className="text-muted-foreground">
-              Permanently delete {deleteTarget?.email}? This cannot be undone.
+            <AlertDialogDescription className="text-muted-foreground space-y-1.5">
+              <span>Permanently delete {deleteTarget?.email}? This cannot be undone.</span>
+              {(deleteTarget?.portalOnly || deleteTarget?.rights?.portalOnly) && (
+                <span className="block text-xs text-primary font-medium">
+                  Removes portal admin login only — will not touch Google Workspace.
+                </span>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -260,6 +260,43 @@ class ConfigService
         ];
     }
 
+    public static function viewOnlyPermissions(): array
+    {
+        return [
+            'dashboard'               => 'read',
+            'users'                   => 'read',
+            'googleUsers'             => 'read',
+            'plans'                   => 'read',
+            'orders'                  => 'read',
+            'invoices'                => 'read',
+            'referralEngine'          => 'read',
+            'vouchers'                => 'read',
+            'distributors'            => 'read',
+            'distributorApplications' => 'read',
+            'distributorPayouts'      => 'read',
+            'importUsers'             => 'read',
+            'assignDistributor'       => 'read',
+            'auditLogs'               => 'read',
+            'changePlan'              => 'read',
+            'renewals'                => 'read',
+            'settings'                => 'none',
+        ];
+    }
+
+    public static function viewOnlyRights(bool $portalOnly = true, ?string $expiresAt = null): array
+    {
+        $rights = [];
+        foreach (array_keys(self::defaultUserRightsConfig()) as $key) {
+            $rights[$key] = false;
+        }
+        $rights['viewOnly']   = true;
+        $rights['portalOnly'] = $portalOnly;
+        if ($expiresAt !== null && trim($expiresAt) !== '') {
+            $rights['expiresAt'] = trim($expiresAt);
+        }
+        return $rights;
+    }
+
     public static function getEffectiveUserRights(?int $userId = null, string $role = 'USER'): array
     {
         if (strtoupper($role) === 'SUPERADMIN') {
@@ -283,6 +320,15 @@ class ConfigService
             }
         }
 
+        // Preserve metadata keys (viewOnly, portalOnly, expiresAt) and enforce read-only capability lockdown
+        if (!empty($resolved['viewOnly'])) {
+            foreach (array_keys(self::defaultUserRightsConfig()) as $capKey) {
+                $resolved[$capKey] = false;
+            }
+            $resolved['viewOnly'] = true;
+            return $resolved;
+        }
+
         // If Superadmin disabled Google Workspace globally or for this admin, lock all GWS rights
         if (empty($base['googleWorkspaceMasterEnabled']) || empty($resolved['googleWorkspaceMasterEnabled'])) {
             $resolved['googleWorkspaceMasterEnabled'] = false;
@@ -292,6 +338,60 @@ class ConfigService
         }
 
         return $resolved;
+    }
+
+    public static function isReadOnlyAdmin(int $userId, string $role): bool
+    {
+        if (strtoupper($role) !== 'ADMIN') {
+            return false;
+        }
+
+        $effRights = self::getEffectiveUserRights($userId > 0 ? $userId : null, $role);
+        if (!empty($effRights['viewOnly'])) {
+            return true;
+        }
+
+        $effPerms = self::getEffectiveRolePermissions($userId > 0 ? $userId : null, $role);
+        if (empty($effPerms)) {
+            return false;
+        }
+        foreach ($effPerms as $perm) {
+            $p = strtolower((string) $perm);
+            if ($p !== 'none' && $p !== 'read') {
+                return false;
+            }
+        }
+
+        $operationalKeys = [
+            'canEditProfile',
+            'canRenameId',
+            'canManageAliases',
+            'canSetNewPassword',
+            'canGenerateResetLink',
+            'canManage2FABackupCodes',
+            'canDriveBinRecovery',
+            'canManageSendAs',
+            'canManageSharedDrives',
+            'canSuspendUser',
+            'canForceLogout',
+            'canDeleteUser',
+            'googleWorkspaceMasterEnabled',
+            'canCreateGoogleUser',
+            'canDeleteGoogleUser',
+            'canSuspendGoogleUser',
+            'canMoveGoogleOrgUnit',
+            'canSyncGoogleWorkspace',
+            'canManageGoogleForwarding',
+            'canConfigureGoogleConnection',
+            'canManageDomainUsers',
+        ];
+        foreach ($operationalKeys as $key) {
+            if (!empty($effRights[$key])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array

@@ -64,6 +64,22 @@ class AuthController
         return $code; // unreachable; satisfies static analysis
     }
 
+    private static function ensureNotDeletedOrExpired(array $user): void
+    {
+        if (!empty($user['deletedAt'])) {
+            Response::error('Account has been removed.', 403);
+        }
+        if (!empty($user['rights'])) {
+            $rights = is_string($user['rights']) ? json_decode($user['rights'], true) : $user['rights'];
+            if (is_array($rights) && !empty($rights['expiresAt'])) {
+                $expTs = strtotime((string) $rights['expiresAt']);
+                if ($expTs !== false && $expTs <= time()) {
+                    Response::error('Your temporary admin access has expired.', 403);
+                }
+            }
+        }
+    }
+
     // ── Handlers ──────────────────────────────────────────────────────────────
 
     public function register(Request $req): void
@@ -259,6 +275,7 @@ class AuthController
         }
         if ($user['isDisabled'])
             Response::error('Your account has been suspended. Please contact support.', 403);
+        self::ensureNotDeletedOrExpired($user);
 
         // Check subscription status for regular users (not admins or super admins)
         $hasActiveSubscription = true;
@@ -350,6 +367,7 @@ class AuthController
             if ($adminUser) {
                 if ($adminUser['isDisabled'])
                     Response::error('Your account has been suspended.', 403);
+                self::ensureNotDeletedOrExpired($adminUser);
                 AuditService::log('GOOGLE_LOGIN', (int) $adminUser['id'], $req->ip, ['email' => $email]);
                 $token = JwtHelper::generateToken((int) $adminUser['id'], $adminUser['role']);
                 Response::json([
@@ -415,6 +433,7 @@ class AuthController
 
             if ($user['isDisabled'])
                 Response::error('Your account has been suspended. Please contact support.', 403);
+            self::ensureNotDeletedOrExpired($user);
 
             AuditService::log('GOOGLE_LOGIN', (int) $user['id'], $req->ip, ['email' => $email]);
             $token = JwtHelper::generateToken((int) $user['id'], $user['role']);
@@ -594,10 +613,13 @@ class AuthController
                 'UPDATE `User` SET passwordHash = :h, passwordResetRequired = 0, first_login = 0, updatedAt = :now WHERE id = :id',
                 [':h' => $newHash, ':now' => $now, ':id' => $link['userId']]
             );
-            $u = Database::queryOne('SELECT email FROM `User` WHERE id = :id', [':id' => $link['userId']]);
+            $u = Database::queryOne('SELECT email, rights FROM `User` WHERE id = :id', [':id' => $link['userId']]);
             if ($u) {
                 self::syncDistributorPassword($u['email'], $newHash, $now);
-                GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
+                $uRights = !empty($u['rights']) ? json_decode((string) $u['rights'], true) : [];
+                if (empty($uRights['portalOnly'])) {
+                    GoogleWorkspaceService::updatePassword($u['email'], $newPassword);
+                }
             }
             AuditService::log('FORGOT_PASSWORD_RESET', (int) $link['userId'], $req->ip, ['method' => 'security_link']);
         } else {
@@ -658,7 +680,8 @@ class AuthController
             [':h' => $newHash, ':now' => $now, ':id' => $user['id']]
         );
         self::syncDistributorPassword($user['email'], $newHash, $now);
-        if (!empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
+        $uRights = !empty($user['rights']) ? json_decode((string) $user['rights'], true) : [];
+        if (empty($uRights['portalOnly']) && !empty($user['email']) && GoogleWorkspaceService::isProvisioned($user['email'])) {
             GoogleWorkspaceService::updatePassword($user['email'], $newPassword);
         }
 
