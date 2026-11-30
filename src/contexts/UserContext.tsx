@@ -75,6 +75,11 @@ export interface UserRights {
     canManageDomainUsers?: boolean;
     canAccessReferrals?: boolean;
     canEarnCommissions?: boolean;
+
+    // ── Scoped / Temporary Admin Flags ──
+    viewOnly?: boolean;
+    portalOnly?: boolean;
+    expiresAt?: string | null;
 }
 
 interface UserContextType {

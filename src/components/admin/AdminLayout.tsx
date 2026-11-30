@@ -169,6 +169,7 @@ function SidebarNav({
   const { user } = useUser();
   const { can } = usePermissions();
   const isSuperAdmin = (user.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isScopedPortalAdmin = !isSuperAdmin && Boolean(user?.userRights?.viewOnly || user?.userRights?.portalOnly);
 
   return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
@@ -176,6 +177,7 @@ function SidebarNav({
         const visibleItems = group.items.filter((item: any) => {
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (item.module && !isSuperAdmin) return can(item.module, "view");
+          if (!item.module && isScopedPortalAdmin) return false;
           return true;
         });
         if (visibleItems.length === 0) return null;
@@ -217,6 +219,10 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
   const { user } = useUser();
+  const { can } = usePermissions();
+  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isScopedPortalAdmin = !isSuperAdmin && Boolean(user?.userRights?.portalOnly || user?.userRights?.viewOnly);
+  const canViewAdminSettings = isSuperAdmin || can("settings", "view");
   const handleThemeChange = (next: boolean) => {
     if (next !== isDark) toggleTheme();
   };
@@ -266,17 +272,25 @@ function UserFooter({ collapsed, onLogout, onSettings }: { collapsed: boolean; o
         <DropdownMenuContent side={collapsed ? "right" : "top"} align={collapsed ? "end" : "center"} className="w-56 mb-2">
           <DropdownMenuLabel>My Account</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => navigate("/user/settings")} className="cursor-pointer">
-            <Users className="w-4 h-4 mr-2 text-primary" /> User Portal / Settings
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => navigate("/user/dashboard")} className="cursor-pointer">
-            <LayoutDashboard className="w-4 h-4 mr-2 text-primary" /> User Dashboard
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onSettings} className="cursor-pointer">
-            <Shield className="w-4 h-4 mr-2 text-muted-foreground" /> Admin Settings
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {!isScopedPortalAdmin && (
+            <>
+              <DropdownMenuItem onClick={() => navigate("/user/settings")} className="cursor-pointer">
+                <Users className="w-4 h-4 mr-2 text-primary" /> User Portal / Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigate("/user/dashboard")} className="cursor-pointer">
+                <LayoutDashboard className="w-4 h-4 mr-2 text-primary" /> User Dashboard
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {canViewAdminSettings && (
+            <>
+              <DropdownMenuItem onClick={onSettings} className="cursor-pointer">
+                <Shield className="w-4 h-4 mr-2 text-muted-foreground" /> Admin Settings
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onClick={onLogout} className="text-danger cursor-pointer focus:text-red-600 focus:bg-red-50">
             <LogOut className="w-4 h-4 mr-2" /> Logout
           </DropdownMenuItem>
@@ -296,6 +310,9 @@ export default function AdminLayout() {
   const [pendingPayoutCount, setPendingPayoutCount] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useUser();
+  const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isScopedPortalAdmin = !isSuperAdmin && Boolean(user?.userRights?.viewOnly || user?.userRights?.portalOnly);
 
   useEffect(() => {
     let active = true;
@@ -496,20 +513,24 @@ export default function AdminLayout() {
               <Globe className="w-3.5 h-3.5" />
               <span>Open Website</span>
             </a>
-            <button
-              onClick={() => navigate("/user/dashboard")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>User Portal View</span>
-            </button>
-            <button
-              onClick={() => navigate("/distributor/dashboard")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition-colors shadow-xs"
-            >
-              <Handshake className="w-3.5 h-3.5" />
-              <span>Distributor Portal View</span>
-            </button>
+            {!isScopedPortalAdmin && (
+              <>
+                <button
+                  onClick={() => navigate("/user/dashboard")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>User Portal View</span>
+                </button>
+                <button
+                  onClick={() => navigate("/distributor/dashboard")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition-colors shadow-xs"
+                >
+                  <Handshake className="w-3.5 h-3.5" />
+                  <span>Distributor Portal View</span>
+                </button>
+              </>
+            )}
           </div>
         </header>
 

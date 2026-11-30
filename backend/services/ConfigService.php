@@ -260,27 +260,60 @@ class ConfigService
         ];
     }
 
-    public static function viewOnlyPermissions(): array
+    /**
+     * All admin permission module keys.
+     *
+     * @return string[]
+     */
+    public static function allAdminModules(): array
     {
         return [
-            'dashboard'               => 'read',
-            'users'                   => 'read',
-            'googleUsers'             => 'read',
-            'plans'                   => 'read',
-            'orders'                  => 'read',
-            'invoices'                => 'read',
-            'referralEngine'          => 'read',
-            'vouchers'                => 'read',
-            'distributors'            => 'read',
-            'distributorApplications' => 'read',
-            'distributorPayouts'      => 'read',
-            'importUsers'             => 'read',
-            'assignDistributor'       => 'read',
-            'auditLogs'               => 'read',
-            'changePlan'              => 'read',
-            'renewals'                => 'read',
-            'settings'                => 'none',
+            'dashboard',
+            'users',
+            'googleUsers',
+            'plans',
+            'orders',
+            'invoices',
+            'referralEngine',
+            'vouchers',
+            'distributors',
+            'distributorApplications',
+            'distributorPayouts',
+            'importUsers',
+            'assignDistributor',
+            'auditLogs',
+            'settings',
+            'changePlan',
+            'renewals',
         ];
+    }
+
+    public static function viewOnlyPermissions(?array $allowedModules = null): array
+    {
+        $allModules = self::allAdminModules();
+        if ($allowedModules === null) {
+            $perms = [];
+            foreach ($allModules as $module) {
+                $perms[$module] = ($module === 'settings') ? 'none' : 'read';
+            }
+            return $perms;
+        }
+
+        $allowedSet = [];
+        foreach ($allowedModules as $module) {
+            if (is_string($module) || is_int($module)) {
+                $key = trim((string) $module);
+                if ($key !== '') {
+                    $allowedSet[$key] = true;
+                }
+            }
+        }
+
+        $perms = [];
+        foreach ($allModules as $module) {
+            $perms[$module] = isset($allowedSet[$module]) ? 'read' : 'none';
+        }
+        return $perms;
     }
 
     public static function viewOnlyRights(bool $portalOnly = true, ?string $expiresAt = null): array
@@ -396,15 +429,10 @@ class ConfigService
 
     public static function getEffectiveRolePermissions(?int $userId = null, string $role = 'ADMIN'): array
     {
-        if (strtoupper($role) === 'SUPERADMIN') {
-            $allModules = [
-                'dashboard', 'users', 'googleUsers', 'plans', 'orders',
-                'referralEngine', 'vouchers', 'distributors', 'distributorApplications',
-                'distributorPayouts', 'importUsers', 'assignDistributor',
-                'auditLogs', 'settings', 'changePlan', 'renewals', 'invoices',
-            ];
+        $upperRole = strtoupper($role);
+        if ($upperRole === 'SUPERADMIN') {
             $res = [];
-            foreach ($allModules as $m) {
+            foreach (self::allAdminModules() as $m) {
                 $res[$m] = 'full';
             }
             return $res;
@@ -412,18 +440,39 @@ class ConfigService
 
         $rolePerms = self::getRolePermissions();
         $adminPerms = $rolePerms['ADMIN'] ?? self::defaultRolePermissions()['ADMIN'];
+        $effective = $adminPerms;
+        $isViewOnly = false;
 
         if ($userId) {
-            $u = Database::queryOne('SELECT permissions FROM `User` WHERE id = :id', [':id' => $userId]);
-            if ($u && !empty($u['permissions'])) {
-                $decoded = json_decode($u['permissions'], true);
-                if (is_array($decoded)) {
-                    return array_merge($adminPerms, $decoded);
+            $u = Database::queryOne('SELECT rights, permissions FROM `User` WHERE id = :id', [':id' => $userId]);
+            if ($u) {
+                if (!empty($u['permissions'])) {
+                    $decoded = json_decode((string) $u['permissions'], true);
+                    if (is_array($decoded)) {
+                        $effective = array_merge($adminPerms, $decoded);
+                    }
+                }
+                if (!empty($u['rights'])) {
+                    $decodedRights = json_decode((string) $u['rights'], true);
+                    if (is_array($decodedRights) && !empty($decodedRights['viewOnly'])) {
+                        $isViewOnly = true;
+                    }
                 }
             }
         }
 
-        return $adminPerms;
+        if ($upperRole === 'ADMIN' && $isViewOnly) {
+            foreach ($effective as $mod => $level) {
+                $lvl = strtolower((string) $level);
+                if ($lvl === 'full' || $lvl === 'limited') {
+                    $effective[$mod] = 'read';
+                } elseif ($lvl === 'none') {
+                    $effective[$mod] = 'none';
+                }
+            }
+        }
+
+        return $effective;
     }
 
     // ── Write ─────────────────────────────────────────────────────────────────

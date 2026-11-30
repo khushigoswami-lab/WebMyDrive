@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   UserPlus, Trash2, KeyRound, Shield, Loader2, X, UserCircle2, Search,
 } from "lucide-react";
-import AdminRightsModal from "@/components/admin/AdminRightsModal";
+import AdminRightsModal, { ADMIN_MODULE_OPTIONS } from "@/components/admin/AdminRightsModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +68,8 @@ function AddAdminModal({ open, onClose, onCreated }: {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const [pageScope, setPageScope] = useState<"all" | "specific">("all");
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   if (!open) return null;
@@ -81,6 +83,12 @@ function AddAdminModal({ open, onClose, onCreated }: {
     setPortalOnly(isViewOnlyMode);
   };
 
+  const toggleModule = (key: string) => {
+    setSelectedModules((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (portalOnly) {
@@ -90,6 +98,10 @@ function AddAdminModal({ open, onClose, onCreated }: {
       }
     } else if (!username.trim()) {
       toast.error("Username is required");
+      return;
+    }
+    if (viewOnly && pageScope === "specific" && selectedModules.length === 0) {
+      toast.error("Please select at least 1 allowed page");
       return;
     }
     setSaving(true);
@@ -102,6 +114,7 @@ function AddAdminModal({ open, onClose, onCreated }: {
         portalOnly,
         viewOnly,
         ...(expiresAt ? { expiresAt } : {}),
+        ...(viewOnly && pageScope === "specific" ? { allowedModules: selectedModules } : {}),
       };
       const res = await api.post("/admin/users", payload);
       const created: PortalUser = res.user || {
@@ -121,6 +134,8 @@ function AddAdminModal({ open, onClose, onCreated }: {
       setPortalEmail("");
       setPassword("");
       setExpiresAt("");
+      setPageScope("all");
+      setSelectedModules([]);
       setViewOnly(true);
       setPortalOnly(true);
       onClose();
@@ -237,6 +252,72 @@ function AddAdminModal({ open, onClose, onCreated }: {
                   @{APP_DOMAIN}
                 </span>
               </div>
+            </div>
+          )}
+
+          {viewOnly && (
+            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  Allowed Pages
+                </Label>
+                {pageScope === "specific" && (
+                  <span className="text-[11px] font-medium text-primary">
+                    {selectedModules.length} selected
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPageScope("all")}
+                  aria-pressed={pageScope === "all"}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                    pageScope === "all"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  All Pages (View Only)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPageScope("specific")}
+                  aria-pressed={pageScope === "specific"}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                    pageScope === "specific"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Specific Pages Only
+                </button>
+              </div>
+              {pageScope === "specific" && (
+                <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pt-1 pr-1">
+                  {ADMIN_MODULE_OPTIONS.map((mod) => {
+                    const checked = selectedModules.includes(mod.key);
+                    return (
+                      <label
+                        key={mod.key}
+                        className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-xs cursor-pointer select-none transition-colors ${
+                          checked
+                            ? "border-primary/40 bg-primary/5 text-foreground font-medium"
+                            : "border-border/60 bg-card/60 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleModule(mod.key)}
+                          className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary shrink-0"
+                        />
+                        <span className="truncate">{mod.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

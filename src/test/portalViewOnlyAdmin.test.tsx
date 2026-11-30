@@ -6,6 +6,10 @@ import PortalUsers from "@/pages/admin/PortalUsers";
 import AdminInvoices from "@/pages/admin/AdminInvoices";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
 import UsersPage from "@/pages/admin/Users";
+import AdminRightsModal, { ADMIN_MODULE_OPTIONS } from "@/components/admin/AdminRightsModal";
+import AdminLayout from "@/components/admin/AdminLayout";
+import { ThemeProvider } from "@/contexts/ThemeContext";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 
 const mockCan = vi.fn((_module: string, action: string) => action === "view");
@@ -183,6 +187,178 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
           screen.getByText(/Removes portal admin login only — will not touch Google Workspace\./i)
         ).toBeInTheDocument();
       });
+    });
+
+    it("requires at least one selected module and sends allowedModules when Specific Pages Only is selected", async () => {
+      const getMock = vi.mocked(api.get);
+      const postMock = vi.mocked(api.post);
+
+      getMock.mockResolvedValueOnce({ users: [] });
+      postMock.mockResolvedValueOnce({
+        success: true,
+        plainPassword: "Pass123!",
+        user: {
+          id: 105,
+          name: "Scoped Audit",
+          email: "scoped@gmail.com",
+          role: "ADMIN",
+          createdAt: "2026-11-30T00:00:00Z",
+          portalOnly: true,
+          viewOnly: true,
+        },
+      });
+
+      render(<PortalUsers />);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /Add Admin/i })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /Add Admin/i }));
+      fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: "Scoped Audit" } });
+      fireEvent.change(screen.getByPlaceholderText(/hername@gmail\.com/i), {
+        target: { value: "scoped@gmail.com" },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /Specific Pages Only/i }));
+
+      // Submitting with 0 selected pages must not POST
+      fireEvent.click(screen.getByRole("button", { name: /Create Admin/i }));
+      expect(postMock).not.toHaveBeenCalled();
+
+      // Select 3 specific pages
+      fireEvent.click(screen.getByLabelText("Accounts (Portal Users)"));
+      fireEvent.click(screen.getByLabelText("Orders & Billing"));
+      fireEvent.click(screen.getByLabelText("Invoices"));
+
+      fireEvent.click(screen.getByRole("button", { name: /Create Admin/i }));
+
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith("/admin/users", {
+          name: "Scoped Audit",
+          email: "scoped@gmail.com",
+          password: undefined,
+          role: "ADMIN",
+          portalOnly: true,
+          viewOnly: true,
+          allowedModules: ["users", "orders", "invoices"],
+        });
+      });
+    });
+  });
+
+  describe("AdminRightsModal Hide All (None)", () => {
+    it("sets all modules to 'none' when clicking Hide All (None) and displays the view-only banner", async () => {
+      const getMock = vi.mocked(api.get);
+      const postMock = vi.mocked(api.post);
+
+      getMock.mockResolvedValueOnce({
+        effectiveRights: { viewOnly: true, portalOnly: true },
+        effectivePerms: {
+          dashboard: "read",
+          users: "read",
+          orders: "read",
+          invoices: "read",
+        },
+        customRights: null,
+        customPermissions: null,
+      });
+
+      postMock.mockResolvedValueOnce({
+        success: true,
+        effectiveRights: { viewOnly: true, portalOnly: true },
+        effectivePerms: Object.fromEntries(ADMIN_MODULE_OPTIONS.map((m) => [m.key, "none"])),
+      });
+
+      render(
+        <AdminRightsModal
+          open={true}
+          user={{ id: 77, name: "Audit Admin", email: "audit@gmail.com", role: "ADMIN" }}
+          onClose={vi.fn()}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("tab", { name: /Module Permissions/i })).toBeInTheDocument();
+      });
+
+      const modulesTab = screen.getByRole("tab", { name: /Module Permissions/i });
+      fireEvent.mouseDown(modulesTab);
+      fireEvent.click(modulesTab);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /Hide All \(None\)/i })).toBeInTheDocument();
+      });
+
+      expect(screen.getByText(/View-Only Admin:/i)).toBeInTheDocument();
+      expect(screen.getByText(/hides a page from the sidebar/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /Hide All \(None\)/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Save Rights & Permissions/i }));
+
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          "/admin/users/77/rights",
+          expect.objectContaining({
+            permissions: Object.fromEntries(ADMIN_MODULE_OPTIONS.map((m) => [m.key, "none"])),
+          })
+        );
+      });
+    });
+  });
+
+  describe("AdminLayout scoped view-only sidebar & footer hiding", () => {
+    it("hides Portal Views, footer portal shortcuts, Admin Settings, and 'none' modules for a 3-page viewOnly admin", async () => {
+      vi.mocked(api.get).mockResolvedValueOnce({ pendingDistributorPayouts: 0 });
+
+      const allowed = new Set(["users", "orders", "invoices"]);
+      mockCan.mockImplementation((module: string, action: string) => action === "view" && allowed.has(module));
+      mockUseUser.mockReturnValue({
+        user: {
+          role: "ADMIN",
+          name: "Priya Auditor",
+          email: "audit@gmail.com",
+          userRights: {
+            viewOnly: true,
+            portalOnly: true,
+          },
+        },
+        updateUser: vi.fn(),
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/admin/users"]}>
+          <ThemeProvider>
+            <TooltipProvider>
+              <AdminLayout />
+            </TooltipProvider>
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+
+      // Only the 3 allowed sidebar items should appear
+      expect(screen.getByRole("button", { name: /^Accounts$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Orders$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Invoices$/i })).toBeInTheDocument();
+
+      // Disallowed modules and Portal Views must be hidden
+      expect(screen.queryByRole("button", { name: /^Dashboard$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Plans$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Settings$/i })).not.toBeInTheDocument();
+      expect(screen.queryByText("User Portal View")).not.toBeInTheDocument();
+      expect(screen.queryByText("Distributor Portal View")).not.toBeInTheDocument();
+
+      // Open UserFooter dropdown menu and verify User Portal / Dashboard / Admin Settings are hidden
+      const footerTrigger = screen.getByText("Priya Auditor").closest('[aria-haspopup="menu"]')!;
+      fireEvent.pointerDown(footerTrigger, { button: 0, ctrlKey: false });
+      fireEvent.keyDown(footerTrigger, { key: "Enter" });
+
+      await waitFor(() => {
+        expect(screen.getByText("Logout")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("User Portal / Settings")).not.toBeInTheDocument();
+      expect(screen.queryByText("User Dashboard")).not.toBeInTheDocument();
+      expect(screen.queryByText("Admin Settings")).not.toBeInTheDocument();
     });
   });
 

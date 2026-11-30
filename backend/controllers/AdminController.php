@@ -513,9 +513,10 @@ class AdminController
         $requestedRole = strtoupper((string) ($req->body['role'] ?? 'USER'));
         $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
 
-        $portalOnly   = filter_var($req->body['portalOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $viewOnly     = filter_var($req->body['viewOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $expiresAtRaw = trim((string) ($req->body['expiresAt'] ?? ''));
+        $portalOnly     = filter_var($req->body['portalOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $viewOnly       = filter_var($req->body['viewOnly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $expiresAtRaw   = trim((string) ($req->body['expiresAt'] ?? ''));
+        $allowedModules = $req->body['allowedModules'] ?? null;
 
         if (!$rawEmail) {
             Response::error('Email or username is required', 400);
@@ -644,8 +645,9 @@ class AdminController
         $permsJson  = null;
         if ($role === 'ADMIN') {
             if ($viewOnly) {
+                $scopedModules = (is_array($allowedModules) && count($allowedModules) > 0) ? $allowedModules : null;
                 $rightsJson = json_encode(ConfigService::viewOnlyRights($portalOnly, $expiresAt));
-                $permsJson  = json_encode(ConfigService::viewOnlyPermissions());
+                $permsJson  = json_encode(ConfigService::viewOnlyPermissions($scopedModules));
             } elseif ($portalOnly || $expiresAt !== null) {
                 $rightsArr = ['portalOnly' => $portalOnly];
                 if ($expiresAt !== null) {

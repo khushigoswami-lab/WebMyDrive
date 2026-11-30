@@ -30,7 +30,7 @@ interface AdminRightsModalProps {
 
 type PermLevel = "full" | "limited" | "read" | "none";
 
-const MODULE_OPTIONS: { key: string; label: string; description: string }[] = [
+export const ADMIN_MODULE_OPTIONS: { key: string; label: string; description: string }[] = [
   { key: "dashboard",               label: "Dashboard",                description: "Overview metrics and system KPIs" },
   { key: "users",                   label: "Accounts (Portal Users)",  description: "View, create, edit, delete user accounts" },
   { key: "googleUsers",             label: "Google Workspace Users",   description: "View, suspend, delete Google org users" },
@@ -48,6 +48,8 @@ const MODULE_OPTIONS: { key: string; label: string; description: string }[] = [
   { key: "assignDistributor",       label: "Assign Distributor",       description: "Link users and accounts to distributor partners" },
   { key: "auditLogs",               label: "Audit Logs",               description: "Review security and administrative action logs" },
 ];
+
+const MODULE_OPTIONS = ADMIN_MODULE_OPTIONS;
 
 const LEVEL_CONFIG: Record<PermLevel, { label: string; badgeCls: string }> = {
   full:    { label: "Full (All Access)",  badgeCls: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30" },
@@ -272,7 +274,7 @@ export default function AdminRightsModal({ open, user, onClose, onSaved }: Admin
                     </Button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Button
                       size="sm"
                       variant="outline"
@@ -288,6 +290,14 @@ export default function AdminRightsModal({ open, user, onClose, onSaved }: Admin
                       onClick={() => handleSetAllPerms("read")}
                     >
                       All Read-Only
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs gap-1"
+                      onClick={() => handleSetAllPerms("none")}
+                    >
+                      Hide All (None)
                     </Button>
                     <Button
                       size="sm"
@@ -379,6 +389,14 @@ export default function AdminRightsModal({ open, user, onClose, onSaved }: Admin
 
               {/* Tab 2: Module Permissions */}
               <TabsContent value="modules" className="mt-4 space-y-4">
+                {rights.viewOnly && (
+                  <div className="flex items-start gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>View-Only Admin:</strong> <strong>None (Hidden)</strong> hides a page from the sidebar, while <strong>Read Only</strong> makes it visible in read-only mode.
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <p className="text-xs text-muted-foreground">
                     Set granular role permissions (Full, Limited, Read-only, or None) for each section of the admin portal.
