@@ -433,6 +433,82 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
       expect(screen.queryByRole("button", { name: /Replace attachment/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Delete All/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Delete invoice/i })).not.toBeInTheDocument();
+
+      // Attachments KPI card shows counts
+      expect(screen.getByText("Attachments")).toBeInTheDocument();
+      expect(screen.getByText("1 Attached")).toBeInTheDocument();
+      expect(screen.getByText("1 missing")).toBeInTheDocument();
+    });
+
+    it("shows Attach and Replace attachment buttons plus Attachments KPI card for viewOnly admin with canAttachInvoices", async () => {
+      mockUseUser.mockReturnValue({
+        user: {
+          role: "ADMIN",
+          email: "attach-audit@gmail.com",
+          userRights: {
+            viewOnly: true,
+            portalOnly: true,
+            canAttachInvoices: true,
+          },
+        },
+        updateUser: vi.fn(),
+      });
+
+      vi.mocked(api.get).mockResolvedValueOnce({
+        invoices: [
+          {
+            id: 211,
+            invoiceNumber: "INV-2026-MAN-NEW",
+            invoiceDate: "2026-02-15",
+            renewalDate: "2027-02-15",
+            planName: "Cloud Storage - 1 TB",
+            totalAmount: "3000.00",
+            status: "PAID",
+            source: "MANUAL",
+            hasPdf: 0,
+            hasAttachment: 0,
+          },
+          {
+            id: 212,
+            invoiceNumber: "INV-2026-ATT-OLD",
+            invoiceDate: "2026-03-15",
+            renewalDate: "2027-03-15",
+            planName: "Cloud Storage - 2 TB",
+            totalAmount: "4000.00",
+            status: "PAID",
+            source: "MANUAL",
+            hasPdf: 0,
+            hasAttachment: 1,
+          },
+        ],
+      });
+
+      render(
+        <UserTransactionsModal
+          open={true}
+          user={{ id: 55, name: "Customer One", email: "cust@webmydrive.com" }}
+          onClose={vi.fn()}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("INV-2026-MAN-NEW")).toBeInTheDocument();
+      });
+
+      expect(screen.getByText("Attachments")).toBeInTheDocument();
+      expect(screen.getByText("1 Attached")).toBeInTheDocument();
+      expect(screen.getByText("1 missing")).toBeInTheDocument();
+
+      // Attach & Replace attachment buttons ARE visible
+      expect(screen.getByRole("button", { name: /^Attach$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Replace attachment/i })).toBeInTheDocument();
+
+      // Write controls stay hidden
+      expect(screen.queryByRole("button", { name: /Add Invoice/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Upload CSV/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Sample CSV/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Delete All/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Delete invoice/i })).not.toBeInTheDocument();
     });
   });
 
@@ -496,6 +572,92 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
       expect(screen.queryByRole("button", { name: /Sample CSV/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Attach$/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Replace Attachment/i })).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Edit Metadata")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Delete Invoice")).not.toBeInTheDocument();
+    });
+
+    it("shows Attach / Replace Attachment buttons and top Attachments KPI card in AdminInvoices when canAttachInvoices is true", async () => {
+      mockUseUser.mockReturnValue({
+        user: {
+          role: "ADMIN",
+          email: "attach-audit@gmail.com",
+          userRights: {
+            viewOnly: true,
+            portalOnly: true,
+            canAttachInvoices: true,
+          },
+        },
+        updateUser: vi.fn(),
+      });
+
+      vi.mocked(api.get).mockResolvedValueOnce({
+        invoices: [
+          {
+            id: 311,
+            userId: 10,
+            invoiceNumber: "INV-MAN-MISSING",
+            invoiceDate: "2026-01-10",
+            renewalDate: "2027-01-10",
+            planName: "Pro 5TB",
+            totalAmount: 5000,
+            currency: "INR",
+            status: "PAID",
+            source: "MANUAL",
+            hasPdf: 0,
+            hasAttachment: 0,
+            createdAt: "2026-01-10",
+            userName: "Alice",
+            userEmail: "alice@webmydrive.com",
+          },
+          {
+            id: 312,
+            userId: 10,
+            invoiceNumber: "INV-MAN-ATTACHED",
+            invoiceDate: "2026-02-10",
+            renewalDate: "2027-02-10",
+            planName: "Basic 1TB",
+            totalAmount: 2000,
+            currency: "INR",
+            status: "PAID",
+            source: "MANUAL",
+            hasPdf: 0,
+            hasAttachment: 1,
+            createdAt: "2026-02-10",
+            userName: "Alice",
+            userEmail: "alice@webmydrive.com",
+          },
+        ],
+        total: 2,
+        renewalYears: ["2027"],
+        stats: {
+          totalCount: 2,
+          totalAmount: 7000,
+          paidAmount: 7000,
+          zohoCount: 0,
+          manualCount: 2,
+          attachedCount: 1,
+          missingAttachmentCount: 1,
+        },
+      });
+
+      render(<AdminInvoices />);
+
+      await waitFor(() => {
+        expect(screen.getByText("INV-MAN-MISSING")).toBeInTheDocument();
+      });
+
+      // Top Attachments KPI card shows attachedCount & missingAttachmentCount
+      expect(screen.getByText("Attachments")).toBeInTheDocument();
+      expect(screen.getByText(/1 missing attachment/i)).toBeInTheDocument();
+
+      // Attach and Replace Attachment buttons ARE visible
+      expect(screen.getByRole("button", { name: /^Attach$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Replace Attachment/i })).toBeInTheDocument();
+
+      // Other write controls remain hidden
+      expect(screen.queryByRole("button", { name: /Create Invoice/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Upload CSV/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Sample CSV/i })).not.toBeInTheDocument();
       expect(screen.queryByTitle("Edit Metadata")).not.toBeInTheDocument();
       expect(screen.queryByTitle("Delete Invoice")).not.toBeInTheDocument();
     });

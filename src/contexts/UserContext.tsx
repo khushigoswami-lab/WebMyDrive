@@ -80,6 +80,7 @@ export interface UserRights {
     viewOnly?: boolean;
     portalOnly?: boolean;
     expiresAt?: string | null;
+    canAttachInvoices?: boolean;
 }
 
 interface UserContextType {

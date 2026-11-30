@@ -215,7 +215,9 @@ class InvoiceController
                 COALESCE(SUM(totalAmount), 0) AS totalAmount,
                 COALESCE(SUM(CASE WHEN status = 'PAID' THEN totalAmount ELSE 0 END), 0) AS paidAmount,
                 COALESCE(SUM(CASE WHEN source = 'SYSTEM' THEN 1 ELSE 0 END), 0) AS zohoCount,
-                COALESCE(SUM(CASE WHEN source = 'MANUAL' THEN 1 ELSE 0 END), 0) AS manualCount
+                COALESCE(SUM(CASE WHEN source = 'MANUAL' THEN 1 ELSE 0 END), 0) AS manualCount,
+                COALESCE(SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END), 0) AS attachedCount,
+                COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount
              FROM `invoices`"
         ) ?: [
             'totalCount' => 0,
@@ -223,6 +225,8 @@ class InvoiceController
             'paidAmount' => 0,
             'zohoCount' => 0,
             'manualCount' => 0,
+            'attachedCount' => 0,
+            'missingAttachmentCount' => 0,
         ];
 
         Response::json([
@@ -232,11 +236,13 @@ class InvoiceController
             'limit'        => $limit,
             'renewalYears' => $renewalYears,
             'stats'        => [
-                'totalCount'  => (int) ($stats['totalCount'] ?? 0),
-                'totalAmount' => (float) ($stats['totalAmount'] ?? 0),
-                'paidAmount'  => (float) ($stats['paidAmount'] ?? 0),
-                'zohoCount'   => (int) ($stats['zohoCount'] ?? 0),
-                'manualCount' => (int) ($stats['manualCount'] ?? 0),
+                'totalCount'             => (int) ($stats['totalCount'] ?? 0),
+                'totalAmount'            => (float) ($stats['totalAmount'] ?? 0),
+                'paidAmount'             => (float) ($stats['paidAmount'] ?? 0),
+                'zohoCount'              => (int) ($stats['zohoCount'] ?? 0),
+                'manualCount'            => (int) ($stats['manualCount'] ?? 0),
+                'attachedCount'          => (int) ($stats['attachedCount'] ?? 0),
+                'missingAttachmentCount' => (int) ($stats['missingAttachmentCount'] ?? 0),
             ],
         ]);
     }
@@ -656,6 +662,20 @@ class InvoiceController
 
     public function adminAttachFile(Request $req): void
     {
+        $caller     = $req->user;
+        $callerRole = strtoupper((string) ($caller['role'] ?? ''));
+        $adminId    = (int) ($caller['userId'] ?? 0);
+        if ($callerRole !== 'SUPERADMIN') {
+            $callerPerms  = ConfigService::getEffectiveRolePermissions($adminId, $callerRole);
+            $callerRights = ConfigService::getEffectiveUserRights($adminId, $callerRole);
+            $invPerm      = strtolower((string) ($callerPerms['invoices'] ?? 'none'));
+            $canEditInvoices = in_array($invPerm, ['full', 'limited'], true);
+            $canAttachRight  = !empty($callerRights['canAttachInvoices']);
+            if (!$canEditInvoices && !$canAttachRight) {
+                Response::error('Forbidden: You do not have permission to attach invoice files', 403);
+            }
+        }
+
         $invoiceId = (int) ($req->params['id'] ?? 0);
         if (!$invoiceId) {
             Response::error('id is required', 400);

@@ -79,6 +79,7 @@ const OPERATIONAL_RIGHTS = [
   { key: "canSuspendUser", label: "Suspend / Unsuspend", desc: "Temporarily suspend account or restore access", category: "Access Control" },
   { key: "canForceLogout", label: "Force Logout", desc: "Revoke active login sessions and OAuth tokens", category: "Access Control" },
   { key: "canDeleteUser", label: "Delete User", desc: "Initiate soft-delete and 32-day Google purging", category: "Access Control" },
+  { key: "canAttachInvoices", label: "Attach Invoice Files", desc: "Upload or replace PDF/receipt attachments on invoices (allowed even in View-Only mode)", category: "Billing & Invoices" },
 ];
 
 const PORTAL_PRIVILEGES = [

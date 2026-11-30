@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { useUser } from "@/contexts/UserContext";
 
 interface InvoiceRecord {
   id: number;
@@ -151,10 +152,12 @@ export default function UserTransactionsModal({
   onClose,
   onUpdated,
 }: UserTransactionsModalProps) {
+  const { user: currentUser } = useUser();
   const { can } = usePermissions();
   const canCreateInvoice = can("invoices", "create");
   const canEditInvoice = can("invoices", "edit");
   const canDeleteInvoice = can("invoices", "delete");
+  const canAttachInvoice = canEditInvoice || Boolean(currentUser?.userRights?.canAttachInvoices);
 
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -603,6 +606,8 @@ export default function UserTransactionsModal({
     let totalBilled = 0;
     let totalPaid = 0;
     let pendingCount = 0;
+    let attachedCount = 0;
+    let missingAttachCount = 0;
 
     invoices.forEach((inv) => {
       const amt = Number(inv.totalAmount) || 0;
@@ -613,9 +618,14 @@ export default function UserTransactionsModal({
       } else if (st === "PENDING" || st === "UNPAID") {
         pendingCount++;
       }
+      if (Boolean(inv.hasAttachment)) {
+        attachedCount++;
+      } else if ((inv.source || "MANUAL").toUpperCase() !== "SYSTEM") {
+        missingAttachCount++;
+      }
     });
 
-    return { totalCount, totalBilled, totalPaid, pendingCount };
+    return { totalCount, totalBilled, totalPaid, pendingCount, attachedCount, missingAttachCount };
   }, [invoices]);
 
   const duplicateInvoiceKeys = useMemo(() => {
@@ -761,7 +771,7 @@ export default function UserTransactionsModal({
           </div>
 
           {/* Quick KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4">
             <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
                 Total Invoices
@@ -797,6 +807,17 @@ export default function UserTransactionsModal({
                 )}
               >
                 {stats.pendingCount}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                Attachments
+              </span>
+              <p className="text-lg font-black text-foreground font-display mt-0.5">
+                {stats.attachedCount} Attached
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {stats.missingAttachCount} missing
               </p>
             </div>
           </div>
@@ -843,7 +864,7 @@ export default function UserTransactionsModal({
 
             {/* Action Buttons: Delete All/Filtered + Sample CSV + Upload CSV + Add Invoice */}
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {canEditInvoice && (
+              {canAttachInvoice && (
                 <input
                   type="file"
                   ref={attachFileRef}
@@ -1296,12 +1317,12 @@ export default function UserTransactionsModal({
                               }
 
                               if (!hasAttachment) {
-                                if (!canEditInvoice && !deleteBtn) {
+                                if (!canAttachInvoice && !deleteBtn) {
                                   return <span className="text-[11px] text-muted-foreground/50">—</span>;
                                 }
                                 return (
                                   <div className="inline-flex items-center justify-end gap-1.5">
-                                    {canEditInvoice && (
+                                    {canAttachInvoice && (
                                       <Button
                                         size="sm"
                                         variant="outline"
@@ -1340,7 +1361,7 @@ export default function UserTransactionsModal({
                                     )}
                                     <span>Attachment</span>
                                   </Button>
-                                  {canEditInvoice && (
+                                  {canAttachInvoice && (
                                     <Button
                                       size="sm"
                                       variant="outline"

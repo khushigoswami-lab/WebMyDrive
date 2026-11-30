@@ -160,6 +160,12 @@ const mockInvoices = [
   },
 ];
 
+vi.mock("@/contexts/UserContext", () => ({
+  useUser: () => ({
+    user: { role: "SUPERADMIN", email: "admin@webmydrive.com", userRights: {} },
+  }),
+}));
+
 vi.mock("@/lib/api", () => ({
   api: {
     get: vi.fn(async () => ({ invoices: mockInvoices })),

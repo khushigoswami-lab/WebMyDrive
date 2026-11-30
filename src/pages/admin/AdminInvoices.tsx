@@ -35,6 +35,7 @@ import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { useUser } from "@/contexts/UserContext";
 
 interface Invoice {
     id: number;
@@ -77,6 +78,8 @@ interface KpiStats {
     paidAmount: number;
     zohoCount: number;
     manualCount: number;
+    attachedCount: number;
+    missingAttachmentCount: number;
 }
 
 interface CsvImportResult {
@@ -146,10 +149,12 @@ function compareInvoicesByRenewalDesc(a: Invoice, b: Invoice): number {
 }
 
 export default function AdminInvoices() {
+    const { user } = useUser();
     const { can } = usePermissions();
     const canCreateInvoice = can("invoices", "create");
     const canEditInvoice = can("invoices", "edit");
     const canDeleteInvoice = can("invoices", "delete");
+    const canAttachInvoice = canEditInvoice || Boolean(user?.userRights?.canAttachInvoices);
     const showActionsCol = canEditInvoice || canDeleteInvoice;
 
     // Master data
@@ -175,6 +180,8 @@ export default function AdminInvoices() {
         paidAmount: 0,
         zohoCount: 0,
         manualCount: 0,
+        attachedCount: 0,
+        missingAttachmentCount: 0,
     });
 
     // Modal state
@@ -369,6 +376,19 @@ export default function AdminInvoices() {
                 const list: Invoice[] = data.invoices || [];
                 setInvoices(list);
                 setTotal(list.length);
+                setStats({
+                    totalCount: list.length,
+                    totalAmount: list.reduce((sum, inv) => sum + (Number(inv.totalAmount) || 0), 0),
+                    paidAmount: list
+                        .filter((inv) => ["PAID", "ACTIVE", "COMPLETED", "SUCCESS", "SETTLED"].includes((inv.status || "").toUpperCase()))
+                        .reduce((sum, inv) => sum + (Number(inv.totalAmount) || 0), 0),
+                    zohoCount: list.filter((inv) => (inv.source || "").toUpperCase() === "SYSTEM").length,
+                    manualCount: list.filter((inv) => (inv.source || "").toUpperCase() !== "SYSTEM").length,
+                    attachedCount: list.filter((inv) => Boolean(inv.hasAttachment)).length,
+                    missingAttachmentCount: list.filter(
+                        (inv) => (inv.source || "MANUAL").toUpperCase() !== "SYSTEM" && !inv.hasAttachment
+                    ).length,
+                });
             } else {
                 // Master list
                 const params: Record<string, any> = {
@@ -381,13 +401,22 @@ export default function AdminInvoices() {
                 if (renewalYearFilter !== "ALL") params.renewalYear = renewalYearFilter;
 
                 const data = await api.get("/admin/invoices", params);
-                setInvoices(data.invoices || []);
+                const list: Invoice[] = data.invoices || [];
+                setInvoices(list);
                 setTotal(data.total || 0);
                 if (Array.isArray(data.renewalYears)) {
                     setAvailableRenewalYears(data.renewalYears.map(String));
                 }
                 if (data.stats) {
-                    setStats(data.stats);
+                    const fallbackAttached = list.filter((inv) => Boolean(inv.hasAttachment)).length;
+                    const fallbackMissing = list.filter(
+                        (inv) => (inv.source || "MANUAL").toUpperCase() !== "SYSTEM" && !inv.hasAttachment
+                    ).length;
+                    setStats({
+                        ...data.stats,
+                        attachedCount: data.stats.attachedCount ?? fallbackAttached,
+                        missingAttachmentCount: data.stats.missingAttachmentCount ?? fallbackMissing,
+                    });
                 }
             }
         } catch (err: any) {
@@ -694,7 +723,7 @@ export default function AdminInvoices() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                    {canEditInvoice && (
+                    {canAttachInvoice && (
                         <input
                             type="file"
                             ref={rowAttachInputRef}
@@ -848,7 +877,7 @@ export default function AdminInvoices() {
             )}
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <Card className="border-border/60 bg-card/60 shadow-sm">
                     <CardContent className="p-4 flex items-center justify-between">
                         <div>
@@ -901,6 +930,21 @@ export default function AdminInvoices() {
                         </div>
                         <div className="w-11 h-11 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-600 dark:text-purple-400">
                             <FolderPlus className="w-5 h-5" />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card className="border-border/60 bg-card/60 shadow-sm">
+                    <CardContent className="p-4 flex items-center justify-between">
+                        <div>
+                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Attachments</p>
+                            <h3 className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">{stats.attachedCount}</h3>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                {stats.missingAttachmentCount} missing attachment · {stats.totalCount} total invoices
+                            </p>
+                        </div>
+                        <div className="w-11 h-11 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                            <Paperclip className="w-5 h-5" />
                         </div>
                     </CardContent>
                 </Card>
@@ -1233,7 +1277,7 @@ export default function AdminInvoices() {
                                                     }
 
                                                     if (!hasAttachment) {
-                                                        return canEditInvoice ? (
+                                                        return canAttachInvoice ? (
                                                             <Button
                                                                 variant="outline"
                                                                 size="sm"
@@ -1271,7 +1315,7 @@ export default function AdminInvoices() {
                                                                     <Download className="w-3.5 h-3.5" />
                                                                 )}
                                                             </Button>
-                                                            {canEditInvoice && (
+                                                            {canAttachInvoice && (
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="sm"

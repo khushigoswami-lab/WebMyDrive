@@ -126,6 +126,14 @@ class AuthMiddleware
             && class_exists('ConfigService')
             && ConfigService::isReadOnlyAdmin((int) $user['userId'], (string) $user['role'])
         ) {
+            $method = strtoupper((string) $request->method);
+            $trimmedPath = rtrim((string) $request->path, '/');
+            if ($method === 'POST' && preg_match('#^/api/admin/invoices/\d+/attachment$#', $trimmedPath) === 1) {
+                $effRights = ConfigService::getEffectiveUserRights((int) $user['userId'], (string) $user['role']);
+                if (!empty($effRights['canAttachInvoices'])) {
+                    return;
+                }
+            }
             Response::error('Forbidden: View-only admin accounts cannot make changes', 403);
         }
     }

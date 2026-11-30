@@ -225,6 +225,9 @@ class ConfigService
             'canManageDomainUsers'    => true,
             'canAccessReferrals'      => true,
             'canEarnCommissions'      => true,
+
+            // Billing & Invoices
+            'canAttachInvoices'       => true,
         ];
     }
 
@@ -322,8 +325,9 @@ class ConfigService
         foreach (array_keys(self::defaultUserRightsConfig()) as $key) {
             $rights[$key] = false;
         }
-        $rights['viewOnly']   = true;
-        $rights['portalOnly'] = $portalOnly;
+        $rights['canAttachInvoices'] = false;
+        $rights['viewOnly']          = true;
+        $rights['portalOnly']        = $portalOnly;
         if ($expiresAt !== null && trim($expiresAt) !== '') {
             $rights['expiresAt'] = trim($expiresAt);
         }
@@ -342,12 +346,14 @@ class ConfigService
 
         $base = array_merge(self::defaultUserRightsConfig(), self::getUserRightsConfig());
         $resolved = $base;
+        $customRights = null;
 
         if ($userId) {
             $u = Database::queryOne('SELECT rights FROM `User` WHERE id = :id', [':id' => $userId]);
             if ($u && !empty($u['rights'])) {
                 $decoded = json_decode($u['rights'], true);
                 if (is_array($decoded)) {
+                    $customRights = $decoded;
                     $resolved = array_merge($base, $decoded);
                 }
             }
@@ -359,6 +365,9 @@ class ConfigService
                 $resolved[$capKey] = false;
             }
             $resolved['viewOnly'] = true;
+            if (is_array($customRights) && array_key_exists('canAttachInvoices', $customRights)) {
+                $resolved['canAttachInvoices'] = (bool) $customRights['canAttachInvoices'];
+            }
             return $resolved;
         }
 
