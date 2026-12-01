@@ -367,6 +367,7 @@ export default function UsersPage() {
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
   const [needsAttachmentFilter, setNeedsAttachmentFilter] = useState(false);
+  const [showFollowupColumn, setShowFollowupColumn] = useState(false);
   const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
   const [syncingAllStorage, setSyncingAllStorage] = useState(false);
   const [syncingSharedDrives, setSyncingSharedDrives] = useState(false);
@@ -955,12 +956,32 @@ export default function UsersPage() {
       {/* Accounts Directory Table */}
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
         className="rounded-xl bg-card border border-border shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-border/50 flex items-center justify-between">
+        <div className="p-4 border-b border-border/50 flex items-center justify-between gap-3 flex-wrap">
           <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
             <UsersIcon className="w-4 h-4 text-primary" />
             Accounts Directory ({filtered.length})
           </h2>
-          <span className="text-xs text-muted-foreground">Click any action to manage credentials & aliases</span>
+          <div className="flex items-center gap-3">
+            {(isSuperAdmin || can("renewals", "view")) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-pressed={showFollowupColumn}
+                onClick={() => setShowFollowupColumn(prev => !prev)}
+                className={cn(
+                  "h-7 px-2.5 text-[11px] gap-1.5 font-medium",
+                  showFollowupColumn
+                    ? "bg-primary/10 text-primary border-primary/40 hover:bg-primary/15"
+                    : "bg-surface-2 text-muted-foreground border-border/60 hover:text-foreground"
+                )}
+              >
+                <CalendarClock className="w-3 h-3" />
+                <span>{showFollowupColumn ? "Hide Follow-up" : "Show Follow-up"}</span>
+              </Button>
+            )}
+            <span className="text-xs text-muted-foreground hidden sm:inline">Click any account to view invoices</span>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -972,7 +993,7 @@ export default function UsersPage() {
                   "Plan & Renewal",
                   "Shared Drives",
                   ...(canViewInvoices ? ["Invoices"] : []),
-                  "Follow-up",
+                  ...(showFollowupColumn ? ["Follow-up"] : []),
                   "Status",
                   "Actions",
                 ].map(h => (
@@ -984,7 +1005,7 @@ export default function UsersPage() {
               {paginated.length === 0 ? (
                 <EmptyState
                   filtered={!!(search || roleFilter || statusFilter !== "ALL" || needsAttachmentFilter)}
-                  colSpan={canViewInvoices ? 8 : 7}
+                  colSpan={6 + (canViewInvoices ? 1 : 0) + (showFollowupColumn ? 1 : 0)}
                 />
               ) : (
                 paginated.map((user, i) => {
@@ -1180,7 +1201,8 @@ export default function UsersPage() {
                         );
                       })()}
 
-                      {/* 5. Follow-up (Inline Interactive Status) */}
+                      {/* 5. Follow-up (Optional Column, Hidden by Default) */}
+                      {showFollowupColumn && (
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <div className="flex items-center gap-1.5">
                           {(isSuperAdmin || can("renewals", "edit") || can("users", "edit")) ? (
@@ -1340,6 +1362,7 @@ export default function UsersPage() {
                           )}
                         </div>
                       </td>
+                      )}
 
                       {/* 6. Status */}
                       <td className="px-4 py-3.5 whitespace-nowrap">

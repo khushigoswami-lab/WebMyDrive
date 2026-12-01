@@ -698,6 +698,11 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
         expect(screen.getByText("bob@webmydrive.com")).toBeInTheDocument();
       });
 
+      // Follow-up column is hidden by default
+      expect(screen.queryByText("CONTACTED")).not.toBeInTheDocument();
+
+      // Revealing Follow-up column shows read-only status without editable dropdown
+      fireEvent.click(screen.getByRole("button", { name: /Show Follow-up/i }));
       expect(screen.getByText("CONTACTED")).toBeInTheDocument();
       expect(screen.queryByTitle("Click to update follow-up status")).not.toBeInTheDocument();
       expect(screen.queryByTitle("Sync live storage quota from Google Workspace")).not.toBeInTheDocument();
