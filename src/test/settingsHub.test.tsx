@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Settings from "@/pages/admin/Settings";
+import UserRightsPermissions from "@/pages/admin/UserRightsPermissions";
 import UsersPage from "@/pages/admin/Users";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { PortalUiConfigProvider } from "@/contexts/PortalUiConfigContext";
@@ -183,5 +184,28 @@ describe("Unified Settings & Configuration Hub", () => {
     expect(screen.queryByText("Missing Attachments")).not.toBeInTheDocument();
     expect(screen.queryByText("3 Drives")).not.toBeInTheDocument();
     expect(screen.getByText("IN_DISCUSSION")).toBeInTheDocument();
+  });
+
+  it("renders every global user/admin right including the 5 newly exposed rights in UserRightsPermissions", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      googleWorkspaceMasterEnabled: true,
+      canAttachInvoices: true,
+      canChangePassword: true,
+      canManageSessions: true,
+      canManageForwarding: true,
+      canManageDomainUsers: true,
+    });
+
+    render(
+      <MemoryRouter>
+        <UserRightsPermissions embedded />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Attach Invoice Files")).toBeInTheDocument();
+    expect(screen.getByText("Self-Service Change Password")).toBeInTheDocument();
+    expect(screen.getByText("Self-Service Session Management")).toBeInTheDocument();
+    expect(screen.getByText("Self-Service Email Forwarding")).toBeInTheDocument();
+    expect(screen.getByText("Manage Domain Users")).toBeInTheDocument();
   });
 });

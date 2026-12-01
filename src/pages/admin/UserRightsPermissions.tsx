@@ -5,7 +5,7 @@ import {
   KeyRound, Trash2, FolderOpen, UserX, LogOut, Shield,
   RefreshCw, Grid, HardDrive, Gift, Wallet, Save,
   Loader2, CheckSquare, Square, UserPlus, Cloud,
-  Forward, Layers, Settings2, Ban
+  Forward, Layers, Settings2, Ban, Paperclip, Users, Monitor
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -122,13 +122,18 @@ const USER_ACTIONS: RightItem[] = [
   { key: "canEditProfile", title: "Edit Profile", icon: Edit2, iconColor: "text-blue-500" },
   { key: "canSuspendUser", title: "Portal Account Suspend", icon: UserX, iconColor: "text-amber-600" },
   { key: "canDeleteUser", title: "Portal Account Delete", icon: Trash2, iconColor: "text-red-500" },
+  { key: "canAttachInvoices", title: "Attach Invoice Files", icon: Paperclip, iconColor: "text-emerald-600" },
 ];
 
 const PORTAL_FEATURES: RightItem[] = [
   { key: "canManage2FA", title: "2-Factor Authentication (2FA)", icon: Shield, iconColor: "text-emerald-500" },
+  { key: "canChangePassword", title: "Self-Service Change Password", icon: Lock, iconColor: "text-blue-500" },
+  { key: "canManageSessions", title: "Self-Service Session Management", icon: Monitor, iconColor: "text-indigo-500" },
+  { key: "canManageForwarding", title: "Self-Service Email Forwarding", icon: Forward, iconColor: "text-emerald-600" },
   { key: "canRefreshStorage", title: "Live Storage Refresh", icon: RefreshCw, iconColor: "text-sky-500" },
   { key: "canAccessWorkspaceApps", title: "Workspace 9-App Launcher", icon: Grid, iconColor: "text-blue-600" },
   { key: "canAccessDriveShortcuts", title: "Drive Quick Shortcuts", icon: HardDrive, iconColor: "text-purple-600" },
+  { key: "canManageDomainUsers", title: "Manage Domain Users", icon: Users, iconColor: "text-violet-600" },
   { key: "canAccessReferrals", title: "Referrals & Vanity Codes", icon: Gift, iconColor: "text-pink-500" },
   { key: "canEarnCommissions", title: "Wallet Commissions", icon: Wallet, iconColor: "text-emerald-600" },
 ];
