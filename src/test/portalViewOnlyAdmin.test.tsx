@@ -819,8 +819,8 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
       expect(screen.getByText("missing@webmydrive.com")).toBeInTheDocument();
       expect(screen.queryByText("complete@webmydrive.com")).not.toBeInTheDocument();
 
-      // Click the user's invoice count pill to open UserTransactionsModal
-      fireEvent.click(screen.getByTitle("Click to view invoices & attach PDFs"));
+      // Click the account hyperlink directly (name / email) to open UserTransactionsModal without 3-dots menu
+      fireEvent.click(screen.getByText("missing@webmydrive.com"));
 
       await waitFor(() => {
         expect(screen.getByText("INV-MISSING-11")).toBeInTheDocument();

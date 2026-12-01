@@ -1000,20 +1000,46 @@ export default function UsersPage() {
 
                       {/* 1. User Account */}
                       <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
-                            {(user.name ?? user.email).charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
-                            <p className="text-xs text-muted-foreground truncate max-w-[180px] font-mono">{user.email}</p>
-                            {user.phone ? (
-                              <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                <Phone className="w-3 h-3" /> {user.phone}
+                        {canViewInvoices && user.role !== "DISTRIBUTOR" ? (
+                          <button
+                            type="button"
+                            onClick={() => setUserTransactionsModal(user)}
+                            title="Click to view transactions & invoices"
+                            className="flex items-center gap-3 text-left group/acct cursor-pointer focus:outline-none"
+                          >
+                            <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 group-hover/acct:bg-primary/20 group-hover/acct:border-primary/40 transition-colors flex items-center justify-center text-primary text-xs font-bold shrink-0">
+                              {(user.name ?? user.email).charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-primary group-hover/acct:underline truncate max-w-[160px]">
+                                {user.name ?? "—"}
                               </p>
-                            ) : null}
+                              <p className="text-xs text-primary/80 group-hover/acct:text-primary underline-offset-2 group-hover/acct:underline truncate max-w-[180px] font-mono">
+                                {user.email}
+                              </p>
+                              {user.phone ? (
+                                <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                  <Phone className="w-3 h-3" /> {user.phone}
+                                </p>
+                              ) : null}
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
+                              {(user.name ?? user.email).charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-foreground truncate max-w-[160px]">{user.name ?? "—"}</p>
+                              <p className="text-xs text-muted-foreground truncate max-w-[180px] font-mono">{user.email}</p>
+                              {user.phone ? (
+                                <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                  <Phone className="w-3 h-3" /> {user.phone}
+                                </p>
+                              ) : null}
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </td>
 
                       {/* 2. Storage Usage */}

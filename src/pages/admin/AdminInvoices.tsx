@@ -44,6 +44,7 @@ import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
+import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { useUser } from "@/contexts/UserContext";
 
@@ -202,6 +203,11 @@ export default function AdminInvoices() {
     const [saving, setSaving] = useState(false);
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
+    const [transactionsModalUser, setTransactionsModalUser] = useState<{
+        id: number;
+        name?: string | null;
+        email: string;
+    } | null>(null);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
     const [attachingId, setAttachingId] = useState<number | null>(null);
 
@@ -1180,19 +1186,46 @@ export default function AdminInvoices() {
 
                                             {/* Customer */}
                                             <TableCell>
-                                                <div className="flex items-center gap-2 min-w-[140px]">
-                                                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                                                        {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
+                                                {inv.userId > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setTransactionsModalUser({
+                                                                id: inv.userId,
+                                                                name: inv.userName || null,
+                                                                email: inv.userEmail || `User ID: ${inv.userId}`,
+                                                            })
+                                                        }
+                                                        title="Click to view all transactions & invoices for this account"
+                                                        className="flex items-center gap-2 min-w-[140px] text-left group/cust cursor-pointer focus:outline-none"
+                                                    >
+                                                        <div className="w-7 h-7 rounded-full bg-primary/10 group-hover/cust:bg-primary/20 transition-colors flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                                                            {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <p className="text-xs font-semibold text-primary group-hover/cust:underline truncate">
+                                                                {inv.userName || "Customer #" + inv.userId}
+                                                            </p>
+                                                            <p className="text-[11px] text-primary/80 group-hover/cust:text-primary group-hover/cust:underline truncate font-mono">
+                                                                {inv.userEmail || "User ID: " + inv.userId}
+                                                            </p>
+                                                        </div>
+                                                    </button>
+                                                ) : (
+                                                    <div className="flex items-center gap-2 min-w-[140px]">
+                                                        <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
+                                                            {(inv.userName || inv.userEmail)?.[0]?.toUpperCase() || "U"}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <p className="text-xs font-medium text-foreground truncate">
+                                                                {inv.userName || "Customer #" + inv.userId}
+                                                            </p>
+                                                            <p className="text-[11px] text-muted-foreground truncate">
+                                                                {inv.userEmail || "User ID: " + inv.userId}
+                                                            </p>
+                                                        </div>
                                                     </div>
-                                                    <div className="min-w-0">
-                                                        <p className="text-xs font-medium text-foreground truncate">
-                                                            {inv.userName || "Customer #" + inv.userId}
-                                                        </p>
-                                                        <p className="text-[11px] text-muted-foreground truncate">
-                                                            {inv.userEmail || "User ID: " + inv.userId}
-                                                        </p>
-                                                    </div>
-                                                </div>
+                                                )}
                                             </TableCell>
 
                                             {/* Plan & Details */}
@@ -1793,6 +1826,15 @@ export default function AdminInvoices() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            <UserTransactionsModal
+                open={Boolean(transactionsModalUser)}
+                user={transactionsModalUser}
+                onClose={() => setTransactionsModalUser(null)}
+                onUpdated={() => {
+                    void fetchInvoices();
+                }}
+            />
 
             <CsvImportMappingModal
                 open={Boolean(pendingCsvFile)}
