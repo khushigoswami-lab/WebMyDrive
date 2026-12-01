@@ -59,6 +59,12 @@ class AdminController
             case 'USER_RIGHTS_SETTINGS':
                 Response::json(ConfigService::getUserRightsConfig());
                 break;
+            case 'PORTAL_UI_SETTINGS':
+                Response::json(ConfigService::getPortalUiConfig());
+                break;
+            case 'PLATFORM_SETTINGS':
+                Response::json(ConfigService::getPlatformConfig());
+                break;
             default:
                 Response::json([
                     'USER_REFERRAL_SETTINGS' => ConfigService::getUserReferralConfig(),
@@ -67,6 +73,8 @@ class AdminController
                     'GLOBAL_PLAN_SETTINGS'   => ConfigService::getGlobalPlanConfig(),
                     'ROLE_PERMISSIONS'       => ConfigService::getRolePermissions(),
                     'USER_RIGHTS_SETTINGS'   => ConfigService::getUserRightsConfig(),
+                    'PORTAL_UI_SETTINGS'     => ConfigService::getPortalUiConfig(),
+                    'PLATFORM_SETTINGS'      => ConfigService::getPlatformConfig(),
                 ]);
         }
     }
@@ -82,8 +90,8 @@ class AdminController
             Response::error('data must be an object', 400);
 
         $callerRole = strtoupper((string) ($req->user['role'] ?? ''));
-        if (in_array($type, ['USER_RIGHTS_SETTINGS', 'ROLE_PERMISSIONS', 'FEATURES', 'GOOGLE_PROVISIONING'], true) && $callerRole !== 'SUPERADMIN') {
-            Response::error('Forbidden: Only SUPERADMIN can modify rights, permissions, or Google Workspace controls', 403);
+        if (in_array($type, ['USER_RIGHTS_SETTINGS', 'ROLE_PERMISSIONS', 'FEATURES', 'GOOGLE_PROVISIONING', 'PORTAL_UI_SETTINGS', 'PLATFORM_SETTINGS'], true) && $callerRole !== 'SUPERADMIN') {
+            Response::error('Forbidden: Only SUPERADMIN can modify rights, permissions, or system/UI configuration', 403);
         }
 
         ConfigService::setConfig($type, $data);
@@ -506,6 +514,7 @@ class AdminController
             'userRights'        => $callerRights,
             'rolePermissions'   => $callerPermissions,
             'invoiceStats'      => $invoiceStats,
+            'portalUiConfig'    => ConfigService::getPortalUiConfig(),
         ]);
     }
 

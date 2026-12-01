@@ -53,6 +53,7 @@ export interface UserRightsConfig {
   canManageDomainUsers: boolean;
   canAccessReferrals: boolean;
   canEarnCommissions: boolean;
+  canAttachInvoices?: boolean;
 }
 
 const DEFAULT_RIGHTS: UserRightsConfig = {
@@ -88,6 +89,7 @@ const DEFAULT_RIGHTS: UserRightsConfig = {
   canManageDomainUsers: true,
   canAccessReferrals: true,
   canEarnCommissions: true,
+  canAttachInvoices: true,
 };
 
 interface RightItem {
@@ -131,7 +133,7 @@ const PORTAL_FEATURES: RightItem[] = [
   { key: "canEarnCommissions", title: "Wallet Commissions", icon: Wallet, iconColor: "text-emerald-600" },
 ];
 
-export default function UserRightsPermissions() {
+export default function UserRightsPermissions({ embedded = false }: { embedded?: boolean }) {
   const { user } = useUser();
   const isSuperAdmin = (user?.role ?? "").toUpperCase() === "SUPERADMIN";
 
@@ -145,10 +147,6 @@ export default function UserRightsPermissions() {
       fetchRights();
     }
   }, [isSuperAdmin]);
-
-  if (!isSuperAdmin) {
-    return <Navigate to="/admin/dashboard" replace />;
-  }
 
   const fetchRights = async () => {
     setLoading(true);
@@ -168,6 +166,10 @@ export default function UserRightsPermissions() {
   const hasChanges = useMemo(() => {
     return JSON.stringify(rights) !== JSON.stringify(initialRights);
   }, [rights, initialRights]);
+
+  if (!isSuperAdmin) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
 
   const toggle = (key: keyof UserRightsConfig) => {
     setRights((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -217,11 +219,11 @@ export default function UserRightsPermissions() {
   }
 
   return (
-    <div className="w-full p-6 space-y-6">
+    <div className={cn("w-full space-y-6", !embedded && "p-6")}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">User Rights &amp; Permissions</h1>
+          <h2 className={embedded ? "text-lg font-bold text-foreground tracking-tight" : "text-2xl font-bold text-foreground tracking-tight"}>User Rights &amp; Permissions</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Configure enabled capabilities and actions for users across the platform.
           </p>

@@ -38,6 +38,7 @@ import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
 import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
+import { PortalUiConfigProvider } from "@/contexts/PortalUiConfigContext";
 import UserLogin from "./pages/user/UserLogin";
 import UserDashboard from "./pages/user/UserDashboard";
 import { UserShell } from "@/components/user/UserLayout";
@@ -261,7 +262,7 @@ const App = () => (
 
                 {/* ── ADMIN Console — JWT-guarded via ProtectedLayout ───────────── */}
                 <Route path="/admin/login" element={<AdminLogin />} />
-                <Route path="/admin" element={<PermissionsProvider><ProtectedLayout /></PermissionsProvider>}>
+                <Route path="/admin" element={<PermissionsProvider><PortalUiConfigProvider><ProtectedLayout /></PortalUiConfigProvider></PermissionsProvider>}>
                   <Route index element={<Navigate to="/admin/dashboard" replace />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="users" element={<Users />} />
@@ -281,9 +282,9 @@ const App = () => (
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="alerts" element={<Alerts />} />
                   <Route path="settings" element={<Settings />} />
-                  <Route path="permissions" element={<RolePermissions />} />
-                  <Route path="user-rights" element={<UserRightsPermissions />} />
-                  <Route path="portal-users" element={<PortalUsers />} />
+                  <Route path="permissions" element={<Navigate to="/admin/settings?tab=permissions" replace />} />
+                  <Route path="user-rights" element={<Navigate to="/admin/settings?tab=user-rights" replace />} />
+                  <Route path="portal-users" element={<Navigate to="/admin/settings?tab=portal-users" replace />} />
                   <Route path="invoices" element={<AdminInvoices />} />
                   {/* Legacy redirects */}
                   <Route path="promo" element={<Navigate to="/admin/referral-engine" replace />} />

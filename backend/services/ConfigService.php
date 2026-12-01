@@ -90,6 +90,67 @@ class ConfigService
         ];
     }
 
+    public static function defaultPortalUiConfig(): array
+    {
+        return [
+            'accounts' => [
+                'showInvoiceKpiStrip'    => true,
+                'showNeedsAttachFilter'  => true,
+                'showSourceFilter'       => true,
+                'showStorageColumn'      => true,
+                'showPlanRenewalColumn'  => true,
+                'showSharedDrivesColumn' => true,
+                'showInvoicesColumn'     => true,
+                'showFollowupColumn'     => false,
+                'showStatusColumn'       => true,
+                'showFollowupToggleBtn'  => true,
+                'accountClickAction'     => 'invoices', // 'invoices' | 'portal' | 'edit' | 'none'
+                'pageSize'               => 20,
+            ],
+            'invoices' => [
+                'showKpiCards'            => true,
+                'defaultGroupByRenewal'   => false,
+                'customerClickOpensModal' => true,
+                'confirmBeforeDelete'     => true,
+            ],
+            'transactionsModal' => [
+                'showKpiCards'          => true,
+                'defaultGroupByRenewal' => true,
+                'confirmBeforeDelete'   => true,
+            ],
+        ];
+    }
+
+    public static function defaultPlatformConfig(): array
+    {
+        return [
+            'general' => [
+                'siteName'     => 'WebMyDrive',
+                'supportEmail' => 'support@webmydrive.com',
+                'currency'     => 'INR',
+                'locale'       => 'en-IN',
+            ],
+            'features' => [
+                'REFERRAL_SYSTEM'     => true,
+                'DISTRIBUTOR_PORTAL'  => true,
+                'WALLET_PAYOUTS'      => false,
+                'GOOGLE_PROVISIONING' => true,
+                'MAINTENANCE_MODE'    => false,
+            ],
+            'gateways' => [
+                'activeGateway' => 'primary',
+                'primary'       => 'Zoho Payments',
+                'primaryStatus' => 'online',
+            ],
+            'limits' => [
+                'sleepInterval'          => 500,
+                'burstLimit'             => 300,
+                'syncConcurrency'        => 1,
+                'availabilityCheckLimit' => 5,
+            ],
+        ];
+    }
+
     /**
      * Returns ['referredDiscount' => float, 'referrerCredit' => float] for a plan name.
      * Falls back to global referredDiscountRate / referrerCreditRate if plan not in slabs.
@@ -148,6 +209,36 @@ class ConfigService
     public static function getWalletConfig(): array
     {
         return self::getConfig('WALLET_SETTINGS', self::defaultWalletConfig());
+    }
+
+    public static function getPortalUiConfig(): array
+    {
+        $defaults = self::defaultPortalUiConfig();
+        $stored   = self::getConfig('PORTAL_UI_SETTINGS', $defaults);
+        foreach ($defaults as $section => $sectionDefaults) {
+            if (is_array($sectionDefaults)) {
+                $stored[$section] = array_merge(
+                    $sectionDefaults,
+                    is_array($stored[$section] ?? null) ? $stored[$section] : []
+                );
+            }
+        }
+        return $stored;
+    }
+
+    public static function getPlatformConfig(): array
+    {
+        $defaults = self::defaultPlatformConfig();
+        $stored   = self::getConfig('PLATFORM_SETTINGS', $defaults);
+        foreach ($defaults as $section => $sectionDefaults) {
+            if (is_array($sectionDefaults)) {
+                $stored[$section] = array_merge(
+                    $sectionDefaults,
+                    is_array($stored[$section] ?? null) ? $stored[$section] : []
+                );
+            }
+        }
+        return $stored;
     }
 
     public static function defaultRolePermissions(): array

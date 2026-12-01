@@ -45,7 +45,7 @@ const DEFAULT_ADMIN: AdminPerms = {
   auditLogs: "read", settings: "none", changePlan: "none", renewals: "full",
 };
 
-export default function RolePermissions() {
+export default function RolePermissions({ embedded = false }: { embedded?: boolean }) {
   const { reload } = usePermissions();
   const [adminPerms, setAdminPerms] = useState<AdminPerms>(DEFAULT_ADMIN);
   const [loading, setLoading] = useState(true);
@@ -93,11 +93,11 @@ export default function RolePermissions() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-5" : "p-6 space-y-6"}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Role Permissions</h1>
+          <h2 className={embedded ? "text-lg font-bold tracking-tight text-foreground" : "text-2xl font-bold tracking-tight text-foreground"}>Role Permissions</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Configure what each admin role can access. SUPERADMIN always has full access
           </p>

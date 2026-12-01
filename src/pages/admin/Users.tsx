@@ -27,6 +27,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { safeDistanceToNow, formatBytes, cn } from "@/lib/utils";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { usePortalUiConfig } from "@/contexts/PortalUiConfigContext";
 import { useUser } from "@/contexts/UserContext";
 import EditUserModal from "@/components/admin/EditUserModal";
 import RenameIdModal from "@/components/admin/RenameIdModal";
@@ -292,6 +293,8 @@ function EmptyState({ filtered, colSpan = 7 }: { filtered: boolean; colSpan?: nu
 export default function UsersPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
+  const { uiConfig, hydrateUiConfig } = usePortalUiConfig();
+  const acctUi = uiConfig.accounts;
   const { user: adminUser, updateUser } = useUser();
   const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
   const userRights = adminUser?.userRights;
@@ -367,8 +370,12 @@ export default function UsersPage() {
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
   const [needsAttachmentFilter, setNeedsAttachmentFilter] = useState(false);
-  const [showFollowupColumn, setShowFollowupColumn] = useState(false);
+  const [showFollowupColumn, setShowFollowupColumn] = useState<boolean>(Boolean(acctUi.showFollowupColumn));
   const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setShowFollowupColumn(Boolean(acctUi.showFollowupColumn));
+  }, [acctUi.showFollowupColumn]);
   const [syncingAllStorage, setSyncingAllStorage] = useState(false);
   const [syncingSharedDrives, setSyncingSharedDrives] = useState(false);
 
@@ -538,6 +545,9 @@ export default function UsersPage() {
             rolePermissions: data.rolePermissions,
           });
         }
+        if (data.portalUiConfig) {
+          hydrateUiConfig(data.portalUiConfig);
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -592,8 +602,46 @@ export default function UsersPage() {
     });
   }, [users, search, roleFilter, statusFilter, needsAttachmentFilter]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
-  const paginated = filtered.slice((page - 1) * PAGE, page * PAGE);
+  const pageSize = Math.max(5, Math.min(200, Number(acctUi.pageSize) || PAGE));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    if (page > pages) setPage(pages);
+  }, [page, pages]);
+
+  const showStorageCol = acctUi.showStorageColumn !== false;
+  const showPlanCol = acctUi.showPlanRenewalColumn !== false;
+  const showSharedDrivesCol = acctUi.showSharedDrivesColumn !== false;
+  const showInvoicesCol = canViewInvoices && acctUi.showInvoicesColumn !== false;
+  const showStatusCol = acctUi.showStatusColumn !== false;
+  const tableColSpan =
+    2 +
+    (showStorageCol ? 1 : 0) +
+    (showPlanCol ? 1 : 0) +
+    (showSharedDrivesCol ? 1 : 0) +
+    (showInvoicesCol ? 1 : 0) +
+    (showFollowupColumn ? 1 : 0) +
+    (showStatusCol ? 1 : 0);
+
+  const canClickAccount = (u: User): boolean => {
+    if (acctUi.accountClickAction === "none") return false;
+    if (acctUi.accountClickAction === "portal") return true;
+    if (acctUi.accountClickAction === "edit") {
+      return u.role !== "DISTRIBUTOR" && (isSuperAdmin || (userRights?.canEditProfile !== false && can("users", "edit")));
+    }
+    return canViewInvoices && u.role !== "DISTRIBUTOR";
+  };
+
+  const handleAccountClick = (u: User) => {
+    if (acctUi.accountClickAction === "portal") {
+      setViewUserPortal(u);
+    } else if (acctUi.accountClickAction === "edit") {
+      setEditUserModal(u);
+    } else if (acctUi.accountClickAction === "invoices") {
+      setUserTransactionsModal(u);
+    }
+  };
 
   const handleCreated = (user: User, password: string) => {
     setUsers(prev => [user, ...prev]);
@@ -821,7 +869,7 @@ export default function UsersPage() {
       </div>
 
       {/* Invoice & Attachment Summary Strip */}
-      {canViewInvoices && (
+      {canViewInvoices && acctUi.showInvoiceKpiStrip !== false && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Card className="border-border/60 bg-card/80 shadow-sm">
             <CardContent className="p-3.5 flex items-center justify-between gap-3">
@@ -920,7 +968,7 @@ export default function UsersPage() {
               </Button>
             ))}
 
-            {canViewInvoices && (effectiveInvoiceStats.usersMissingAttachment > 0 || needsAttachmentFilter) && (
+            {canViewInvoices && acctUi.showNeedsAttachFilter !== false && (effectiveInvoiceStats.usersMissingAttachment > 0 || needsAttachmentFilter) && (
               <Button
                 type="button"
                 variant={needsAttachmentFilter ? "default" : "outline"}
@@ -939,16 +987,18 @@ export default function UsersPage() {
               </Button>
             )}
 
-            <select
-              value={roleFilter}
-              onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
-              className="px-3 h-8 rounded-md bg-surface-2 border border-border/60 text-xs text-foreground appearance-none min-w-[110px] focus:outline-none"
-            >
-              <option value="">All Sources</option>
-              <option value="Distributor">Distributor</option>
-              <option value="Direct">Direct</option>
-              <option value="User Referral">User Referral</option>
-            </select>
+            {acctUi.showSourceFilter !== false && (
+              <select
+                value={roleFilter}
+                onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
+                className="px-3 h-8 rounded-md bg-surface-2 border border-border/60 text-xs text-foreground appearance-none min-w-[110px] focus:outline-none"
+              >
+                <option value="">All Sources</option>
+                <option value="Distributor">Distributor</option>
+                <option value="Direct">Direct</option>
+                <option value="User Referral">User Referral</option>
+              </select>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -962,7 +1012,7 @@ export default function UsersPage() {
             Accounts Directory ({filtered.length})
           </h2>
           <div className="flex items-center gap-3">
-            {(isSuperAdmin || can("renewals", "view")) && (
+            {acctUi.showFollowupToggleBtn !== false && (isSuperAdmin || can("renewals", "view")) && (
               <Button
                 type="button"
                 variant="outline"
@@ -980,7 +1030,15 @@ export default function UsersPage() {
                 <span>{showFollowupColumn ? "Hide Follow-up" : "Show Follow-up"}</span>
               </Button>
             )}
-            <span className="text-xs text-muted-foreground hidden sm:inline">Click any account to view invoices</span>
+            <span className="text-xs text-muted-foreground hidden sm:inline">
+              {acctUi.accountClickAction === "none"
+                ? "Click any action to manage credentials & aliases"
+                : acctUi.accountClickAction === "portal"
+                ? "Click any account to preview portal"
+                : acctUi.accountClickAction === "edit"
+                ? "Click any account to edit profile"
+                : "Click any account to view invoices"}
+            </span>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -989,12 +1047,12 @@ export default function UsersPage() {
               <tr className="border-b border-border bg-surface-2">
                 {[
                   "User Account",
-                  "Storage Usage",
-                  "Plan & Renewal",
-                  "Shared Drives",
-                  ...(canViewInvoices ? ["Invoices"] : []),
+                  ...(showStorageCol ? ["Storage Usage"] : []),
+                  ...(showPlanCol ? ["Plan & Renewal"] : []),
+                  ...(showSharedDrivesCol ? ["Shared Drives"] : []),
+                  ...(showInvoicesCol ? ["Invoices"] : []),
                   ...(showFollowupColumn ? ["Follow-up"] : []),
-                  "Status",
+                  ...(showStatusCol ? ["Status"] : []),
                   "Actions",
                 ].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
@@ -1005,7 +1063,7 @@ export default function UsersPage() {
               {paginated.length === 0 ? (
                 <EmptyState
                   filtered={!!(search || roleFilter || statusFilter !== "ALL" || needsAttachmentFilter)}
-                  colSpan={6 + (canViewInvoices ? 1 : 0) + (showFollowupColumn ? 1 : 0)}
+                  colSpan={tableColSpan}
                 />
               ) : (
                 paginated.map((user, i) => {
@@ -1021,11 +1079,17 @@ export default function UsersPage() {
 
                       {/* 1. User Account */}
                       <td className="px-4 py-3.5">
-                        {canViewInvoices && user.role !== "DISTRIBUTOR" ? (
+                        {canClickAccount(user) ? (
                           <button
                             type="button"
-                            onClick={() => setUserTransactionsModal(user)}
-                            title="Click to view transactions & invoices"
+                            onClick={() => handleAccountClick(user)}
+                            title={
+                              acctUi.accountClickAction === "portal"
+                                ? "Click to preview user portal"
+                                : acctUi.accountClickAction === "edit"
+                                ? "Click to edit user profile"
+                                : "Click to view transactions & invoices"
+                            }
                             className="flex items-center gap-3 text-left group/acct cursor-pointer focus:outline-none"
                           >
                             <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 group-hover/acct:bg-primary/20 group-hover/acct:border-primary/40 transition-colors flex items-center justify-center text-primary text-xs font-bold shrink-0">
@@ -1064,6 +1128,7 @@ export default function UsersPage() {
                       </td>
 
                       {/* 2. Storage Usage */}
+                      {showStorageCol && (
                       <td className="px-4 py-3.5 min-w-[185px]">
                         <div className="space-y-1">
                           <div className="flex items-baseline justify-between text-xs">
@@ -1105,8 +1170,10 @@ export default function UsersPage() {
                           )}
                         </div>
                       </td>
+                      )}
 
                       {/* 3. Plan & Renewal */}
+                      {showPlanCol && (
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -1145,8 +1212,10 @@ export default function UsersPage() {
                           )}
                         </div>
                       </td>
+                      )}
 
                       {/* 4. Shared Drives */}
+                      {showSharedDrivesCol && (
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                         <button
                           onClick={() => setUserSharedDrivesModal(user)}
@@ -1157,9 +1226,10 @@ export default function UsersPage() {
                           <span>{user.sharedDrivesCount || 0} Drives</span>
                         </button>
                       </td>
+                      )}
 
                       {/* 4b. Invoices & Attachments */}
-                      {canViewInvoices && (() => {
+                      {showInvoicesCol && (() => {
                         const invTotal = user.invoicesTotal ?? 0;
                         const invAttached = user.invoicesAttached ?? 0;
                         const invMissing = user.invoicesMissing ?? 0;
@@ -1365,6 +1435,7 @@ export default function UsersPage() {
                       )}
 
                       {/* 6. Status */}
+                      {showStatusCol && (
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         {user.deletedAt ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-700 border border-amber-500/30" title={`${daysLeft(user)} days to reactivate`}>
@@ -1380,6 +1451,7 @@ export default function UsersPage() {
                           </span>
                         )}
                       </td>
+                      )}
 
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
                       <DropdownMenu>
@@ -1585,10 +1657,10 @@ export default function UsersPage() {
           </table>
         </div>
 
-        {filtered.length > PAGE && (
+        {filtered.length > pageSize && (
           <div className="px-4 py-3 border-t border-border flex items-center justify-between">
             <p className="text-xs text-muted-foreground">
-              {(page - 1) * PAGE + 1}–{Math.min(page * PAGE, filtered.length)} of {filtered.length}
+              {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} of {filtered.length}
             </p>
             <div className="flex items-center gap-1">
               <Button size="sm" variant="outline" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="h-7 w-7 p-0">

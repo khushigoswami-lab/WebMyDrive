@@ -349,7 +349,7 @@ function AddAdminModal({ open, onClose, onCreated }: {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-export default function PortalUsers() {
+export default function PortalUsers({ embedded = false }: { embedded?: boolean }) {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -413,13 +413,13 @@ export default function PortalUsers() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-5" : "p-6 space-y-6"}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Portal Users</h1>
+          <h2 className={embedded ? "text-lg font-bold tracking-tight text-foreground" : "text-2xl font-bold tracking-tight text-foreground"}>Portal Users</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Support admin accounts with configurable module permissions
+            Support &amp; view-only admin accounts with configurable module permissions
           </p>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">

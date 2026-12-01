@@ -49,6 +49,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { usePortalUiConfig } from "@/contexts/PortalUiConfigContext";
 import { useUser } from "@/contexts/UserContext";
 
 interface InvoiceRecord {
@@ -164,6 +165,8 @@ export default function UserTransactionsModal({
 }: UserTransactionsModalProps) {
   const { user: currentUser } = useUser();
   const { can } = usePermissions();
+  const { uiConfig } = usePortalUiConfig();
+  const modalUi = uiConfig.transactionsModal;
   const canCreateInvoice = can("invoices", "create");
   const canEditInvoice = can("invoices", "edit");
   const canDeleteInvoice = can("invoices", "delete");
@@ -174,8 +177,14 @@ export default function UserTransactionsModal({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID">("ALL");
   const [renewalFilter, setRenewalFilter] = useState<string>("ALL");
-  const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(true);
+  const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(
+    Boolean(modalUi.defaultGroupByRenewal)
+  );
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setGroupByRenewalYear(Boolean(modalUi.defaultGroupByRenewal));
+  }, [modalUi.defaultGroupByRenewal]);
   const [attachingId, setAttachingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -544,20 +553,13 @@ export default function UserTransactionsModal({
     }
   };
 
-  const handleDeleteInvoice = (inv: InvoiceRecord) => {
-    setDeleteConfirmTarget({ mode: "single", invoice: inv });
-  };
-
-  const handleDeleteFiltered = () => {
-    if (filteredInvoices.length === 0 || bulkDeleting) return;
-    setDeleteConfirmTarget({ mode: "bulk", invoices: [...filteredInvoices] });
-  };
-
-  const executeConfirmedDelete = async () => {
-    if (!deleteConfirmTarget) return;
-
-    if (deleteConfirmTarget.mode === "single") {
-      const inv = deleteConfirmTarget.invoice;
+  const executeDeleteTarget = async (
+    target:
+      | { mode: "single"; invoice: InvoiceRecord }
+      | { mode: "bulk"; invoices: InvoiceRecord[] }
+  ) => {
+    if (target.mode === "single") {
+      const inv = target.invoice;
       const label = inv.invoiceNumber || `#${inv.id}`;
       setDeletingId(inv.id);
       try {
@@ -574,7 +576,7 @@ export default function UserTransactionsModal({
       return;
     }
 
-    const targets = deleteConfirmTarget.invoices;
+    const targets = target.invoices;
     if (targets.length === 0 || bulkDeleting) {
       setDeleteConfirmTarget(null);
       return;
@@ -616,6 +618,30 @@ export default function UserTransactionsModal({
     } finally {
       setBulkDeleting(false);
     }
+  };
+
+  const handleDeleteInvoice = (inv: InvoiceRecord) => {
+    const target = { mode: "single" as const, invoice: inv };
+    if (modalUi.confirmBeforeDelete === false) {
+      void executeDeleteTarget(target);
+      return;
+    }
+    setDeleteConfirmTarget(target);
+  };
+
+  const handleDeleteFiltered = () => {
+    if (filteredInvoices.length === 0 || bulkDeleting) return;
+    const target = { mode: "bulk" as const, invoices: [...filteredInvoices] };
+    if (modalUi.confirmBeforeDelete === false) {
+      void executeDeleteTarget(target);
+      return;
+    }
+    setDeleteConfirmTarget(target);
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirmTarget) return;
+    await executeDeleteTarget(deleteConfirmTarget);
   };
 
   // KPI Calculations
@@ -784,6 +810,7 @@ export default function UserTransactionsModal({
           </div>
 
           {/* Quick KPI Cards */}
+          {modalUi.showKpiCards !== false && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
             <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
@@ -821,6 +848,7 @@ export default function UserTransactionsModal({
               </p>
             </div>
           </div>
+          )}
         </DialogHeader>
 
         {/* Toolbar: Search + Filter Tabs + Action Buttons */}

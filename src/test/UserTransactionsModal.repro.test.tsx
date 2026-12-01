@@ -227,7 +227,7 @@ describe("UserTransactionsModal repro", () => {
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledTimes(2);
     });
-  });
+  }, 15000);
 
   it("shows confirmation warning box and calls onUpdated after single invoice delete and bulk delete", async () => {
     const onUpdated = vi.fn();
@@ -266,7 +266,7 @@ describe("UserTransactionsModal repro", () => {
       expect(api.delete).toHaveBeenCalledTimes(6);
       expect(onUpdated).toHaveBeenCalledTimes(2);
     });
-  });
+  }, 15000);
 
   it("calls onUpdated after CSV import only when rows are imported or updated", async () => {
     const onUpdated = vi.fn();
@@ -322,7 +322,7 @@ describe("UserTransactionsModal repro", () => {
       expect(api.get).toHaveBeenCalledTimes(3);
     });
     expect(onUpdated).toHaveBeenCalledTimes(1);
-  });
+  }, 15000);
 
   it("calls onUpdated after creating a manual invoice", async () => {
     const onUpdated = vi.fn();

@@ -46,6 +46,7 @@ import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
 import { usePermissions } from "@/contexts/PermissionsContext";
+import { usePortalUiConfig } from "@/contexts/PortalUiConfigContext";
 import { useUser } from "@/contexts/UserContext";
 
 interface Invoice {
@@ -162,6 +163,8 @@ function compareInvoicesByRenewalDesc(a: Invoice, b: Invoice): number {
 export default function AdminInvoices() {
     const { user } = useUser();
     const { can } = usePermissions();
+    const { uiConfig } = usePortalUiConfig();
+    const invUi = uiConfig.invoices;
     const canCreateInvoice = can("invoices", "create");
     const canEditInvoice = can("invoices", "edit");
     const canDeleteInvoice = can("invoices", "delete");
@@ -181,8 +184,12 @@ export default function AdminInvoices() {
     const [sourceFilter, setSourceFilter] = useState("ALL");
     const [renewalYearFilter, setRenewalYearFilter] = useState("ALL");
     const [availableRenewalYears, setAvailableRenewalYears] = useState<string[]>([]);
-    const [groupByRenewalYear, setGroupByRenewalYear] = useState(false);
+    const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(Boolean(invUi.defaultGroupByRenewal));
     const [selectedFilterUser, setSelectedFilterUser] = useState<UserResult | null>(null);
+
+    useEffect(() => {
+        setGroupByRenewalYear(Boolean(invUi.defaultGroupByRenewal));
+    }, [invUi.defaultGroupByRenewal]);
 
     // Stats
     const [stats, setStats] = useState<KpiStats>({
@@ -596,13 +603,7 @@ export default function AdminInvoices() {
         }
     };
 
-    const handleDelete = (inv: Invoice) => {
-        setDeleteTarget(inv);
-    };
-
-    const handleConfirmDelete = async () => {
-        if (!deleteTarget) return;
-        const inv = deleteTarget;
+    const performDeleteInvoice = async (inv: Invoice) => {
         setDeletingId(inv.id);
         try {
             await api.delete(`/admin/invoices/${inv.id}`);
@@ -616,6 +617,19 @@ export default function AdminInvoices() {
         } finally {
             setDeletingId(null);
         }
+    };
+
+    const handleDelete = (inv: Invoice) => {
+        if (invUi.confirmBeforeDelete === false) {
+            void performDeleteInvoice(inv);
+            return;
+        }
+        setDeleteTarget(inv);
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!deleteTarget) return;
+        await performDeleteInvoice(deleteTarget);
     };
 
     const handleDownload = async (inv: Invoice) => {
@@ -901,6 +915,7 @@ export default function AdminInvoices() {
             )}
 
             {/* KPI Cards */}
+            {invUi.showKpiCards !== false && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <Card className="border-border/60 bg-card/60 shadow-sm">
                     <CardContent className="p-4 flex items-center justify-between">
@@ -973,6 +988,7 @@ export default function AdminInvoices() {
                     </CardContent>
                 </Card>
             </div>
+            )}
 
             {/* Filter & Search Bar */}
             <Card className="border-border/60 shadow-sm">
@@ -1186,7 +1202,7 @@ export default function AdminInvoices() {
 
                                             {/* Customer */}
                                             <TableCell>
-                                                {inv.userId > 0 ? (
+                                                {inv.userId > 0 && invUi.customerClickOpensModal !== false ? (
                                                     <button
                                                         type="button"
                                                         onClick={() =>
