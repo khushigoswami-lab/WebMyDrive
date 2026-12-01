@@ -1257,8 +1257,42 @@ export default function UsersPage() {
                                   </span>
                                   {user.followupStatus === "CHURNED" && <Check className="w-3.5 h-3.5 text-zinc-500" />}
                                 </DropdownMenuItem>
+
+                                {user.role !== "DISTRIBUTOR" && (isSuperAdmin || can("renewals", "view")) && (
+                                  <>
+                                    <DropdownMenuSeparator className="my-1" />
+                                    <DropdownMenuItem
+                                      onClick={() => setRenewalUserModal(user)}
+                                      className="text-xs cursor-pointer flex items-center gap-2 py-1.5 px-2 rounded-lg font-semibold text-primary focus:text-primary focus:bg-primary/10"
+                                    >
+                                      <CalendarClock className="w-3.5 h-3.5 text-primary" />
+                                      <span>Open Follow-up Notes…</span>
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
+                          ) : user.role !== "DISTRIBUTOR" && can("renewals", "view") ? (
+                            <button
+                              type="button"
+                              onClick={() => setRenewalUserModal(user)}
+                              title="Open Renewal Follow-up Console"
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer hover:brightness-105 ${
+                                user.followupStatus === "RENEWED"
+                                  ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
+                                  : user.followupStatus === "IN_DISCUSSION"
+                                  ? "bg-purple-500/15 text-purple-600 border-purple-500/30"
+                                  : user.followupStatus === "CONTACTED"
+                                  ? "bg-blue-500/15 text-blue-600 border-blue-500/30"
+                                  : user.followupStatus === "DECLINED"
+                                  ? "bg-rose-500/15 text-rose-600 border-rose-500/30"
+                                  : user.followupStatus === "CHURNED"
+                                  ? "bg-zinc-500/15 text-zinc-600 border-zinc-500/30"
+                                  : "bg-surface-3 text-muted-foreground border-border hover:text-foreground"
+                              }`}
+                            >
+                              {user.followupStatus || "PENDING"}
+                            </button>
                           ) : (
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
@@ -1277,19 +1311,6 @@ export default function UsersPage() {
                             >
                               {user.followupStatus || "PENDING"}
                             </span>
-                          )}
-
-                          {can("renewals", "view") && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setRenewalUserModal(user)}
-                              className="h-7 px-2 text-[11px] text-primary hover:bg-primary/10 gap-1 font-semibold"
-                              title="Open Renewal Follow-up Console"
-                            >
-                              <CalendarClock className="w-3.5 h-3.5" />
-                              <span>Follow-up</span>
-                            </Button>
                           )}
                         </div>
                       </td>

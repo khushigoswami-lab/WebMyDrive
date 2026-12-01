@@ -29,6 +29,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, getApiUrl, getAuthToken } from "@/lib/api";
 import { safeFormatDate } from "@/lib/utils";
@@ -191,6 +201,7 @@ export default function AdminInvoices() {
     const [pdfFile, setPdfFile] = useState<File | null>(null);
     const [saving, setSaving] = useState(false);
     const [deletingId, setDeletingId] = useState<number | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
     const [attachingId, setAttachingId] = useState<number | null>(null);
 
@@ -579,14 +590,21 @@ export default function AdminInvoices() {
         }
     };
 
-    const handleDelete = async (inv: Invoice) => {
-        if (!confirm(`Are you sure you want to delete invoice ${inv.invoiceNumber}? This action cannot be undone.`)) return;
+    const handleDelete = (inv: Invoice) => {
+        setDeleteTarget(inv);
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!deleteTarget) return;
+        const inv = deleteTarget;
         setDeletingId(inv.id);
         try {
             await api.delete(`/admin/invoices/${inv.id}`);
             toast.success("Invoice deleted");
             setInvoices(prev => prev.filter(i => i.id !== inv.id));
             setTotal(prev => Math.max(0, prev - 1));
+            setDeleteTarget(null);
+            await fetchInvoices();
         } catch {
             toast.error("Failed to delete invoice");
         } finally {
@@ -976,13 +994,11 @@ export default function AdminInvoices() {
                             <div className="w-36">
                                 <Select value={statusFilter} onValueChange={v => { setStatusFilter(v); setPage(1); }}>
                                     <SelectTrigger className="h-9 text-xs">
-                                        <SelectValue placeholder="All Statuses" />
+                                        <SelectValue placeholder="All" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="ALL">All Statuses</SelectItem>
+                                        <SelectItem value="ALL">All</SelectItem>
                                         <SelectItem value="PAID">Paid</SelectItem>
-                                        <SelectItem value="PENDING">Pending</SelectItem>
-                                        <SelectItem value="VOID">Void / Cancelled</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -1576,7 +1592,6 @@ export default function AdminInvoices() {
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="PAID">PAID</SelectItem>
-                                        <SelectItem value="PENDING">PENDING</SelectItem>
                                         <SelectItem value="VOID">VOID / CANCELLED</SelectItem>
                                     </SelectContent>
                                 </Select>
@@ -1724,6 +1739,60 @@ export default function AdminInvoices() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <AlertDialog
+                open={Boolean(deleteTarget)}
+                onOpenChange={(open) => {
+                    if (!open && deletingId === null) {
+                        setDeleteTarget(null);
+                    }
+                }}
+            >
+                <AlertDialogContent className="bg-card border-border max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2 text-foreground">
+                            <div className="w-8 h-8 rounded-lg bg-destructive/10 border border-destructive/25 flex items-center justify-center text-destructive shrink-0">
+                                <AlertTriangle className="w-4 h-4" />
+                            </div>
+                            <span>Are you sure you want to delete this invoice?</span>
+                        </AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                            <div className="space-y-3 text-xs text-muted-foreground pt-1">
+                                <p>
+                                    You are about to permanently delete invoice{" "}
+                                    <strong className="font-mono text-foreground">
+                                        {deleteTarget?.invoiceNumber || `#${deleteTarget?.id}`}
+                                    </strong>
+                                    {deleteTarget?.userEmail ? (
+                                        <>
+                                            {" "}for{" "}
+                                            <strong className="text-foreground">{deleteTarget.userEmail}</strong>
+                                        </>
+                                    ) : null}
+                                    .
+                                </p>
+                                <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-amber-800 dark:text-amber-300 font-medium">
+                                    ⚠️ Warning: This will permanently remove the invoice record and any attached PDF/receipt file. This action cannot be undone.
+                                </div>
+                            </div>
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={deletingId !== null}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={deletingId !== null}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                void handleConfirmDelete();
+                            }}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-1.5"
+                        >
+                            {deletingId !== null && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            <span>Yes, Delete Invoice</span>
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <CsvImportMappingModal
                 open={Boolean(pendingCsvFile)}

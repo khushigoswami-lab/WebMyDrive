@@ -229,9 +229,8 @@ describe("UserTransactionsModal repro", () => {
     });
   });
 
-  it("calls onUpdated after single invoice delete and bulk delete", async () => {
+  it("shows confirmation warning box and calls onUpdated after single invoice delete and bulk delete", async () => {
     const onUpdated = vi.fn();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(api.delete).mockResolvedValue({ success: true });
 
     render(
@@ -247,15 +246,22 @@ describe("UserTransactionsModal repro", () => {
       expect(screen.getByText("2025-2026/000288")).toBeInTheDocument();
     });
 
-    // Single delete
+    // Single delete opens warning dialog first without calling api.delete yet
     fireEvent.click(screen.getByRole("button", { name: "Delete invoice 2025-2026/000288" }));
+    expect(await screen.findByText(/Are you sure you want to delete this invoice\?/i)).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+
+    // Confirming delete executes the deletion
+    fireEvent.click(screen.getByRole("button", { name: /Yes, Delete Invoice/i }));
     await waitFor(() => {
       expect(api.delete).toHaveBeenCalledWith("/admin/invoices/78");
       expect(onUpdated).toHaveBeenCalledTimes(1);
     });
 
-    // Bulk delete remaining filtered rows
+    // Bulk delete remaining filtered rows opens bulk warning dialog first
     fireEvent.click(screen.getByRole("button", { name: /Delete All \(5\)/i }));
+    expect(await screen.findByText(/Are you sure you want to delete 5 invoice\(s\)\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Yes, Delete All \(5\)/i }));
     await waitFor(() => {
       expect(api.delete).toHaveBeenCalledTimes(6);
       expect(onUpdated).toHaveBeenCalledTimes(2);

@@ -7,6 +7,16 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -162,13 +172,18 @@ export default function UserTransactionsModal({
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "PENDING">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID">("ALL");
   const [renewalFilter, setRenewalFilter] = useState<string>("ALL");
   const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(true);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [attachingId, setAttachingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<
+    | { mode: "single"; invoice: InvoiceRecord }
+    | { mode: "bulk"; invoices: InvoiceRecord[] }
+    | null
+  >(null);
   const [copiedNumber, setCopiedNumber] = useState<string | null>(null);
 
   // Per-row attachment upload ref
@@ -529,38 +544,39 @@ export default function UserTransactionsModal({
     }
   };
 
-  const handleDeleteInvoice = async (inv: InvoiceRecord) => {
-    const label = inv.invoiceNumber || `#${inv.id}`;
-    if (
-      !window.confirm(
-        `Delete invoice ${label} for ${user?.email || user?.name || "this user"}? This action cannot be undone.`
-      )
-    ) {
+  const handleDeleteInvoice = (inv: InvoiceRecord) => {
+    setDeleteConfirmTarget({ mode: "single", invoice: inv });
+  };
+
+  const handleDeleteFiltered = () => {
+    if (filteredInvoices.length === 0 || bulkDeleting) return;
+    setDeleteConfirmTarget({ mode: "bulk", invoices: [...filteredInvoices] });
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirmTarget) return;
+
+    if (deleteConfirmTarget.mode === "single") {
+      const inv = deleteConfirmTarget.invoice;
+      const label = inv.invoiceNumber || `#${inv.id}`;
+      setDeletingId(inv.id);
+      try {
+        await api.delete(`/admin/invoices/${inv.id}`);
+        setInvoices((prev) => prev.filter((item) => item.id !== inv.id));
+        toast.success(`Invoice ${label} deleted`);
+        setDeleteConfirmTarget(null);
+        onUpdated?.();
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to delete invoice");
+      } finally {
+        setDeletingId(null);
+      }
       return;
     }
 
-    setDeletingId(inv.id);
-    try {
-      await api.delete(`/admin/invoices/${inv.id}`);
-      setInvoices((prev) => prev.filter((item) => item.id !== inv.id));
-      toast.success(`Invoice ${label} deleted`);
-      onUpdated?.();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to delete invoice");
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const handleDeleteFiltered = async () => {
-    if (filteredInvoices.length === 0 || bulkDeleting) return;
-    const count = filteredInvoices.length;
-    const userLabel = user?.email || user?.name || "this user";
-    if (
-      !window.confirm(
-        `Delete all ${count} shown invoice(s) for ${userLabel}? This action cannot be undone.`
-      )
-    ) {
+    const targets = deleteConfirmTarget.invoices;
+    if (targets.length === 0 || bulkDeleting) {
+      setDeleteConfirmTarget(null);
       return;
     }
 
@@ -570,7 +586,7 @@ export default function UserTransactionsModal({
     const failedMessages: string[] = [];
 
     try {
-      for (const inv of filteredInvoices) {
+      for (const inv of targets) {
         try {
           await api.delete(`/admin/invoices/${inv.id}`);
           deletedIds.add(inv.id);
@@ -596,6 +612,7 @@ export default function UserTransactionsModal({
       } else {
         toast.error(failedMessages[0] || "Failed to delete invoices");
       }
+      setDeleteConfirmTarget(null);
     } finally {
       setBulkDeleting(false);
     }
@@ -677,12 +694,7 @@ export default function UserTransactionsModal({
           (inv.notes && inv.notes.toLowerCase().includes(q));
 
         const st = (inv.status || "").toUpperCase();
-        let matchesStatus = true;
-        if (statusFilter === "PAID") {
-          matchesStatus = isPaidStatus(st);
-        } else if (statusFilter === "PENDING") {
-          matchesStatus = st === "PENDING" || st === "UNPAID";
-        }
+        const matchesStatus = statusFilter === "PAID" ? isPaidStatus(st) : true;
 
         const yr = extractRenewalYear(inv.renewalDate);
         let matchesRenewal = true;
@@ -730,7 +742,7 @@ export default function UserTransactionsModal({
     <>
       <Dialog
         open={open}
-        onOpenChange={(v) => !v && !showAddModal && !pendingCsvFile && onClose()}
+        onOpenChange={(v) => !v && !showAddModal && !pendingCsvFile && !deleteConfirmTarget && onClose()}
       >
         <DialogContent className="max-w-6xl w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
         {/* Header */}
@@ -772,7 +784,7 @@ export default function UserTransactionsModal({
           </div>
 
           {/* Quick KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
             <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
                 Total Invoices
@@ -795,19 +807,6 @@ export default function UserTransactionsModal({
               </span>
               <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-display mt-0.5">
                 {formatMoney(stats.totalPaid)}
-              </p>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                Pending Payments
-              </span>
-              <p
-                className={cn(
-                  "text-lg font-black font-display mt-0.5",
-                  stats.pendingCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"
-                )}
-              >
-                {stats.pendingCount}
               </p>
             </div>
             <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
@@ -843,7 +842,6 @@ export default function UserTransactionsModal({
                   [
                     { id: "ALL", label: "All" },
                     { id: "PAID", label: "Paid" },
-                    { id: "PENDING", label: "Pending" },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1517,7 +1515,6 @@ export default function UserTransactionsModal({
                   className="w-full h-8 px-2 rounded-md border border-input bg-background text-xs font-semibold mt-1 focus:outline-none focus:ring-1 focus:ring-primary"
                 >
                   <option value="PAID">PAID</option>
-                  <option value="PENDING">PENDING</option>
                   <option value="CANCELLED">CANCELLED</option>
                 </select>
               </div>
@@ -1616,6 +1613,86 @@ export default function UserTransactionsModal({
           </form>
         </DialogContent>
       </Dialog>
+      {/* Delete Invoice Warning Dialog */}
+      <AlertDialog
+        open={Boolean(deleteConfirmTarget)}
+        onOpenChange={(v) => {
+          if (!v && deletingId === null && !bulkDeleting) {
+            setDeleteConfirmTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="bg-card border-border max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-foreground">
+              <div className="w-8 h-8 rounded-lg bg-destructive/10 border border-destructive/25 flex items-center justify-center text-destructive shrink-0">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <span>
+                {deleteConfirmTarget?.mode === "bulk"
+                  ? `Are you sure you want to delete ${deleteConfirmTarget.invoices.length} invoice(s)?`
+                  : "Are you sure you want to delete this invoice?"}
+              </span>
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-xs text-muted-foreground pt-1">
+                {deleteConfirmTarget?.mode === "bulk" ? (
+                  <p>
+                    You are about to permanently delete{" "}
+                    <strong className="text-foreground">
+                      {deleteConfirmTarget.invoices.length} shown invoice(s)
+                    </strong>{" "}
+                    for{" "}
+                    <strong className="text-foreground">
+                      {user?.email || user?.name || "this user"}
+                    </strong>
+                    .
+                  </p>
+                ) : (
+                  <p>
+                    You are about to permanently delete invoice{" "}
+                    <strong className="font-mono text-foreground">
+                      {deleteConfirmTarget?.invoice.invoiceNumber ||
+                        `#${deleteConfirmTarget?.invoice.id}`}
+                    </strong>{" "}
+                    for{" "}
+                    <strong className="text-foreground">
+                      {user?.email || user?.name || "this user"}
+                    </strong>
+                    .
+                  </p>
+                )}
+                <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-amber-800 dark:text-amber-300 font-medium">
+                  ⚠️ Warning: This will permanently remove the invoice record(s) and any attached PDF/receipt file(s). This action cannot be undone.
+                </div>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingId !== null || bulkDeleting}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deletingId !== null || bulkDeleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void executeConfirmedDelete();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-1.5"
+            >
+              {(deletingId !== null || bulkDeleting) && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              <span>
+                {deleteConfirmTarget?.mode === "bulk"
+                  ? `Yes, Delete All (${deleteConfirmTarget.invoices.length})`
+                  : "Yes, Delete Invoice"}
+              </span>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <CsvImportMappingModal
         open={Boolean(pendingCsvFile)}
         file={pendingCsvFile}
