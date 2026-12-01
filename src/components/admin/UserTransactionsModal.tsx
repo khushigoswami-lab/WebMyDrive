@@ -309,6 +309,7 @@ export default function UserTransactionsModal({
       }
       toast.success("Attachment uploaded successfully");
       await fetchInvoices();
+      onUpdated?.();
     } catch (err: any) {
       toast.error(err?.message || "Failed to upload attachment");
     } finally {

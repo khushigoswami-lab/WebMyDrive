@@ -8,7 +8,7 @@ import {
   Edit2, ArrowRightLeft, AtSign, Lock, Sparkles, ShieldCheck, Shield,
   Users as UsersIcon, KeyRound, Eye,
   FolderOpen, History, Forward, CalendarClock, Clock, MessageSquare, AlertTriangle, CheckCircle2, HardDrive,
-  ChevronDown, Check, ReceiptText, FolderSync,
+  ChevronDown, Check, ReceiptText, FolderSync, Paperclip,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -79,6 +79,17 @@ interface User {
   nextFollowupDate?: string | null;
   lastContactedAt?: string | null;
   latestFollowupNote?: string | null;
+  invoicesTotal?: number;
+  invoicesAttached?: number;
+  invoicesMissing?: number;
+}
+
+interface InvoiceStats {
+  totalCount: number;
+  attachedCount: number;
+  missingAttachmentCount: number;
+  usersWithInvoices: number;
+  usersMissingAttachment: number;
 }
 
 type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete" | "reactivate" | "send-reactivation-link";
@@ -257,10 +268,10 @@ function AddUserModal({ open, onClose, onCreated, isSuperAdmin = false }: {
 }
 
 // ── Empty state ───────────────────────────────────────────────────────────────
-function EmptyState({ filtered }: { filtered: boolean }) {
+function EmptyState({ filtered, colSpan = 7 }: { filtered: boolean; colSpan?: number }) {
   return (
     <tr>
-      <td colSpan={7} className="py-20">
+      <td colSpan={colSpan} className="py-20">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
             <UserCircle2 className="w-7 h-7 text-muted-foreground" />
@@ -284,7 +295,9 @@ export default function UsersPage() {
   const { user: adminUser, updateUser } = useUser();
   const isSuperAdmin = (adminUser?.role ?? "").toUpperCase() === "SUPERADMIN";
   const userRights = adminUser?.userRights;
+  const canViewInvoices = isSuperAdmin || can("invoices", "view") || Boolean(userRights?.canAttachInvoices);
   const [users, setUsers] = useState<User[]>([]);
+  const [invoiceStats, setInvoiceStats] = useState<InvoiceStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
@@ -353,6 +366,7 @@ export default function UsersPage() {
   };
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
+  const [needsAttachmentFilter, setNeedsAttachmentFilter] = useState(false);
   const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
   const [syncingAllStorage, setSyncingAllStorage] = useState(false);
   const [syncingSharedDrives, setSyncingSharedDrives] = useState(false);
@@ -506,6 +520,17 @@ export default function UsersPage() {
     api.get("/admin/users?limit=500&skip=0")
       .then(data => {
         setUsers(data.users || []);
+        if (data.invoiceStats) {
+          setInvoiceStats({
+            totalCount: Number(data.invoiceStats.totalCount ?? 0),
+            attachedCount: Number(data.invoiceStats.attachedCount ?? 0),
+            missingAttachmentCount: Number(data.invoiceStats.missingAttachmentCount ?? 0),
+            usersWithInvoices: Number(data.invoiceStats.usersWithInvoices ?? 0),
+            usersMissingAttachment: Number(data.invoiceStats.usersMissingAttachment ?? 0),
+          });
+        } else {
+          setInvoiceStats(null);
+        }
         if (data.userRights || data.rolePermissions) {
           updateUser({
             userRights: data.userRights,
@@ -527,6 +552,30 @@ export default function UsersPage() {
   const activeCount = useMemo(() => users.filter(u => !u.isDisabled && !u.deletedAt).length, [users]);
   const suspendedCount = useMemo(() => users.filter(u => !!u.isDisabled || !!u.deletedAt).length, [users]);
 
+  const effectiveInvoiceStats = useMemo<InvoiceStats>(() => {
+    if (invoiceStats) return invoiceStats;
+    return users.reduce<InvoiceStats>(
+      (acc, u) => {
+        const total = u.invoicesTotal ?? 0;
+        const attached = u.invoicesAttached ?? 0;
+        const missing = u.invoicesMissing ?? 0;
+        acc.totalCount += total;
+        acc.attachedCount += attached;
+        acc.missingAttachmentCount += missing;
+        if (total > 0) acc.usersWithInvoices += 1;
+        if (missing > 0) acc.usersMissingAttachment += 1;
+        return acc;
+      },
+      {
+        totalCount: 0,
+        attachedCount: 0,
+        missingAttachmentCount: 0,
+        usersWithInvoices: 0,
+        usersMissingAttachment: 0,
+      }
+    );
+  }, [invoiceStats, users]);
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return users.filter(u => {
@@ -537,9 +586,10 @@ export default function UsersPage() {
         statusFilter === "ALL" ? true :
         statusFilter === "ACTIVE" ? !isSuspended :
         isSuspended;
-      return matchesSearch && matchesSource && matchesStatus;
+      const matchesNeedsAttachment = !needsAttachmentFilter || (u.invoicesMissing ?? 0) > 0;
+      return matchesSearch && matchesSource && matchesStatus && matchesNeedsAttachment;
     });
-  }, [users, search, roleFilter, statusFilter]);
+  }, [users, search, roleFilter, statusFilter, needsAttachmentFilter]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const paginated = filtered.slice((page - 1) * PAGE, page * PAGE);
@@ -769,6 +819,79 @@ export default function UsersPage() {
         </div>
       </div>
 
+      {/* Invoice & Attachment Summary Strip */}
+      {canViewInvoices && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Card className="border-border/60 bg-card/80 shadow-sm">
+            <CardContent className="p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total Invoices</p>
+                <p className="text-2xl font-bold text-foreground mt-0.5">{effectiveInvoiceStats.totalCount}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  across {effectiveInvoiceStats.usersWithInvoices} account{effectiveInvoiceStats.usersWithInvoices === 1 ? "" : "s"}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                <ReceiptText className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border/60 bg-card/80 shadow-sm">
+            <CardContent className="p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Attached</p>
+                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{effectiveInvoiceStats.attachedCount}</p>
+                <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
+                  PDF / receipt attached
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <button
+            type="button"
+            onClick={() => { setNeedsAttachmentFilter(prev => !prev); setPage(1); }}
+            aria-pressed={needsAttachmentFilter}
+            className="text-left group cursor-pointer focus:outline-none"
+          >
+            <Card className={cn(
+              "border-border/60 bg-card/80 shadow-sm transition-all",
+              needsAttachmentFilter
+                ? "ring-2 ring-amber-500 border-amber-500/60 bg-amber-500/10"
+                : "hover:border-amber-500/40 hover:bg-amber-500/5"
+            )}>
+              <CardContent className="p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <span>Missing Attachments</span>
+                    {needsAttachmentFilter && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                        Filtered
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">{effectiveInvoiceStats.missingAttachmentCount}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    across {effectiveInvoiceStats.usersMissingAttachment} account{effectiveInvoiceStats.usersMissingAttachment === 1 ? "" : "s"}
+                    {" · "}
+                    <span className="text-amber-600 dark:text-amber-400 font-medium">
+                      {needsAttachmentFilter ? "Clear filter" : "Click to filter"}
+                    </span>
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                  <Paperclip className="w-5 h-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </button>
+        </div>
+      )}
+
       {/* Search and Filters Bar */}
       <Card className="glass border-border/50 shadow-sm">
         <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
@@ -795,6 +918,25 @@ export default function UsersPage() {
                 {filter.toLowerCase()} ({filter === "ALL" ? users.length : filter === "ACTIVE" ? activeCount : suspendedCount})
               </Button>
             ))}
+
+            {canViewInvoices && (effectiveInvoiceStats.usersMissingAttachment > 0 || needsAttachmentFilter) && (
+              <Button
+                type="button"
+                variant={needsAttachmentFilter ? "default" : "outline"}
+                size="sm"
+                aria-pressed={needsAttachmentFilter}
+                onClick={() => { setNeedsAttachmentFilter(prev => !prev); setPage(1); }}
+                className={cn(
+                  "text-xs h-8 font-medium gap-1.5 shrink-0",
+                  needsAttachmentFilter
+                    ? "bg-amber-600 hover:bg-amber-700 text-white border-amber-600"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                )}
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+                <span>Needs Attach ({effectiveInvoiceStats.usersMissingAttachment})</span>
+              </Button>
+            )}
 
             <select
               value={roleFilter}
@@ -824,14 +966,26 @@ export default function UsersPage() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-border bg-surface-2">
-                {["User Account", "Storage Usage", "Plan & Renewal", "Shared Drives", "Follow-up", "Status", "Actions"].map(h => (
+                {[
+                  "User Account",
+                  "Storage Usage",
+                  "Plan & Renewal",
+                  "Shared Drives",
+                  ...(canViewInvoices ? ["Invoices"] : []),
+                  "Follow-up",
+                  "Status",
+                  "Actions",
+                ].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {paginated.length === 0 ? (
-                <EmptyState filtered={!!(search || roleFilter)} />
+                <EmptyState
+                  filtered={!!(search || roleFilter || statusFilter !== "ALL" || needsAttachmentFilter)}
+                  colSpan={canViewInvoices ? 8 : 7}
+                />
               ) : (
                 paginated.map((user, i) => {
                   const storageLimit = user.storageLimit || ((user.planStorageGB || 500) * 1024 * 1024 * 1024);
@@ -956,6 +1110,49 @@ export default function UsersPage() {
                           <span>{user.sharedDrivesCount || 0} Drives</span>
                         </button>
                       </td>
+
+                      {/* 4b. Invoices & Attachments */}
+                      {canViewInvoices && (() => {
+                        const invTotal = user.invoicesTotal ?? 0;
+                        const invAttached = user.invoicesAttached ?? 0;
+                        const invMissing = user.invoicesMissing ?? 0;
+                        return (
+                          <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                            <button
+                              type="button"
+                              onClick={() => setUserTransactionsModal(user)}
+                              title="Click to view invoices & attach PDFs"
+                              className={cn(
+                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors font-medium text-xs cursor-pointer",
+                                invMissing > 0
+                                  ? "border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                                  : invTotal > 0
+                                  ? "border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                  : "border-border/80 bg-surface-2 hover:bg-surface-3 text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {invTotal > 0 ? (
+                                <>
+                                  <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{invAttached}/{invTotal}</span>
+                                  {invMissing > 0 ? (
+                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-200">
+                                      {invMissing} missing
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] opacity-85">attached</span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <ReceiptText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>0 Invoices</span>
+                                </>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })()}
 
                       {/* 5. Follow-up (Inline Interactive Status) */}
                       <td className="px-4 py-3.5 whitespace-nowrap text-xs">
@@ -1240,7 +1437,7 @@ export default function UsersPage() {
                             <History className="w-3.5 h-3.5" /> User Audit Logs
                           </DropdownMenuItem>
 
-                          {(isSuperAdmin || can("invoices", "view")) && (
+                          {canViewInvoices && (
                             <DropdownMenuItem className="gap-2 text-xs cursor-pointer text-indigo-600 focus:text-indigo-600 font-medium" onClick={() => setUserTransactionsModal(user)}>
                               <ReceiptText className="w-3.5 h-3.5" /> View Transactions & Invoices
                             </DropdownMenuItem>

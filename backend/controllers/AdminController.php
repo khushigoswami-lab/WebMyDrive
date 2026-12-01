@@ -296,6 +296,9 @@ class AdminController
                     p.name AS planName, p.storageGB AS planStorageGB,
                     COALESCE(sdm_agg.sd_count, u.sharedDrivesCount, 0) AS calculatedSharedDrivesCount,
                     COALESCE(sdm_agg.sd_bytes, u.sharedDrivesStorage, 0) AS calculatedSharedDrivesStorage,
+                    COALESCE(inv_agg.inv_total, 0) AS invTotal,
+                    COALESCE(inv_agg.inv_attached, 0) AS invAttached,
+                    COALESCE(inv_agg.inv_missing, 0) AS invMissing,
                     (SELECT COUNT(*) FROM `ReferralLog` rl WHERE rl.refereeId = u.id LIMIT 1) AS wasReferred,
                     (SELECT uf.status FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupStatus,
                     (SELECT uf.contactMethod FROM `UserFollowup` uf WHERE uf.userId = u.id LIMIT 1) AS followupMethod,
@@ -314,6 +317,14 @@ class AdminController
                  WHERE (sd.status IS NULL OR sd.status = '' OR sd.status != 'deleted')
                  GROUP BY sdm.user_email
              ) sdm_agg ON LOWER(sdm_agg.user_email) = LOWER(u.email)
+             LEFT JOIN (
+                 SELECT userId,
+                        COUNT(*) AS inv_total,
+                        SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END) AS inv_attached,
+                        SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END) AS inv_missing
+                 FROM `invoices`
+                 GROUP BY userId
+             ) inv_agg ON inv_agg.userId = u.id
              WHERE $userWhere
              ORDER BY u.createdAt DESC
              LIMIT :lim OFFSET :skip",
@@ -387,6 +398,9 @@ class AdminController
                 'storagePercent'     => $storagePct,
                 'sharedDrivesCount'  => $sharedDriveCount,
                 'sharedDrivesStorage'=> $sharedDriveBytes,
+                'invoicesTotal'      => (int) ($u['invTotal'] ?? 0),
+                'invoicesAttached'   => (int) ($u['invAttached'] ?? 0),
+                'invoicesMissing'    => (int) ($u['invMissing'] ?? 0),
                 'renewalDate'        => $u['wsRenewalDate'] ?? null,
                 'daysUntilRenewal'   => $daysUntil,
                 'isOverdue'          => $isOverdue,
@@ -466,6 +480,23 @@ class AdminController
 
         usort($combined, fn($a, $b) => strtotime($b['createdAt']) <=> strtotime($a['createdAt']));
 
+        $invStatsRow = Database::queryOne(
+            "SELECT COUNT(*) AS totalCount,
+                    COALESCE(SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END), 0) AS attachedCount,
+                    COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount,
+                    COUNT(DISTINCT userId) AS usersWithInvoices,
+                    COUNT(DISTINCT CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN userId END) AS usersMissingAttachment
+             FROM `invoices`"
+        );
+
+        $invoiceStats = [
+            'totalCount'             => (int) ($invStatsRow['totalCount'] ?? 0),
+            'attachedCount'          => (int) ($invStatsRow['attachedCount'] ?? 0),
+            'missingAttachmentCount' => (int) ($invStatsRow['missingAttachmentCount'] ?? 0),
+            'usersWithInvoices'      => (int) ($invStatsRow['usersWithInvoices'] ?? 0),
+            'usersMissingAttachment' => (int) ($invStatsRow['usersMissingAttachment'] ?? 0),
+        ];
+
         Response::json([
             'users'             => $combined,
             'total'             => $totalUsers + count($distributors),
@@ -474,6 +505,7 @@ class AdminController
             'callerRole'        => $callerRole,
             'userRights'        => $callerRights,
             'rolePermissions'   => $callerPermissions,
+            'invoiceStats'      => $invoiceStats,
         ]);
     }
 

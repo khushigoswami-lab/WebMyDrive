@@ -705,5 +705,127 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
       expect(screen.queryByRole("button", { name: /Sync Live Storage/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Sync Shared Drives/i })).not.toBeInTheDocument();
     });
+
+    it("shows top invoice/attachment KPI strip in UsersPage, filters on Needs Attach, and opens UserTransactionsModal with Attach enabled on pill click", async () => {
+      mockUseUser.mockReturnValue({
+        user: {
+          role: "ADMIN",
+          email: "jeel@gmail.com",
+          userRights: {
+            viewOnly: true,
+            portalOnly: true,
+            canAttachInvoices: true,
+          },
+        },
+        updateUser: vi.fn(),
+      });
+
+      vi.mocked(api.get).mockImplementation(async (url: string) => {
+        if (url.startsWith("/admin/invoices/user/11")) {
+          return {
+            invoices: [
+              {
+                id: 501,
+                invoiceNumber: "INV-MISSING-11",
+                invoiceDate: "2026-04-01",
+                renewalDate: "2027-04-01",
+                planName: "Cloud Storage - 5 TB",
+                totalAmount: "5000.00",
+                status: "PAID",
+                source: "MANUAL",
+                hasPdf: 0,
+                hasAttachment: 0,
+              },
+            ],
+          };
+        }
+        if (url.startsWith("/admin/users")) {
+          return {
+            users: [
+              {
+                id: 11,
+                name: "Missing User",
+                email: "missing@webmydrive.com",
+                role: "USER",
+                walletBalance: 0,
+                referralCode: null,
+                createdAt: "2026-01-01T00:00:00Z",
+                storageUsed: 1024,
+                storageLimit: 102400,
+                invoicesTotal: 3,
+                invoicesAttached: 1,
+                invoicesMissing: 2,
+              },
+              {
+                id: 12,
+                name: "Complete User",
+                email: "complete@webmydrive.com",
+                role: "USER",
+                walletBalance: 0,
+                referralCode: null,
+                createdAt: "2026-01-02T00:00:00Z",
+                storageUsed: 1024,
+                storageLimit: 102400,
+                invoicesTotal: 2,
+                invoicesAttached: 2,
+                invoicesMissing: 0,
+              },
+            ],
+            invoiceStats: {
+              totalCount: 5,
+              attachedCount: 3,
+              missingAttachmentCount: 2,
+              usersWithInvoices: 2,
+              usersMissingAttachment: 1,
+            },
+          };
+        }
+        if (url === "/admin/existing-users") {
+          return { pendingCount: 0 };
+        }
+        return {};
+      });
+
+      render(
+        <MemoryRouter>
+          <UsersPage />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("missing@webmydrive.com")).toBeInTheDocument();
+        expect(screen.getByText("complete@webmydrive.com")).toBeInTheDocument();
+      });
+
+      // Top KPI summary strip
+      expect(screen.getByText("Total Invoices")).toBeInTheDocument();
+      expect(screen.getByText("5")).toBeInTheDocument();
+      expect(screen.getByText(/across 2 accounts/i)).toBeInTheDocument();
+      expect(screen.getByText("Attached")).toBeInTheDocument();
+      expect(screen.getByText("3")).toBeInTheDocument();
+      expect(screen.getByText("Missing Attachments")).toBeInTheDocument();
+      expect(screen.getByText("2")).toBeInTheDocument();
+      expect(screen.getByText(/across 1 account/i)).toBeInTheDocument();
+
+      // Per-user invoice pills
+      expect(screen.getByText("1/3")).toBeInTheDocument();
+      expect(screen.getByText("2 missing")).toBeInTheDocument();
+      expect(screen.getByText("2/2")).toBeInTheDocument();
+      expect(screen.getByText("attached")).toBeInTheDocument();
+
+      // Filter using Needs Attach (1) chip
+      fireEvent.click(screen.getByRole("button", { name: /Needs Attach \(1\)/i }));
+
+      expect(screen.getByText("missing@webmydrive.com")).toBeInTheDocument();
+      expect(screen.queryByText("complete@webmydrive.com")).not.toBeInTheDocument();
+
+      // Click the user's invoice count pill to open UserTransactionsModal
+      fireEvent.click(screen.getByTitle("Click to view invoices & attach PDFs"));
+
+      await waitFor(() => {
+        expect(screen.getByText("INV-MISSING-11")).toBeInTheDocument();
+      });
+      expect(screen.getByRole("button", { name: /^Attach$/i })).toBeInTheDocument();
+    });
   });
 });
