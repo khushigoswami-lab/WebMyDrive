@@ -165,8 +165,11 @@ class InvoiceController
         }
 
         if ($renewalYear !== '' && strtoupper($renewalYear) !== 'ALL') {
-            if (strtoupper($renewalYear) === 'NONE') {
+            $upperRy = strtoupper($renewalYear);
+            if ($upperRy === 'NONE') {
                 $where[] = 'i.renewalDate IS NULL';
+            } elseif ($upperRy === 'PRE_2021') {
+                $where[] = "(i.invoiceDate < '2021-01-01' OR (i.renewalDate IS NOT NULL AND i.renewalDate < '2021-01-01'))";
             } elseif (preg_match('/^\d{4}$/', $renewalYear)) {
                 $where[] = 'YEAR(i.renewalDate) = :ry';
                 $params[':ry'] = (int) $renewalYear;
@@ -217,7 +220,10 @@ class InvoiceController
                 COALESCE(SUM(CASE WHEN source = 'SYSTEM' THEN 1 ELSE 0 END), 0) AS zohoCount,
                 COALESCE(SUM(CASE WHEN source = 'MANUAL' THEN 1 ELSE 0 END), 0) AS manualCount,
                 COALESCE(SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END), 0) AS attachedCount,
-                COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount
+                COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount,
+                COALESCE(SUM(CASE WHEN invoiceDate < '2021-01-01' OR (renewalDate IS NOT NULL AND renewalDate < '2021-01-01') THEN 1 ELSE 0 END), 0) AS pre2021Count,
+                COALESCE(SUM(CASE WHEN renewalDate IS NULL THEN 1 ELSE 0 END), 0) AS noRenewalCount,
+                MIN(invoiceDate) AS earliestInvoiceDate
              FROM `invoices`"
         ) ?: [
             'totalCount' => 0,
@@ -227,6 +233,9 @@ class InvoiceController
             'manualCount' => 0,
             'attachedCount' => 0,
             'missingAttachmentCount' => 0,
+            'pre2021Count' => 0,
+            'noRenewalCount' => 0,
+            'earliestInvoiceDate' => null,
         ];
 
         Response::json([
@@ -243,6 +252,9 @@ class InvoiceController
                 'manualCount'            => (int) ($stats['manualCount'] ?? 0),
                 'attachedCount'          => (int) ($stats['attachedCount'] ?? 0),
                 'missingAttachmentCount' => (int) ($stats['missingAttachmentCount'] ?? 0),
+                'pre2021Count'           => (int) ($stats['pre2021Count'] ?? 0),
+                'noRenewalCount'         => (int) ($stats['noRenewalCount'] ?? 0),
+                'earliestInvoiceDate'    => $stats['earliestInvoiceDate'] ?? null,
             ],
         ]);
     }

@@ -492,6 +492,9 @@ class AdminController
             "SELECT COUNT(*) AS totalCount,
                     COALESCE(SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END), 0) AS attachedCount,
                     COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount,
+                    COALESCE(SUM(CASE WHEN invoiceDate < '2021-01-01' OR (renewalDate IS NOT NULL AND renewalDate < '2021-01-01') THEN 1 ELSE 0 END), 0) AS pre2021Count,
+                    COALESCE(SUM(CASE WHEN renewalDate IS NULL THEN 1 ELSE 0 END), 0) AS noRenewalCount,
+                    MIN(invoiceDate) AS earliestInvoiceDate,
                     COUNT(DISTINCT userId) AS usersWithInvoices,
                     COUNT(DISTINCT CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN userId END) AS usersMissingAttachment
              FROM `invoices`"
@@ -501,6 +504,9 @@ class AdminController
             'totalCount'             => (int) ($invStatsRow['totalCount'] ?? 0),
             'attachedCount'          => (int) ($invStatsRow['attachedCount'] ?? 0),
             'missingAttachmentCount' => (int) ($invStatsRow['missingAttachmentCount'] ?? 0),
+            'pre2021Count'           => (int) ($invStatsRow['pre2021Count'] ?? 0),
+            'noRenewalCount'         => (int) ($invStatsRow['noRenewalCount'] ?? 0),
+            'earliestInvoiceDate'    => $invStatsRow['earliestInvoiceDate'] ?? null,
             'usersWithInvoices'      => (int) ($invStatsRow['usersWithInvoices'] ?? 0),
             'usersMissingAttachment' => (int) ($invStatsRow['usersMissingAttachment'] ?? 0),
         ];

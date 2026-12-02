@@ -92,6 +92,9 @@ interface KpiStats {
     manualCount: number;
     attachedCount: number;
     missingAttachmentCount: number;
+    pre2021Count?: number;
+    noRenewalCount?: number;
+    earliestInvoiceDate?: string | null;
 }
 
 interface CsvImportResult {
@@ -182,7 +185,11 @@ export default function AdminInvoices() {
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("ALL");
     const [sourceFilter, setSourceFilter] = useState("ALL");
-    const [renewalYearFilter, setRenewalYearFilter] = useState("ALL");
+    const [renewalYearFilter, setRenewalYearFilter] = useState(() => {
+        if (typeof window === "undefined") return "ALL";
+        const ry = new URLSearchParams(window.location.search).get("renewalYear");
+        return ry ? ry.toUpperCase() : "ALL";
+    });
     const [availableRenewalYears, setAvailableRenewalYears] = useState<string[]>([]);
     const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(Boolean(invUi.defaultGroupByRenewal));
     const [selectedFilterUser, setSelectedFilterUser] = useState<UserResult | null>(null);
@@ -200,6 +207,9 @@ export default function AdminInvoices() {
         manualCount: 0,
         attachedCount: 0,
         missingAttachmentCount: 0,
+        pre2021Count: 0,
+        noRenewalCount: 0,
+        earliestInvoiceDate: null,
     });
 
     // Modal state
@@ -412,6 +422,12 @@ export default function AdminInvoices() {
                     missingAttachmentCount: list.filter(
                         (inv) => (inv.source || "MANUAL").toUpperCase() !== "SYSTEM" && !inv.hasAttachment
                     ).length,
+                    pre2021Count: list.filter((inv) => {
+                        const invYr = extractRenewalYear(inv.invoiceDate);
+                        const renYr = extractRenewalYear(inv.renewalDate);
+                        return (invYr !== null && Number(invYr) < 2021) || (renYr !== null && Number(renYr) < 2021);
+                    }).length,
+                    noRenewalCount: list.filter((inv) => !extractRenewalYear(inv.renewalDate)).length,
                 });
             } else {
                 // Master list
@@ -708,6 +724,10 @@ export default function AdminInvoices() {
             ? invoices.filter((inv) => {
                   const yr = extractRenewalYear(inv.renewalDate);
                   if (renewalYearFilter === "NONE") return !yr;
+                  if (renewalYearFilter === "PRE_2021") {
+                      const invYr = extractRenewalYear(inv.invoiceDate);
+                      return (invYr !== null && Number(invYr) < 2021) || (yr !== null && Number(yr) < 2021);
+                  }
                   if (renewalYearFilter !== "ALL") return yr === renewalYearFilter;
                   return true;
               })
@@ -1050,6 +1070,7 @@ export default function AdminInvoices() {
                                                 Renewal {yr}
                                             </SelectItem>
                                         ))}
+                                        <SelectItem value="PRE_2021">Before 2021 (&lt; 2021)</SelectItem>
                                         <SelectItem value="NONE">No Renewal Date</SelectItem>
                                     </SelectContent>
                                 </Select>
@@ -1091,6 +1112,48 @@ export default function AdminInvoices() {
                             )}
                         </div>
                     </div>
+
+                    {/* Pre-2021 & No-Renewal Scope Summary */}
+                    {!selectedFilterUser && stats.totalCount > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/50 text-[11px]">
+                            <span className="font-semibold text-muted-foreground">Invoice Scope:</span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setRenewalYearFilter(prev => prev === "PRE_2021" ? "ALL" : "PRE_2021");
+                                    setPage(1);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                                    renewalYearFilter === "PRE_2021"
+                                        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 font-semibold"
+                                        : "bg-muted/40 text-muted-foreground border-border hover:text-foreground"
+                                }`}
+                                title="Invoices dated or renewing before 2021 (legacy pre-2021 invoices are not in Zoho Books)"
+                            >
+                                <span>Before 2021: <strong>{stats.pre2021Count ?? 0}</strong></span>
+                                {(stats.pre2021Count ?? 0) === 0 && (
+                                    <span className="opacity-75">
+                                        ({stats.earliestInvoiceDate ? `earliest ${stats.earliestInvoiceDate}` : "2021+ only"})
+                                    </span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setRenewalYearFilter(prev => prev === "NONE" ? "ALL" : "NONE");
+                                    setPage(1);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                                    renewalYearFilter === "NONE"
+                                        ? "bg-primary/15 text-primary border-primary/40 font-semibold"
+                                        : "bg-muted/40 text-muted-foreground border-border hover:text-foreground"
+                                }`}
+                                title="Click to filter invoices with no Renewal Date set"
+                            >
+                                <span>No Renewal Date: <strong>{stats.noRenewalCount ?? 0}</strong></span>
+                            </button>
+                        </div>
+                    )}
 
                     {/* Active user filter pill if applicable */}
                     {selectedFilterUser && (
@@ -1156,9 +1219,17 @@ export default function AdminInvoices() {
                                     <TableCell colSpan={showActionsCol ? 10 : 9} className="text-center py-12">
                                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                                             <FileText className="w-10 h-10 stroke-1 text-muted-foreground/50" />
-                                            <p className="text-sm font-medium">No invoices found</p>
-                                            <p className="text-xs max-w-sm">
-                                                {searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || renewalYearFilter !== "ALL"
+                                            <p className="text-sm font-medium">
+                                                {renewalYearFilter === "PRE_2021"
+                                                    ? "No invoices before 2021"
+                                                    : renewalYearFilter === "NONE"
+                                                    ? "No invoices without a renewal date"
+                                                    : "No invoices found"}
+                                            </p>
+                                            <p className="text-xs max-w-md">
+                                                {renewalYearFilter === "PRE_2021"
+                                                    ? `There are 0 invoices dated or renewing before 2021 in the database${stats.earliestInvoiceDate ? ` (earliest invoice: ${stats.earliestInvoiceDate})` : ""}. Pre-2021 legacy accounts will not receive synced Zoho invoices.`
+                                                    : searchQuery || statusFilter !== "ALL" || sourceFilter !== "ALL" || renewalYearFilter !== "ALL"
                                                     ? "Try clearing your filters or searching with a different keyword."
                                                     : canCreateInvoice
                                                     ? "Click \"Create Invoice\" to attach an invoice to a customer."

@@ -89,8 +89,37 @@ interface InvoiceStats {
   totalCount: number;
   attachedCount: number;
   missingAttachmentCount: number;
+  pre2021Count?: number;
+  noRenewalCount?: number;
+  earliestInvoiceDate?: string | null;
   usersWithInvoices: number;
   usersMissingAttachment: number;
+}
+
+type ZeroInvoiceCategory = "PRE_2021" | "NO_RENEWAL" | "ACTIVE_2021_PLUS";
+type InvoiceCoverageFilter =
+  | "ALL"
+  | "HAS_INVOICES"
+  | "ZERO_ALL"
+  | "ZERO_PRE_2021"
+  | "ZERO_NO_RENEWAL"
+  | "ZERO_2021_PLUS";
+
+const PRE_2021_CUTOFF_MS = Date.parse("2021-01-01T00:00:00Z");
+
+function getZeroInvoiceCategory(u: User): ZeroInvoiceCategory {
+  if (u.role === "ADMIN" || u.role === "DISTRIBUTOR" || !u.renewalDate) {
+    return "NO_RENEWAL";
+  }
+  const normalized =
+    u.renewalDate.includes(" ") && !u.renewalDate.includes("T")
+      ? u.renewalDate.replace(" ", "T")
+      : u.renewalDate;
+  const ts = Date.parse(normalized);
+  if (!Number.isNaN(ts) && ts < PRE_2021_CUTOFF_MS) {
+    return "PRE_2021";
+  }
+  return "ACTIVE_2021_PLUS";
 }
 
 type Action = "suspend" | "activate" | "reset-password" | "force-logout" | "delete" | "reactivate" | "send-reactivation-link";
@@ -370,6 +399,7 @@ export default function UsersPage() {
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SUSPENDED">("ALL");
   const [needsAttachmentFilter, setNeedsAttachmentFilter] = useState(false);
+  const [invoiceCoverageFilter, setInvoiceCoverageFilter] = useState<InvoiceCoverageFilter>("ALL");
   const [showFollowupColumn, setShowFollowupColumn] = useState<boolean>(Boolean(acctUi.showFollowupColumn));
   const [syncingStorageId, setSyncingStorageId] = useState<number | null>(null);
 
@@ -533,6 +563,9 @@ export default function UsersPage() {
             totalCount: Number(data.invoiceStats.totalCount ?? 0),
             attachedCount: Number(data.invoiceStats.attachedCount ?? 0),
             missingAttachmentCount: Number(data.invoiceStats.missingAttachmentCount ?? 0),
+            pre2021Count: Number(data.invoiceStats.pre2021Count ?? 0),
+            noRenewalCount: Number(data.invoiceStats.noRenewalCount ?? 0),
+            earliestInvoiceDate: data.invoiceStats.earliestInvoiceDate ?? null,
             usersWithInvoices: Number(data.invoiceStats.usersWithInvoices ?? 0),
             usersMissingAttachment: Number(data.invoiceStats.usersMissingAttachment ?? 0),
           });
@@ -587,6 +620,26 @@ export default function UsersPage() {
     );
   }, [invoiceStats, users]);
 
+  const zeroInvoiceCounts = useMemo(() => {
+    let pre2021 = 0;
+    let noRenewal = 0;
+    let active2021Plus = 0;
+    users.forEach((u) => {
+      if ((u.invoicesTotal ?? 0) === 0) {
+        const cat = getZeroInvoiceCategory(u);
+        if (cat === "PRE_2021") pre2021 += 1;
+        else if (cat === "NO_RENEWAL") noRenewal += 1;
+        else active2021Plus += 1;
+      }
+    });
+    return {
+      totalZero: pre2021 + noRenewal + active2021Plus,
+      pre2021,
+      noRenewal,
+      active2021Plus,
+    };
+  }, [users]);
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return users.filter(u => {
@@ -598,9 +651,22 @@ export default function UsersPage() {
         statusFilter === "ACTIVE" ? !isSuspended :
         isSuspended;
       const matchesNeedsAttachment = !needsAttachmentFilter || (u.invoicesMissing ?? 0) > 0;
-      return matchesSearch && matchesSource && matchesStatus && matchesNeedsAttachment;
+      const invTotal = u.invoicesTotal ?? 0;
+      let matchesInvoiceCoverage = true;
+      if (invoiceCoverageFilter === "HAS_INVOICES") {
+        matchesInvoiceCoverage = invTotal > 0;
+      } else if (invoiceCoverageFilter === "ZERO_ALL") {
+        matchesInvoiceCoverage = invTotal === 0;
+      } else if (invoiceCoverageFilter === "ZERO_PRE_2021") {
+        matchesInvoiceCoverage = invTotal === 0 && getZeroInvoiceCategory(u) === "PRE_2021";
+      } else if (invoiceCoverageFilter === "ZERO_NO_RENEWAL") {
+        matchesInvoiceCoverage = invTotal === 0 && getZeroInvoiceCategory(u) === "NO_RENEWAL";
+      } else if (invoiceCoverageFilter === "ZERO_2021_PLUS") {
+        matchesInvoiceCoverage = invTotal === 0 && getZeroInvoiceCategory(u) === "ACTIVE_2021_PLUS";
+      }
+      return matchesSearch && matchesSource && matchesStatus && matchesNeedsAttachment && matchesInvoiceCoverage;
     });
-  }, [users, search, roleFilter, statusFilter, needsAttachmentFilter]);
+  }, [users, search, roleFilter, statusFilter, needsAttachmentFilter, invoiceCoverageFilter]);
 
   const pageSize = Math.max(5, Math.min(200, Number(acctUi.pageSize) || PAGE));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -870,74 +936,144 @@ export default function UsersPage() {
 
       {/* Invoice & Attachment Summary Strip */}
       {canViewInvoices && acctUi.showInvoiceKpiStrip !== false && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Card className="border-border/60 bg-card/80 shadow-sm">
-            <CardContent className="p-3.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total Invoices</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{effectiveInvoiceStats.totalCount}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  across {effectiveInvoiceStats.usersWithInvoices} account{effectiveInvoiceStats.usersWithInvoices === 1 ? "" : "s"}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
-                <ReceiptText className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-border/60 bg-card/80 shadow-sm">
-            <CardContent className="p-3.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Attached</p>
-                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{effectiveInvoiceStats.attachedCount}</p>
-                <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
-                  PDF / receipt attached
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <button
-            type="button"
-            onClick={() => { setNeedsAttachmentFilter(prev => !prev); setPage(1); }}
-            aria-pressed={needsAttachmentFilter}
-            className="text-left group cursor-pointer focus:outline-none"
-          >
-            <Card className={cn(
-              "border-border/60 bg-card/80 shadow-sm transition-all",
-              needsAttachmentFilter
-                ? "ring-2 ring-amber-500 border-amber-500/60 bg-amber-500/10"
-                : "hover:border-amber-500/40 hover:bg-amber-500/5"
-            )}>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Card className="border-border/60 bg-card/80 shadow-sm">
               <CardContent className="p-3.5 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <span>Missing Attachments</span>
-                    {needsAttachmentFilter && (
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                        Filtered
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">{effectiveInvoiceStats.missingAttachmentCount}</p>
+                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total Invoices</p>
+                  <p className="text-2xl font-bold text-foreground mt-0.5">{effectiveInvoiceStats.totalCount}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    across {effectiveInvoiceStats.usersMissingAttachment} account{effectiveInvoiceStats.usersMissingAttachment === 1 ? "" : "s"}
-                    {" · "}
-                    <span className="text-amber-600 dark:text-amber-400 font-medium">
-                      {needsAttachmentFilter ? "Clear filter" : "Click to filter"}
-                    </span>
+                    across {effectiveInvoiceStats.usersWithInvoices} account{effectiveInvoiceStats.usersWithInvoices === 1 ? "" : "s"}
                   </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-                  <Paperclip className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                  <ReceiptText className="w-5 h-5" />
                 </div>
               </CardContent>
             </Card>
-          </button>
+
+            <Card className="border-border/60 bg-card/80 shadow-sm">
+              <CardContent className="p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Attached</p>
+                  <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{effectiveInvoiceStats.attachedCount}</p>
+                  <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
+                    PDF / receipt attached
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+              </CardContent>
+            </Card>
+
+            <button
+              type="button"
+              onClick={() => { setNeedsAttachmentFilter(prev => !prev); setPage(1); }}
+              aria-pressed={needsAttachmentFilter}
+              className="text-left group cursor-pointer focus:outline-none"
+            >
+              <Card className={cn(
+                "border-border/60 bg-card/80 shadow-sm transition-all",
+                needsAttachmentFilter
+                  ? "ring-2 ring-amber-500 border-amber-500/60 bg-amber-500/10"
+                  : "hover:border-amber-500/40 hover:bg-amber-500/5"
+              )}>
+                <CardContent className="p-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                      <span>Missing Attachments</span>
+                      {needsAttachmentFilter && (
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                          Filtered
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">{effectiveInvoiceStats.missingAttachmentCount}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      across {effectiveInvoiceStats.usersMissingAttachment} account{effectiveInvoiceStats.usersMissingAttachment === 1 ? "" : "s"}
+                      {" · "}
+                      <span className="text-amber-600 dark:text-amber-400 font-medium">
+                        {needsAttachmentFilter ? "Clear filter" : "Click to filter"}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                    <Paperclip className="w-5 h-5" />
+                  </div>
+                </CardContent>
+              </Card>
+            </button>
+          </div>
+
+          {/* 0-Invoice & Excluded Scope Strip (Pre-2021 / No Renewal) */}
+          {(zeroInvoiceCounts.totalZero > 0 || (effectiveInvoiceStats.noRenewalCount ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-border/60 bg-card/60 text-[11px]">
+              <span className="font-semibold text-muted-foreground">0-Invoice / Excluded Breakdown:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setInvoiceCoverageFilter(prev => prev === "ZERO_PRE_2021" ? "ALL" : "ZERO_PRE_2021");
+                  setPage(1);
+                }}
+                title="Accounts whose workspace renewal is before 2021 (legacy pre-2021 invoices are not in Zoho Books / won't come)"
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer",
+                  invoiceCoverageFilter === "ZERO_PRE_2021"
+                    ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 font-semibold"
+                    : "bg-surface-2 text-muted-foreground border-border/70 hover:text-foreground"
+                )}
+              >
+                <span>Pre-2021 Renewal (0 Inv): <strong>{zeroInvoiceCounts.pre2021}</strong></span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInvoiceCoverageFilter(prev => prev === "ZERO_NO_RENEWAL" ? "ALL" : "ZERO_NO_RENEWAL");
+                  setPage(1);
+                }}
+                title="Portal Admin, Distributor, or accounts without a renewal date (no invoices expected)"
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer",
+                  invoiceCoverageFilter === "ZERO_NO_RENEWAL"
+                    ? "bg-primary/15 text-primary border-primary/40 font-semibold"
+                    : "bg-surface-2 text-muted-foreground border-border/70 hover:text-foreground"
+                )}
+              >
+                <span>No Renewal / Admin (0 Inv): <strong>{zeroInvoiceCounts.noRenewal}</strong></span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInvoiceCoverageFilter(prev => prev === "ZERO_2021_PLUS" ? "ALL" : "ZERO_2021_PLUS");
+                  setPage(1);
+                }}
+                title="Active 2021+ renewal accounts that currently have 0 invoices recorded"
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer",
+                  invoiceCoverageFilter === "ZERO_2021_PLUS"
+                    ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40 font-semibold"
+                    : "bg-surface-2 text-muted-foreground border-border/70 hover:text-foreground"
+                )}
+              >
+                <span>2021+ With 0 Invoices: <strong>{zeroInvoiceCounts.active2021Plus}</strong></span>
+              </button>
+              {(effectiveInvoiceStats.noRenewalCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/invoices?renewalYear=NONE")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border/70 bg-surface-2 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors cursor-pointer ml-auto"
+                  title="Open Invoices page filtered to invoices with No Renewal Date"
+                >
+                  <span>Invoices w/o Renewal Date: <strong>{effectiveInvoiceStats.noRenewalCount}</strong> →</span>
+                </button>
+              )}
+              <span className="text-muted-foreground/80">
+                · Pre-2021 invoices in DB: <strong>{effectiveInvoiceStats.pre2021Count ?? 0}</strong>
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -985,6 +1121,22 @@ export default function UsersPage() {
                 <Paperclip className="w-3.5 h-3.5" />
                 <span>Needs Attach ({effectiveInvoiceStats.usersMissingAttachment})</span>
               </Button>
+            )}
+
+            {canViewInvoices && (
+              <select
+                value={invoiceCoverageFilter}
+                onChange={e => { setInvoiceCoverageFilter(e.target.value as InvoiceCoverageFilter); setPage(1); }}
+                aria-label="Filter by invoice coverage"
+                className="px-3 h-8 rounded-md bg-surface-2 border border-border/60 text-xs text-foreground appearance-none min-w-[140px] focus:outline-none"
+              >
+                <option value="ALL">All Invoice Coverage</option>
+                <option value="HAS_INVOICES">Has Invoices</option>
+                <option value="ZERO_ALL">0 Invoices (All)</option>
+                <option value="ZERO_PRE_2021">0 Inv · Pre-2021 (Legacy)</option>
+                <option value="ZERO_NO_RENEWAL">0 Inv · No Renewal / Admin</option>
+                <option value="ZERO_2021_PLUS">0 Inv · 2021+ Renewal</option>
+              </select>
             )}
 
             {acctUi.showSourceFilter !== false && (
@@ -1062,7 +1214,7 @@ export default function UsersPage() {
             <tbody>
               {paginated.length === 0 ? (
                 <EmptyState
-                  filtered={!!(search || roleFilter || statusFilter !== "ALL" || needsAttachmentFilter)}
+                  filtered={!!(search || roleFilter || statusFilter !== "ALL" || needsAttachmentFilter || invoiceCoverageFilter !== "ALL")}
                   colSpan={tableColSpan}
                 />
               ) : (
@@ -1233,18 +1385,27 @@ export default function UsersPage() {
                         const invTotal = user.invoicesTotal ?? 0;
                         const invAttached = user.invoicesAttached ?? 0;
                         const invMissing = user.invoicesMissing ?? 0;
+                        const zeroCat = invTotal === 0 ? getZeroInvoiceCategory(user) : null;
                         return (
                           <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                             <button
                               type="button"
                               onClick={() => setUserTransactionsModal(user)}
-                              title="Click to view invoices & attach PDFs"
+                              title={
+                                zeroCat === "PRE_2021"
+                                  ? "Pre-2021 renewal — historical pre-2021 invoices are not in Zoho Books"
+                                  : zeroCat === "NO_RENEWAL"
+                                  ? "No renewal date / portal admin or distributor — no invoices expected"
+                                  : "Click to view invoices & attach PDFs"
+                              }
                               className={cn(
                                 "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors font-medium text-xs cursor-pointer",
                                 invMissing > 0
                                   ? "border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300"
                                   : invTotal > 0
                                   ? "border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                  : zeroCat === "PRE_2021"
+                                  ? "border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/15 text-amber-700/80 dark:text-amber-300/80"
                                   : "border-border/80 bg-surface-2 hover:bg-surface-3 text-muted-foreground hover:text-foreground"
                               )}
                             >
@@ -1259,6 +1420,16 @@ export default function UsersPage() {
                                   ) : (
                                     <span className="text-[11px] opacity-85">attached</span>
                                   )}
+                                </>
+                              ) : zeroCat === "PRE_2021" ? (
+                                <>
+                                  <ReceiptText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>0 Inv · Pre-2021</span>
+                                </>
+                              ) : zeroCat === "NO_RENEWAL" ? (
+                                <>
+                                  <ReceiptText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>0 Inv · No Renewal</span>
                                 </>
                               ) : (
                                 <>
