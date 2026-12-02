@@ -7,6 +7,8 @@ export interface InvoiceGapYearEntry {
   dateInvoices: string[];
   renewalCount: number;
   renewalInvoices: string[];
+  coveredCount?: number;
+  coveredInvoices?: string[];
 }
 
 export interface InvoiceGapUserRow {
@@ -36,7 +38,7 @@ export interface InvoiceGapsResponse {
   users: InvoiceGapUserRow[];
 }
 
-export type YearCellKind = "exist" | "gap" | "not_exist";
+export type YearCellKind = "exist" | "covered" | "gap" | "not_exist";
 
 export interface EvaluatedYearCell {
   year: number;
@@ -50,9 +52,44 @@ export interface EvaluatedGapUser {
   user: InvoiceGapUserRow;
   startYear: number | null;
   gapYears: number[];
+  gapMonths: number;
+  gapDisplay: string;
   notExistYears: number[];
   existYears: number[];
   cells: EvaluatedYearCell[];
+}
+
+export function computeGapMonths(
+  user: Pick<InvoiceGapUserRow, "maxRenewalDate" | "maxInvoiceDate" | "currentRenewalDate">,
+  referenceToday: Date = new Date()
+): number {
+  const raw = user.maxRenewalDate || user.maxInvoiceDate || user.currentRenewalDate || null;
+  if (!raw) return 0;
+  const datePart = String(raw).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+  if (!m) return 0;
+
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const target = new Date(Date.UTC(y, mo - 1, d));
+  const todayUtc = new Date(
+    Date.UTC(referenceToday.getUTCFullYear(), referenceToday.getUTCMonth(), referenceToday.getUTCDate())
+  );
+  if (target >= todayUtc) return 0;
+
+  let months = (todayUtc.getUTCFullYear() - y) * 12 + (todayUtc.getUTCMonth() + 1 - mo);
+  if (todayUtc.getUTCDate() < d) {
+    months = Math.max(0, months - 1);
+  }
+  return Math.max(0, months);
+}
+
+export function formatGapSummary(gapYearCount: number, gapMonths: number): string {
+  if (gapYearCount === 0 && gapMonths === 0) return "0";
+  const monthText = `${gapMonths} ${gapMonths === 1 ? "month" : "months"}`;
+  if (gapYearCount === 0) return `0 (${monthText})`;
+  return `${gapYearCount} ${gapYearCount === 1 ? "yr" : "yrs"} (${monthText})`;
 }
 
 function uniqueStrings(list: string[]): string[] {
@@ -83,7 +120,8 @@ export function getUserStartYearForBasis(user: InvoiceGapUserRow, basis: GapBasi
 export function evaluateUserGaps(
   user: InvoiceGapUserRow,
   years: number[],
-  basis: GapBasis
+  basis: GapBasis,
+  referenceToday: Date = new Date()
 ): EvaluatedGapUser {
   const startYear = getUserStartYearForBasis(user, basis);
   const gapYears: number[] = [];
@@ -122,6 +160,18 @@ export function evaluateUserGaps(
       };
     }
 
+    const coveredCount = entry?.coveredCount || 0;
+    if (coveredCount > 0) {
+      existYears.push(yr);
+      return {
+        year: yr,
+        kind: "covered",
+        count: coveredCount,
+        invoiceNumbers: entry?.coveredInvoices || [],
+        label: "Covered",
+      };
+    }
+
     if (startYear !== null && yr >= startYear) {
       gapYears.push(yr);
       return {
@@ -143,10 +193,15 @@ export function evaluateUserGaps(
     };
   });
 
+  const gapMonths = computeGapMonths(user, referenceToday);
+  const gapDisplay = formatGapSummary(gapYears.length, gapMonths);
+
   return {
     user,
     startYear,
     gapYears,
+    gapMonths,
+    gapDisplay,
     notExistYears,
     existYears,
     cells,
@@ -167,6 +222,8 @@ export function buildInvoiceGapsSingleSheetExport(
     "Total Invoices",
     "Current Renewal Date",
     "Gap Years Count",
+    "Gap Months",
+    "Gap Summary",
     "Gap Years",
     ...years.map((y) => String(y)),
   ];
@@ -183,11 +240,13 @@ export function buildInvoiceGapsSingleSheetExport(
       { value: u.totalInvoices, style: "number" },
       { value: u.currentRenewalDate ? String(u.currentRenewalDate).slice(0, 10) : "", style: "default" },
       { value: ev.gapYears.length, style: ev.gapYears.length > 0 ? "gap" : "exist" },
+      { value: ev.gapMonths, style: ev.gapMonths > 0 ? "gap" : "exist" },
+      { value: ev.gapDisplay, style: ev.gapYears.length > 0 || ev.gapMonths > 0 ? "gap" : "exist" },
       { value: ev.gapYears.join(", "), style: ev.gapYears.length > 0 ? "gap" : "default" },
     ];
 
     const yearCols: XlsxCellInput[] = ev.cells.map((cell) => {
-      if (cell.kind === "exist") {
+      if (cell.kind === "exist" || cell.kind === "covered") {
         return { value: cell.label, style: "exist" };
       }
       if (cell.kind === "gap") {

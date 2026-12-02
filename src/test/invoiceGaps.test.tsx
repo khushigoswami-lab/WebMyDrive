@@ -56,22 +56,53 @@ const COMPLETE_USER: InvoiceGapUserRow = {
   },
 };
 
+const MULTI_YEAR_USER: InvoiceGapUserRow = {
+  userId: 249,
+  name: "Micronics Technologies",
+  companyName: "Micronics Technologies",
+  email: "micronics@example.com",
+  wsStatus: "ACTIVE",
+  currentRenewalDate: "2026-05-18",
+  maxRenewalDate: "2026-05-18",
+  maxInvoiceDate: "2024-06-04",
+  totalInvoices: 1,
+  minInvoiceYear: 2024,
+  minRenewalYear: 2026,
+  years: {
+    "2024": { dateCount: 1, dateInvoices: ["2024-2025/000082"], renewalCount: 0, renewalInvoices: [] },
+    "2025": { dateCount: 0, dateInvoices: [], renewalCount: 0, renewalInvoices: [], coveredCount: 1, coveredInvoices: ["2024-2025/000082"] },
+    "2026": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["2024-2025/000082"] },
+  },
+};
+
 describe("invoiceGaps utility & single-tab XLSX export", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("classifies Exist, GAP, and Not Exist properly under either and renewal_date bases", () => {
-    const evEither = evaluateUserGaps(SAMPLE_GAP_USER, YEARS, "either");
+  it("classifies Exist, Covered (multi-year), GAP, and Not Exist properly and computes gap months", () => {
+    const refToday = new Date(Date.UTC(2026, 11, 2)); // 2026-12-02
+    const evEither = evaluateUserGaps(SAMPLE_GAP_USER, YEARS, "either", refToday);
     expect(evEither.startYear).toBe(2022);
     expect(evEither.notExistYears).toEqual([2015, 2016, 2017, 2018, 2019, 2020, 2021]);
     expect(evEither.existYears).toEqual([2022, 2023, 2024, 2025]);
     expect(evEither.gapYears).toEqual([2026]);
+    expect(evEither.gapMonths).toBe(15);
+    expect(evEither.gapDisplay).toBe("1 yr (15 months)");
 
-    const evComplete = evaluateUserGaps(COMPLETE_USER, YEARS, "either");
+    const evComplete = evaluateUserGaps(COMPLETE_USER, YEARS, "either", refToday);
     expect(evComplete.gapYears).toEqual([]);
+    expect(evComplete.gapMonths).toBe(0);
+    expect(evComplete.gapDisplay).toBe("0");
 
-    const evDateOnly = evaluateUserGaps(COMPLETE_USER, YEARS, "invoice_date");
+    const evMultiYear = evaluateUserGaps(MULTI_YEAR_USER, YEARS, "either", refToday);
+    expect(evMultiYear.gapYears).toEqual([]);
+    expect(evMultiYear.cells.find((c) => c.year === 2025)?.kind).toBe("covered");
+    expect(evMultiYear.cells.find((c) => c.year === 2025)?.label).toBe("Covered");
+    expect(evMultiYear.gapMonths).toBe(6);
+    expect(evMultiYear.gapDisplay).toBe("0 (6 months)");
+
+    const evDateOnly = evaluateUserGaps(COMPLETE_USER, YEARS, "invoice_date", refToday);
     expect(evDateOnly.gapYears).toEqual([2023]);
   });
 

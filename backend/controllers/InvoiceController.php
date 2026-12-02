@@ -339,13 +339,14 @@ class InvoiceController
             $byUser[$uid] = [
                 'date' => [],
                 'renewal' => [],
+                'covered' => [],
             ];
         }
 
         if (!empty($userIds)) {
             $placeholders = implode(',', array_map('intval', $userIds));
             $invoiceRows = Database::query(
-                "SELECT id, userId, invoiceNumber, invoiceDate, renewalDate
+                "SELECT id, userId, invoiceNumber, invoiceDate, renewalDate, expiryDate
                  FROM `invoices`
                  WHERE userId IN ($placeholders)
                  ORDER BY invoiceDate ASC, id ASC"
@@ -357,8 +358,10 @@ class InvoiceController
                 $invNo = trim((string) ($inv['invoiceNumber'] ?? ('#' . $inv['id'])));
 
                 $dStr = (string) ($inv['invoiceDate'] ?? '');
+                $dYr = null;
                 if (preg_match('/^(\d{4})/', $dStr, $m)) {
                     $yr = (int) $m[1];
+                    $dYr = $yr;
                     if ($yr >= $fromYear && $yr <= $toYear) {
                         if (!isset($byUser[$uid]['date'][$yr])) {
                             $byUser[$uid]['date'][$yr] = ['count' => 0, 'invoiceNumbers' => []];
@@ -368,15 +371,31 @@ class InvoiceController
                     }
                 }
 
-                $rStr = (string) ($inv['renewalDate'] ?? '');
+                $rStr = (string) ($inv['renewalDate'] ?: ($inv['expiryDate'] ?? ''));
+                $rYr = null;
                 if (preg_match('/^(\d{4})/', $rStr, $m)) {
                     $yr = (int) $m[1];
+                    $rYr = $yr;
                     if ($yr >= $fromYear && $yr <= $toYear) {
                         if (!isset($byUser[$uid]['renewal'][$yr])) {
                             $byUser[$uid]['renewal'][$yr] = ['count' => 0, 'invoiceNumbers' => []];
                         }
                         $byUser[$uid]['renewal'][$yr]['count']++;
                         $byUser[$uid]['renewal'][$yr]['invoiceNumbers'][] = $invNo;
+                    }
+                }
+
+                // Multi-year coverage: if an invoice spans across intermediate years (e.g. 2024 -> 2026),
+                // every intermediate year is covered by that multi-year payment and is NOT a gap.
+                if ($dYr !== null && $rYr !== null && $rYr - $dYr >= 2) {
+                    $spanStart = max($fromYear, $dYr + 1);
+                    $spanEnd = min($toYear, $rYr - 1);
+                    for ($cy = $spanStart; $cy <= $spanEnd; $cy++) {
+                        if (!isset($byUser[$uid]['covered'][$cy])) {
+                            $byUser[$uid]['covered'][$cy] = ['count' => 0, 'invoiceNumbers' => []];
+                        }
+                        $byUser[$uid]['covered'][$cy]['count']++;
+                        $byUser[$uid]['covered'][$cy]['invoiceNumbers'][] = $invNo;
                     }
                 }
             }
@@ -396,12 +415,15 @@ class InvoiceController
             foreach ($years as $yr) {
                 $dEntry = $byUser[$uid]['date'][$yr] ?? null;
                 $rEntry = $byUser[$uid]['renewal'][$yr] ?? null;
-                if ($dEntry !== null || $rEntry !== null) {
+                $cEntry = $byUser[$uid]['covered'][$yr] ?? null;
+                if ($dEntry !== null || $rEntry !== null || $cEntry !== null) {
                     $yearMap[(string) $yr] = [
                         'dateCount' => $dEntry['count'] ?? 0,
                         'dateInvoices' => $dEntry['invoiceNumbers'] ?? [],
                         'renewalCount' => $rEntry['count'] ?? 0,
                         'renewalInvoices' => $rEntry['invoiceNumbers'] ?? [],
+                        'coveredCount' => $cEntry['count'] ?? 0,
+                        'coveredInvoices' => $cEntry['invoiceNumbers'] ?? [],
                     ];
                 }
             }

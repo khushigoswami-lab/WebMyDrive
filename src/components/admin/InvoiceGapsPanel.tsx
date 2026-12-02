@@ -296,7 +296,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500/30 border border-emerald-500/60" />
-                Exist
+                Exist / Covered (Multi-Yr)
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block w-2.5 h-2.5 rounded-sm bg-destructive/25 border border-destructive/60" />
@@ -380,10 +380,17 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                         <TableCell className="text-center font-mono text-xs font-semibold">
                           {u.totalInvoices}
                         </TableCell>
-                        <TableCell className="text-center">
+                        <TableCell className="text-center whitespace-nowrap">
                           {ev.gapYears.length > 0 ? (
                             <Badge variant="destructive" className="text-[10px] font-mono">
-                              {ev.gapYears.length}
+                              {ev.gapDisplay}
+                            </Badge>
+                          ) : ev.gapMonths > 0 ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-mono border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10"
+                            >
+                              {ev.gapDisplay}
                             </Badge>
                           ) : (
                             <Badge
@@ -404,6 +411,17 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                                     : `${cell.count} invoice(s)`
                                 }
                                 className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap"
+                              >
+                                {cell.label}
+                              </span>
+                            ) : cell.kind === "covered" ? (
+                              <span
+                                title={
+                                  cell.invoiceNumbers.length > 0
+                                    ? `Covered by multi-year invoice: ${cell.invoiceNumbers.join(", ")}`
+                                    : "Covered by multi-year payment"
+                                }
+                                className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 whitespace-nowrap"
                               >
                                 {cell.label}
                               </span>
