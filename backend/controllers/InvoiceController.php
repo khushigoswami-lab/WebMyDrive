@@ -259,6 +259,182 @@ class InvoiceController
         ]);
     }
 
+    /**
+     * GET /api/admin/invoices/gaps
+     * Returns year-by-year (2015..current year) invoice existence & gap matrix
+     * for current active USER accounts that already have >= 1 invoice.
+     * Accounts with 0 invoices are intentionally skipped.
+     */
+    public function adminInvoiceGaps(Request $req): void
+    {
+        $currentYear = max(2026, (int) date('Y'));
+        $fromYear = max(2010, min($currentYear, (int) ($req->query['fromYear'] ?? 2015)));
+        $toYear = max($fromYear, min(2030, (int) ($req->query['toYear'] ?? $currentYear)));
+        $years = range($fromYear, $toYear);
+
+        $skippedZeroInvoiceUsers = (int) Database::scalar(
+            "SELECT COUNT(*)
+             FROM `User` u
+             LEFT JOIN (
+                 SELECT userId, COUNT(*) AS cnt
+                 FROM `invoices`
+                 WHERE userId IS NOT NULL
+                 GROUP BY userId
+             ) inv ON inv.userId = u.id
+             WHERE u.deletedAt IS NULL
+               AND COALESCE(u.isDisabled, 0) = 0
+               AND UPPER(u.role) = 'USER'
+               AND COALESCE(inv.cnt, 0) = 0"
+        );
+
+        $activeUsers = Database::query(
+            "SELECT
+                u.id AS userId,
+                u.name,
+                u.companyName,
+                u.email,
+                u.displayEmail,
+                w_agg.wsStatus,
+                w_agg.currentRenewalDate,
+                inv_agg.totalInvoices,
+                inv_agg.minInvoiceDate,
+                inv_agg.maxInvoiceDate,
+                inv_agg.minRenewalDate,
+                inv_agg.maxRenewalDate
+             FROM `User` u
+             INNER JOIN (
+                SELECT
+                    userId,
+                    COUNT(*) AS totalInvoices,
+                    MIN(invoiceDate) AS minInvoiceDate,
+                    MAX(invoiceDate) AS maxInvoiceDate,
+                    MIN(renewalDate) AS minRenewalDate,
+                    MAX(renewalDate) AS maxRenewalDate
+                FROM `invoices`
+                WHERE userId IS NOT NULL
+                GROUP BY userId
+                HAVING COUNT(*) > 0
+             ) inv_agg ON inv_agg.userId = u.id
+             LEFT JOIN (
+                SELECT
+                    userId,
+                    MAX(status) AS wsStatus,
+                    MAX(renewalDate) AS currentRenewalDate
+                FROM `Workspace`
+                GROUP BY userId
+             ) w_agg ON w_agg.userId = u.id
+             WHERE u.deletedAt IS NULL
+               AND COALESCE(u.isDisabled, 0) = 0
+               AND UPPER(u.role) = 'USER'
+             ORDER BY COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
+        );
+
+        $userIds = array_values(array_filter(array_map(
+            static fn(array $r): int => (int) ($r['userId'] ?? 0),
+            $activeUsers
+        )));
+
+        $byUser = [];
+        foreach ($userIds as $uid) {
+            $byUser[$uid] = [
+                'date' => [],
+                'renewal' => [],
+            ];
+        }
+
+        if (!empty($userIds)) {
+            $placeholders = implode(',', array_map('intval', $userIds));
+            $invoiceRows = Database::query(
+                "SELECT id, userId, invoiceNumber, invoiceDate, renewalDate
+                 FROM `invoices`
+                 WHERE userId IN ($placeholders)
+                 ORDER BY invoiceDate ASC, id ASC"
+            );
+
+            foreach ($invoiceRows as $inv) {
+                $uid = (int) ($inv['userId'] ?? 0);
+                if (!isset($byUser[$uid])) continue;
+                $invNo = trim((string) ($inv['invoiceNumber'] ?? ('#' . $inv['id'])));
+
+                $dStr = (string) ($inv['invoiceDate'] ?? '');
+                if (preg_match('/^(\d{4})/', $dStr, $m)) {
+                    $yr = (int) $m[1];
+                    if ($yr >= $fromYear && $yr <= $toYear) {
+                        if (!isset($byUser[$uid]['date'][$yr])) {
+                            $byUser[$uid]['date'][$yr] = ['count' => 0, 'invoiceNumbers' => []];
+                        }
+                        $byUser[$uid]['date'][$yr]['count']++;
+                        $byUser[$uid]['date'][$yr]['invoiceNumbers'][] = $invNo;
+                    }
+                }
+
+                $rStr = (string) ($inv['renewalDate'] ?? '');
+                if (preg_match('/^(\d{4})/', $rStr, $m)) {
+                    $yr = (int) $m[1];
+                    if ($yr >= $fromYear && $yr <= $toYear) {
+                        if (!isset($byUser[$uid]['renewal'][$yr])) {
+                            $byUser[$uid]['renewal'][$yr] = ['count' => 0, 'invoiceNumbers' => []];
+                        }
+                        $byUser[$uid]['renewal'][$yr]['count']++;
+                        $byUser[$uid]['renewal'][$yr]['invoiceNumbers'][] = $invNo;
+                    }
+                }
+            }
+        }
+
+        $resultUsers = [];
+        foreach ($activeUsers as $u) {
+            $uid = (int) $u['userId'];
+            $minInvYear = (!empty($u['minInvoiceDate']) && preg_match('/^(\d{4})/', (string) $u['minInvoiceDate'], $m))
+                ? (int) $m[1]
+                : null;
+            $minRenYear = (!empty($u['minRenewalDate']) && preg_match('/^(\d{4})/', (string) $u['minRenewalDate'], $m))
+                ? (int) $m[1]
+                : null;
+
+            $yearMap = [];
+            foreach ($years as $yr) {
+                $dEntry = $byUser[$uid]['date'][$yr] ?? null;
+                $rEntry = $byUser[$uid]['renewal'][$yr] ?? null;
+                if ($dEntry !== null || $rEntry !== null) {
+                    $yearMap[(string) $yr] = [
+                        'dateCount' => $dEntry['count'] ?? 0,
+                        'dateInvoices' => $dEntry['invoiceNumbers'] ?? [],
+                        'renewalCount' => $rEntry['count'] ?? 0,
+                        'renewalInvoices' => $rEntry['invoiceNumbers'] ?? [],
+                    ];
+                }
+            }
+
+            $resultUsers[] = [
+                'userId' => $uid,
+                'name' => $u['name'] ?? null,
+                'companyName' => $u['companyName'] ?? null,
+                'email' => (string) ($u['email'] ?? ''),
+                'displayEmail' => $u['displayEmail'] ?? null,
+                'wsStatus' => $u['wsStatus'] ?? null,
+                'currentRenewalDate' => $u['currentRenewalDate'] ?? null,
+                'totalInvoices' => (int) ($u['totalInvoices'] ?? 0),
+                'minInvoiceDate' => $u['minInvoiceDate'] ?? null,
+                'maxInvoiceDate' => $u['maxInvoiceDate'] ?? null,
+                'minRenewalDate' => $u['minRenewalDate'] ?? null,
+                'maxRenewalDate' => $u['maxRenewalDate'] ?? null,
+                'minInvoiceYear' => $minInvYear,
+                'minRenewalYear' => $minRenYear,
+                'years' => (object) $yearMap,
+            ];
+        }
+
+        Response::json([
+            'fromYear' => $fromYear,
+            'toYear' => $toYear,
+            'years' => $years,
+            'totalActiveWithInvoices' => count($resultUsers),
+            'skippedZeroInvoiceUsers' => $skippedZeroInvoiceUsers,
+            'users' => $resultUsers,
+        ]);
+    }
+
     public function adminListForUser(Request $req): void
     {
         $targetUserId = (int) ($req->params['userId'] ?? 0);

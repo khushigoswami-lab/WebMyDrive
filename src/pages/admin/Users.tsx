@@ -1072,6 +1072,14 @@ export default function UsersPage() {
               <span className="text-muted-foreground/80">
                 · Pre-2021 invoices in DB: <strong>{effectiveInvoiceStats.pre2021Count ?? 0}</strong>
               </span>
+              <button
+                type="button"
+                onClick={() => navigate("/admin/invoices?tab=gaps")}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 font-semibold transition-colors cursor-pointer"
+                title="View year-by-year (2015–2026) invoice gaps for active users and export 1-tab Excel"
+              >
+                <span>Invoice Gaps (2015–2026) →</span>
+              </button>
             </div>
           )}
         </div>

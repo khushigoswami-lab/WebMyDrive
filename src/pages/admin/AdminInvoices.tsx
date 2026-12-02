@@ -18,6 +18,7 @@ import {
     AlertTriangle,
     Paperclip,
     Calendar,
+    CalendarRange,
     Layers
 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,6 +46,7 @@ import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
+import InvoiceGapsPanel from "@/components/admin/InvoiceGapsPanel";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { usePortalUiConfig } from "@/contexts/PortalUiConfigContext";
 import { useUser } from "@/contexts/UserContext";
@@ -175,6 +177,10 @@ export default function AdminInvoices() {
     const showActionsCol = canEditInvoice || canDeleteInvoice;
 
     // Master data
+    const [activeTab, setActiveTab] = useState<"invoices" | "gaps">(() => {
+        if (typeof window === "undefined") return "invoices";
+        return new URLSearchParams(window.location.search).get("tab") === "gaps" ? "gaps" : "invoices";
+    });
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [loading, setLoading] = useState(true);
     const [total, setTotal] = useState(0);
@@ -839,6 +845,44 @@ export default function AdminInvoices() {
                 </div>
             </div>
 
+            {/* Mode Switcher */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
+                <button
+                    type="button"
+                    onClick={() => setActiveTab("invoices")}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        activeTab === "invoices"
+                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                            : "bg-card text-muted-foreground border-border hover:text-foreground"
+                    }`}
+                >
+                    <Receipt className="w-3.5 h-3.5" />
+                    All Invoices
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab("gaps")}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        activeTab === "gaps"
+                            ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                            : "bg-card text-muted-foreground border-border hover:text-foreground"
+                    }`}
+                >
+                    <CalendarRange className="w-3.5 h-3.5" />
+                    Invoice Gaps (2015–2026)
+                </button>
+            </div>
+
+            {activeTab === "gaps" ? (
+                <InvoiceGapsPanel
+                    onSelectUser={(user) => {
+                        setSelectedFilterUser(user);
+                        setActiveTab("invoices");
+                        setPage(1);
+                    }}
+                />
+            ) : (
+            <>
             {/* CSV Import Summary / Error Alert */}
             {csvImportResult && (
                 <div
@@ -1572,6 +1616,8 @@ export default function AdminInvoices() {
                     )}
                 </CardContent>
             </Card>
+            </>
+            )}
 
             {/* Create / Edit Invoice Dialog */}
             <Dialog open={modalOpen} onOpenChange={setModalOpen}>
