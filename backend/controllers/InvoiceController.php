@@ -261,19 +261,26 @@ class InvoiceController
 
     /**
      * GET /api/admin/invoices/gaps
-     * Returns year-by-year (2015..current year) invoice existence & gap matrix
-     * for current active USER accounts that already have >= 1 invoice.
-     * Accounts with 0 invoices are intentionally skipped.
+     * Returns year-by-year (2020..current year) invoice existence & gap matrix
+     * for current active USER accounts that already have >= 1 invoice, plus
+     * active USER accounts with 0 invoices for optional filtering.
      */
     public function adminInvoiceGaps(Request $req): void
     {
         $currentYear = max(2026, (int) date('Y'));
-        $fromYear = max(2010, min($currentYear, (int) ($req->query['fromYear'] ?? 2015)));
+        $fromYear = max(2010, min($currentYear, (int) ($req->query['fromYear'] ?? 2020)));
         $toYear = max($fromYear, min(2030, (int) ($req->query['toYear'] ?? $currentYear)));
         $years = range($fromYear, $toYear);
 
-        $skippedZeroInvoiceUsers = (int) Database::scalar(
-            "SELECT COUNT(*)
+        $zeroInvoiceUsersRaw = Database::query(
+            "SELECT
+                u.id AS userId,
+                u.name,
+                u.companyName,
+                u.email,
+                u.displayEmail,
+                w_agg.wsStatus,
+                w_agg.currentRenewalDate
              FROM `User` u
              LEFT JOIN (
                  SELECT userId, COUNT(*) AS cnt
@@ -281,11 +288,38 @@ class InvoiceController
                  WHERE userId IS NOT NULL
                  GROUP BY userId
              ) inv ON inv.userId = u.id
+             LEFT JOIN (
+                 SELECT
+                     userId,
+                     MAX(status) AS wsStatus,
+                     MAX(renewalDate) AS currentRenewalDate
+                 FROM `Workspace`
+                 GROUP BY userId
+             ) w_agg ON w_agg.userId = u.id
              WHERE u.deletedAt IS NULL
                AND COALESCE(u.isDisabled, 0) = 0
                AND UPPER(u.role) = 'USER'
-               AND COALESCE(inv.cnt, 0) = 0"
+               AND COALESCE(inv.cnt, 0) = 0
+             ORDER BY COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
         );
+        $zeroInvoiceUsers = array_map(static fn(array $u): array => [
+            'userId' => (int) ($u['userId'] ?? 0),
+            'name' => $u['name'] ?? null,
+            'companyName' => $u['companyName'] ?? null,
+            'email' => (string) ($u['email'] ?? ''),
+            'displayEmail' => $u['displayEmail'] ?? null,
+            'wsStatus' => $u['wsStatus'] ?? null,
+            'currentRenewalDate' => $u['currentRenewalDate'] ?? null,
+            'totalInvoices' => 0,
+            'minInvoiceDate' => null,
+            'maxInvoiceDate' => null,
+            'minRenewalDate' => null,
+            'maxRenewalDate' => null,
+            'minInvoiceYear' => null,
+            'minRenewalYear' => null,
+            'years' => (object) [],
+        ], $zeroInvoiceUsersRaw);
+        $skippedZeroInvoiceUsers = count($zeroInvoiceUsers);
 
         $activeUsers = Database::query(
             "SELECT
@@ -454,6 +488,7 @@ class InvoiceController
             'totalActiveWithInvoices' => count($resultUsers),
             'skippedZeroInvoiceUsers' => $skippedZeroInvoiceUsers,
             'users' => $resultUsers,
+            'zeroInvoiceUsers' => $zeroInvoiceUsers,
         ]);
     }
 

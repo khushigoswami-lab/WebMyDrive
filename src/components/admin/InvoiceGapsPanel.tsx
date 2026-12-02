@@ -52,12 +52,12 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [basis, setBasis] = useState<GapBasis>("either");
-  const [onlyWithGaps, setOnlyWithGaps] = useState(false);
+  const [viewFilter, setViewFilter] = useState<"with_invoices" | "only_gaps" | "no_invoices">("with_invoices");
 
   const fetchGaps = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get("/admin/invoices/gaps", { fromYear: "2015" });
+      const res = await api.get("/admin/invoices/gaps", { fromYear: "2020" });
       setData(res);
     } catch (err: any) {
       toast.error(err?.message || "Failed to load invoice gaps");
@@ -72,12 +72,17 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
 
   const years = useMemo(() => {
     if (data?.years?.length) return data.years;
-    return Array.from({ length: 12 }, (_, idx) => 2015 + idx);
+    return Array.from({ length: 7 }, (_, idx) => 2020 + idx);
   }, [data]);
 
   const evaluatedAll = useMemo(() => {
     if (!data?.users) return [];
     return data.users.map((u: InvoiceGapUserRow) => evaluateUserGaps(u, years, basis));
+  }, [data, years, basis]);
+
+  const evaluatedZero = useMemo(() => {
+    if (!data?.zeroInvoiceUsers) return [];
+    return data.zeroInvoiceUsers.map((u: InvoiceGapUserRow) => evaluateUserGaps(u, years, basis));
   }, [data, years, basis]);
 
   const summary = useMemo(() => {
@@ -94,16 +99,19 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
       usersWithGaps,
       usersComplete: Math.max(0, evaluatedAll.length - usersWithGaps),
       totalGapYears,
+      zeroInvoiceCount: data?.zeroInvoiceUsers?.length ?? data?.skippedZeroInvoiceUsers ?? 0,
     };
-  }, [evaluatedAll]);
+  }, [evaluatedAll, data]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return evaluatedAll.filter((ev) => {
-      if (onlyWithGaps && ev.gapYears.length === 0) return false;
+    const sourceList = viewFilter === "no_invoices" ? evaluatedZero : evaluatedAll;
+    return sourceList.filter((ev) => {
+      if (viewFilter === "only_gaps" && ev.gapYears.length === 0) return false;
       if (!q) return true;
       const u = ev.user;
       return (
+        String(u.userId).includes(q) ||
         (u.name || "").toLowerCase().includes(q) ||
         (u.companyName || "").toLowerCase().includes(q) ||
         (u.email || "").toLowerCase().includes(q) ||
@@ -111,7 +119,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
         ev.gapYears.some((y) => String(y).includes(q))
       );
     });
-  }, [evaluatedAll, onlyWithGaps, search]);
+  }, [evaluatedAll, evaluatedZero, viewFilter, search]);
 
   const handleExportExcel = () => {
     if (filtered.length === 0) {
@@ -119,9 +127,10 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
       return;
     }
     const { headers, rows } = buildInvoiceGapsSingleSheetExport(filtered, years);
-    const filename = `invoice_gaps_${years[0]}_${years[years.length - 1]}.xlsx`;
+    const prefix = viewFilter === "no_invoices" ? "invoices_not_made" : "invoice_gaps";
+    const filename = `${prefix}_${years[0]}_${years[years.length - 1]}.xlsx`;
     downloadSingleSheetXlsx(filename, `Invoice_Gaps_${years[0]}_${years[years.length - 1]}`, headers, rows);
-    toast.success(`Exported ${filtered.length} active users to 1-tab Excel (${filename})`);
+    toast.success(`Exported ${filtered.length} accounts to 1-tab Excel (${filename})`);
   };
 
   const activeBasisMeta = BASIS_OPTIONS.find((b) => b.value === basis) || BASIS_OPTIONS[0];
@@ -130,32 +139,45 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
     <div className="space-y-4">
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card className="border-border/60 bg-card/60 shadow-sm">
-          <CardContent className="p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Active Users Included
-              </p>
-              <h3 className="text-2xl font-bold text-foreground mt-1">{summary.totalIncluded}</h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Skipped {data?.skippedZeroInvoiceUsers ?? 0} with 0 invoices
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
-              <UsersIcon className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
         <button
           type="button"
-          onClick={() => setOnlyWithGaps((prev) => !prev)}
-          aria-pressed={onlyWithGaps}
+          onClick={() => setViewFilter("with_invoices")}
+          aria-pressed={viewFilter === "with_invoices"}
           className="text-left cursor-pointer focus:outline-none"
         >
           <Card
             className={`border-border/60 shadow-sm transition-all ${
-              onlyWithGaps
+              viewFilter === "with_invoices"
+                ? "ring-2 ring-primary border-primary/60 bg-primary/5"
+                : "bg-card/60 hover:border-primary/40"
+            }`}
+          >
+            <CardContent className="p-4 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Active Users Included
+                </p>
+                <h3 className="text-2xl font-bold text-foreground mt-1">{summary.totalIncluded}</h3>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Skipped {summary.zeroInvoiceCount} with 0 invoices
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
+                <UsersIcon className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setViewFilter((prev) => (prev === "only_gaps" ? "with_invoices" : "only_gaps"))}
+          aria-pressed={viewFilter === "only_gaps"}
+          className="text-left cursor-pointer focus:outline-none"
+        >
+          <Card
+            className={`border-border/60 shadow-sm transition-all ${
+              viewFilter === "only_gaps"
                 ? "ring-2 ring-destructive border-destructive/60 bg-destructive/10"
                 : "bg-card/60 hover:border-destructive/40 hover:bg-destructive/5"
             }`}
@@ -164,7 +186,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
               <div>
                 <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <span>Users With Gaps</span>
-                  {onlyWithGaps && (
+                  {viewFilter === "only_gaps" && (
                     <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
                       Filtered
                     </Badge>
@@ -172,7 +194,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                 </div>
                 <h3 className="text-2xl font-bold text-destructive mt-1">{summary.usersWithGaps}</h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {onlyWithGaps ? "Click to show all users" : "Click to filter gap users"}
+                  {viewFilter === "only_gaps" ? "Click to show all users" : "Click to filter gap users"}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-destructive/10 flex items-center justify-center text-destructive shrink-0">
@@ -182,40 +204,58 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
           </Card>
         </button>
 
-        <Card className="border-border/60 bg-card/60 shadow-sm">
-          <CardContent className="p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                No Gaps (Complete)
-              </p>
-              <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                {summary.usersComplete}
-              </h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Every year since start covered
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
+        <button
+          type="button"
+          onClick={() => setViewFilter((prev) => (prev === "no_invoices" ? "with_invoices" : "no_invoices"))}
+          aria-pressed={viewFilter === "no_invoices"}
+          className="text-left cursor-pointer focus:outline-none"
+        >
+          <Card
+            className={`border-border/60 shadow-sm transition-all ${
+              viewFilter === "no_invoices"
+                ? "ring-2 ring-amber-500 border-amber-500/60 bg-amber-500/10"
+                : "bg-card/60 hover:border-amber-500/40 hover:bg-amber-500/5"
+            }`}
+          >
+            <CardContent className="p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <span>Invoices Not Made</span>
+                  {viewFilter === "no_invoices" && (
+                    <Badge className="text-[10px] px-1.5 py-0 bg-amber-600 text-white">
+                      Filtered
+                    </Badge>
+                  )}
+                </div>
+                <h3 className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  {summary.zeroInvoiceCount}
+                </h3>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {viewFilter === "no_invoices" ? "Showing IDs with 0 invoices" : "Click to view 0-invoice IDs"}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                <CalendarRange className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </button>
 
         <Card className="border-border/60 bg-card/60 shadow-sm">
           <CardContent className="p-4 flex items-center justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Total Gap Years
+                Complete / Gap Years
               </p>
-              <h3 className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
-                {summary.totalGapYears}
+              <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                {summary.usersComplete}
               </h3>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Range: {years[0]} – {years[years.length - 1]}
+                {summary.totalGapYears} gap yrs · {years[0]}–{years[years.length - 1]}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-              <CalendarRange className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
             </div>
           </CardContent>
         </Card>
@@ -231,7 +271,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter active users by name, company, email, or gap year..."
+                placeholder="Filter by ID, name, company, email, or gap year..."
                 className="pl-9 h-9 text-sm"
               />
             </div>
@@ -255,16 +295,41 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                 ))}
               </div>
 
-              <Button
-                type="button"
-                variant={onlyWithGaps ? "destructive" : "outline"}
-                size="sm"
-                className="h-9 text-xs gap-1.5"
-                onClick={() => setOnlyWithGaps((prev) => !prev)}
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {onlyWithGaps ? `Only Gaps (${summary.usersWithGaps})` : "Only Gaps"}
-              </Button>
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewFilter("with_invoices")}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                    viewFilter === "with_invoices"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  With Invoices ({summary.totalIncluded})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewFilter("only_gaps")}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                    viewFilter === "only_gaps"
+                      ? "bg-destructive text-destructive-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Only Gaps ({summary.usersWithGaps})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewFilter("no_invoices")}
+                  className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                    viewFilter === "no_invoices"
+                      ? "bg-amber-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Invoices Not Made ({summary.zeroInvoiceCount})
+                </button>
+              </div>
 
               <Button
                 type="button"
@@ -337,7 +402,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                     <TableCell colSpan={4 + years.length} className="text-center py-12">
                       <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
                       <p className="text-xs text-muted-foreground mt-2">
-                        Scanning active users and 2015–{years[years.length - 1]} invoices...
+                        Scanning active users and {years[0]}–{years[years.length - 1]} invoices...
                       </p>
                     </TableCell>
                   </TableRow>
@@ -366,8 +431,9 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                             className="text-left group cursor-pointer max-w-[230px]"
                             title="Click to view this user's invoices"
                           >
-                            <div className="font-medium text-xs text-foreground group-hover:text-primary truncate">
-                              {displayName}
+                            <div className="font-medium text-xs text-foreground group-hover:text-primary truncate flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] text-muted-foreground shrink-0">#{u.userId}</span>
+                              <span className="truncate">{displayName}</span>
                             </div>
                             <div className="text-[11px] text-muted-foreground truncate">
                               {u.displayEmail || u.email}
@@ -434,10 +500,14 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                               </span>
                             ) : (
                               <span
-                                title={`Pre-start year (customer first invoice in ${ev.startYear})`}
+                                title={
+                                  u.totalInvoices === 0
+                                    ? "No invoices have been created for this ID"
+                                    : `Pre-start year (customer first invoice in ${ev.startYear})`
+                                }
                                 className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] text-muted-foreground/80 bg-muted/60 border border-border/50 whitespace-nowrap"
                               >
-                                Not Exist
+                                {cell.label}
                               </span>
                             )}
                           </TableCell>

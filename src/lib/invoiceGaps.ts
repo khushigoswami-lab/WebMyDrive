@@ -36,6 +36,7 @@ export interface InvoiceGapsResponse {
   totalActiveWithInvoices: number;
   skippedZeroInvoiceUsers: number;
   users: InvoiceGapUserRow[];
+  zeroInvoiceUsers?: InvoiceGapUserRow[];
 }
 
 export type YearCellKind = "exist" | "covered" | "gap" | "not_exist";
@@ -123,6 +124,26 @@ export function evaluateUserGaps(
   basis: GapBasis,
   referenceToday: Date = new Date()
 ): EvaluatedGapUser {
+  if ((user.totalInvoices || 0) === 0) {
+    const gapMonths = computeGapMonths(user, referenceToday);
+    return {
+      user,
+      startYear: null,
+      gapYears: [],
+      gapMonths,
+      gapDisplay: gapMonths > 0 ? `0 Inv (${gapMonths} ${gapMonths === 1 ? "month" : "months"})` : "0 Inv",
+      notExistYears: [...years],
+      existYears: [],
+      cells: years.map((yr) => ({
+        year: yr,
+        kind: "not_exist",
+        count: 0,
+        invoiceNumbers: [],
+        label: "Not Made",
+      })),
+    };
+  }
+
   const startYear = getUserStartYearForBasis(user, basis);
   const gapYears: number[] = [];
   const notExistYears: number[] = [];
@@ -252,7 +273,7 @@ export function buildInvoiceGapsSingleSheetExport(
       if (cell.kind === "gap") {
         return { value: "GAP", style: "gap" };
       }
-      return { value: "Not Exist", style: "muted" };
+      return { value: cell.label || "Not Exist", style: "muted" };
     });
 
     return [...baseCols, ...yearCols];

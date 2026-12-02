@@ -16,7 +16,7 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-const YEARS = Array.from({ length: 12 }, (_, i) => 2015 + i);
+const YEARS = Array.from({ length: 7 }, (_, i) => 2020 + i);
 
 const SAMPLE_GAP_USER: InvoiceGapUserRow = {
   userId: 170,
@@ -84,7 +84,7 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     const refToday = new Date(Date.UTC(2026, 11, 2)); // 2026-12-02
     const evEither = evaluateUserGaps(SAMPLE_GAP_USER, YEARS, "either", refToday);
     expect(evEither.startYear).toBe(2022);
-    expect(evEither.notExistYears).toEqual([2015, 2016, 2017, 2018, 2019, 2020, 2021]);
+    expect(evEither.notExistYears).toEqual([2020, 2021]);
     expect(evEither.existYears).toEqual([2022, 2023, 2024, 2025]);
     expect(evEither.gapYears).toEqual([2026]);
     expect(evEither.gapMonths).toBe(15);
@@ -111,10 +111,12 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
       evaluateUserGaps(u, YEARS, "either")
     );
     const { headers, rows } = buildInvoiceGapsSingleSheetExport(evaluated, YEARS);
-    expect(headers).toContain("2015");
+    expect(headers).not.toContain("2015");
+    expect(headers).not.toContain("2019");
+    expect(headers).toContain("2020");
     expect(headers).toContain("2026");
 
-    const bytes = buildSingleSheetXlsxBytes("Invoice_Gaps_2015_2026", headers, rows);
+    const bytes = buildSingleSheetXlsxBytes("Invoice_Gaps_2020_2026", headers, rows);
     // ZIP magic bytes PK\x03\x04
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
@@ -124,20 +126,31 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     const decoded = new TextDecoder().decode(bytes);
     expect(decoded).toContain("xl/worksheets/sheet1.xml");
     expect(decoded).not.toContain("xl/worksheets/sheet2.xml");
-    expect(decoded).toContain("Invoice_Gaps_2015_2026");
+    expect(decoded).toContain("Invoice_Gaps_2020_2026");
     expect(decoded).toContain("Adarsh Studio");
     expect(decoded).toContain(">GAP<");
     expect(decoded).toContain(">Not Exist<");
   });
 
-  it("renders InvoiceGapsPanel showing skipped zero-invoice users, gap badges, and filters", async () => {
+  it("renders InvoiceGapsPanel showing 2020-2026 columns, gap filters, and 0-invoice IDs filter", async () => {
+    const zeroUser: InvoiceGapUserRow = {
+      userId: 301,
+      name: "No Invoice Client",
+      companyName: "Zero Inv Co",
+      email: "zero@example.com",
+      wsStatus: "ACTIVE",
+      currentRenewalDate: "2020-05-01",
+      totalInvoices: 0,
+      years: {},
+    };
     const payload: InvoiceGapsResponse = {
-      fromYear: 2015,
+      fromYear: 2020,
       toYear: 2026,
       years: YEARS,
       totalActiveWithInvoices: 2,
-      skippedZeroInvoiceUsers: 45,
+      skippedZeroInvoiceUsers: 1,
       users: [SAMPLE_GAP_USER, COMPLETE_USER],
+      zeroInvoiceUsers: [zeroUser],
     };
     vi.mocked(api.get).mockResolvedValueOnce(payload);
 
@@ -147,11 +160,20 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
       expect(screen.getByText("Adarsh Studio")).toBeInTheDocument();
     });
     expect(screen.getByText("Aksh Brahmbhatt")).toBeInTheDocument();
-    expect(screen.getByText(/Skipped 45 with 0 invoices/i)).toBeInTheDocument();
+    expect(screen.queryByText("2015")).not.toBeInTheDocument();
+    expect(screen.queryByText("2019")).not.toBeInTheDocument();
+    expect(screen.getByText("2020")).toBeInTheDocument();
+    expect(screen.getByText(/Skipped 1 with 0 invoices/i)).toBeInTheDocument();
 
     // Filter to Only Gaps
-    fireEvent.click(screen.getByRole("button", { name: /Only Gaps/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Only Gaps \(1\)$/i }));
     expect(screen.getByText("Adarsh Studio")).toBeInTheDocument();
     expect(screen.queryByText("Aksh Brahmbhatt")).not.toBeInTheDocument();
+
+    // Filter to Invoices Not Made (0-invoice IDs)
+    fireEvent.click(screen.getByRole("button", { name: /^Invoices Not Made \(1\)$/i }));
+    expect(screen.getByText("Zero Inv Co")).toBeInTheDocument();
+    expect(screen.getByText("#301")).toBeInTheDocument();
+    expect(screen.queryByText("Adarsh Studio")).not.toBeInTheDocument();
   });
 });

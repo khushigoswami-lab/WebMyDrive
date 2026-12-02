@@ -1076,9 +1076,9 @@ export default function UsersPage() {
                 type="button"
                 onClick={() => navigate("/admin/invoices?tab=gaps")}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 font-semibold transition-colors cursor-pointer"
-                title="View year-by-year (2015–2026) invoice gaps for active users and export 1-tab Excel"
+                title="View year-by-year (2020–2026) invoice gaps and 0-invoice IDs and export 1-tab Excel"
               >
-                <span>Invoice Gaps (2015–2026) →</span>
+                <span>Invoice Gaps (2020–2026) →</span>
               </button>
             </div>
           )}

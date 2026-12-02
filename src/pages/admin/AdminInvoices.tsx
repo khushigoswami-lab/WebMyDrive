@@ -869,7 +869,7 @@ export default function AdminInvoices() {
                     }`}
                 >
                     <CalendarRange className="w-3.5 h-3.5" />
-                    Invoice Gaps (2015–2026)
+                    Invoice Gaps (2020–2026)
                 </button>
             </div>
 
