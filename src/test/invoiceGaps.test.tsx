@@ -148,7 +148,7 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     expect(decoded).toContain("Invoice_Gaps_2020_2026");
     expect(decoded).toContain("Adarsh Studio");
     expect(decoded).toContain(">GAP<");
-    expect(decoded).toContain(">Not Exist<");
+    expect(decoded).toContain(">Not Created<");
   });
 
   it("renders InvoiceGapsPanel showing 2020-2026 columns, gap filters, and 0-invoice IDs filter", async () => {

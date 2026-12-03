@@ -163,7 +163,7 @@ export function evaluateUserGaps(
         kind: "not_exist",
         count: 0,
         invoiceNumbers: [],
-        label: "Not Exist",
+        label: "Not Created",
       };
     });
     return {
@@ -244,7 +244,7 @@ export function evaluateUserGaps(
       kind: "not_exist",
       count: 0,
       invoiceNumbers: [],
-      label: "Not Exist",
+      label: "Not Created",
     };
   });
 
@@ -309,7 +309,7 @@ export function buildInvoiceGapsSingleSheetExport(
       if (cell.kind === "gap") {
         return { value: "GAP", style: "gap" };
       }
-      return { value: cell.label || "Not Exist", style: "muted" };
+      return { value: cell.label || "Not Created", style: "muted" };
     });
 
     return [...baseCols, ...yearCols];

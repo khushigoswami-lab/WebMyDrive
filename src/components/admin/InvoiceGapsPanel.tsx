@@ -375,7 +375,7 @@ export default function InvoiceGapsPanel({
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="inline-block w-2.5 h-2.5 rounded-sm bg-muted border border-border" />
-                  Not Exist (pre-start)
+                  Not Created (before account start)
                 </span>
               </div>
             </div>
@@ -568,16 +568,20 @@ export default function InvoiceGapsPanel({
                                 </TooltipPrimitive.Portal>
                               </Tooltip>
                             ) : (
-                              <span
-                                title={
-                                  u.totalInvoices === 0
-                                    ? "No invoices have been created for this ID"
-                                    : `Pre-start year (customer first invoice in ${ev.startYear})`
-                                }
-                                className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] text-muted-foreground/80 bg-muted/60 border border-border/50 whitespace-nowrap"
-                              >
-                                {cell.label}
-                              </span>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[10px] text-muted-foreground/80 bg-muted/60 border border-border/50 whitespace-nowrap cursor-help">
+                                    {cell.label}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipPrimitive.Portal>
+                                  <TooltipContent className="max-w-xs text-xs z-[100]">
+                                    {ev.startYear
+                                      ? `Account was not created yet in ${cell.year} (started in ${ev.startYear})`
+                                      : `Account was not created yet in ${cell.year}`}
+                                  </TooltipContent>
+                                </TooltipPrimitive.Portal>
+                              </Tooltip>
                             )}
                           </TableCell>
                         ))}
