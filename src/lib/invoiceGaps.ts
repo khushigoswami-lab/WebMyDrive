@@ -17,6 +17,7 @@ export interface InvoiceGapUserRow {
   companyName?: string | null;
   email: string;
   displayEmail?: string | null;
+  createdAt?: string | null;
   wsStatus?: string | null;
   currentRenewalDate?: string | null;
   totalInvoices: number;
@@ -238,6 +239,7 @@ export function buildInvoiceGapsSingleSheetExport(
     "Name",
     "Company Name",
     "Email",
+    "Created Date",
     "Workspace Status",
     "Start Year",
     "Total Invoices",
@@ -256,6 +258,7 @@ export function buildInvoiceGapsSingleSheetExport(
       { value: u.name || "", style: "default" },
       { value: u.companyName || "", style: "default" },
       { value: u.displayEmail || u.email || "", style: "default" },
+      { value: u.createdAt ? String(u.createdAt).slice(0, 10) : "", style: "default" },
       { value: u.wsStatus || "ACTIVE", style: "default" },
       { value: ev.startYear ?? "", style: ev.startYear ? "number" : "default" },
       { value: u.totalInvoices, style: "number" },

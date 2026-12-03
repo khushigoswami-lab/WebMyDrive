@@ -142,6 +142,7 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
       name: "No Invoice Client",
       companyName: "Zero Inv Co",
       email: "zero@example.com",
+      createdAt: "2026-09-18 15:53:35",
       wsStatus: "ACTIVE",
       currentRenewalDate: "2020-05-01",
       totalInvoices: 0,
@@ -178,6 +179,7 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Invoices Not Made \(1\)$/i }));
     expect(screen.getByText("Zero Inv Co")).toBeInTheDocument();
     expect(screen.getByText("#301")).toBeInTheDocument();
+    expect(screen.getByText("2026-09-18")).toBeInTheDocument();
     expect(screen.queryByText("Adarsh Studio")).not.toBeInTheDocument();
   });
 });

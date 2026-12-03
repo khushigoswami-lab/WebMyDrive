@@ -279,6 +279,7 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                u.createdAt AS createdAt,
                 w_agg.wsStatus,
                 w_agg.currentRenewalDate
              FROM `User` u
@@ -308,6 +309,7 @@ class InvoiceController
             'companyName' => $u['companyName'] ?? null,
             'email' => (string) ($u['email'] ?? ''),
             'displayEmail' => $u['displayEmail'] ?? null,
+            'createdAt' => $u['createdAt'] ?? null,
             'wsStatus' => $u['wsStatus'] ?? null,
             'currentRenewalDate' => $u['currentRenewalDate'] ?? null,
             'totalInvoices' => 0,
@@ -328,6 +330,7 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                u.createdAt AS createdAt,
                 w_agg.wsStatus,
                 w_agg.currentRenewalDate,
                 inv_agg.totalInvoices,
@@ -497,6 +500,7 @@ class InvoiceController
                 'companyName' => $u['companyName'] ?? null,
                 'email' => (string) ($u['email'] ?? ''),
                 'displayEmail' => $u['displayEmail'] ?? null,
+                'createdAt' => $u['createdAt'] ?? null,
                 'wsStatus' => $u['wsStatus'] ?? null,
                 'currentRenewalDate' => $u['currentRenewalDate'] ?? null,
                 'totalInvoices' => (int) ($u['totalInvoices'] ?? 0),

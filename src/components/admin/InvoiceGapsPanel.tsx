@@ -386,6 +386,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                   <TableHead className="sticky left-0 z-10 bg-muted/95 backdrop-blur min-w-[240px] border-r border-border/60">
                     Active Customer ({filtered.length})
                   </TableHead>
+                  <TableHead className="text-center whitespace-nowrap">Created Date</TableHead>
                   <TableHead className="text-center whitespace-nowrap">Start</TableHead>
                   <TableHead className="text-center whitespace-nowrap">Total Inv</TableHead>
                   <TableHead className="text-center whitespace-nowrap">Gaps</TableHead>
@@ -399,7 +400,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={4 + years.length} className="text-center py-12">
+                    <TableCell colSpan={5 + years.length} className="text-center py-12">
                       <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
                       <p className="text-xs text-muted-foreground mt-2">
                         Scanning active users and {years[0]}–{years[years.length - 1]} invoices...
@@ -408,7 +409,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4 + years.length} className="text-center py-12 text-sm text-muted-foreground">
+                    <TableCell colSpan={5 + years.length} className="text-center py-12 text-sm text-muted-foreground">
                       No active users match the current filter.
                     </TableCell>
                   </TableRow>
@@ -439,6 +440,9 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                               {u.displayEmail || u.email}
                             </div>
                           </button>
+                        </TableCell>
+                        <TableCell className="text-center font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {u.createdAt ? String(u.createdAt).slice(0, 10) : "—"}
                         </TableCell>
                         <TableCell className="text-center font-mono text-xs text-muted-foreground">
                           {ev.startYear ?? "—"}
