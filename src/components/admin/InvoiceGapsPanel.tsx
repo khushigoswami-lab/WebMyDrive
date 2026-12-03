@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { api } from "@/lib/api";
 import { downloadSingleSheetXlsx } from "@/lib/xlsxExport";
 import {
@@ -492,16 +493,18 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                                     {cell.label}
                                   </button>
                                 </TooltipTrigger>
-                                <TooltipContent className="max-w-xs text-xs">
-                                  <div className="font-semibold mb-0.5">
-                                    {cell.year} — {cell.count} {cell.count === 1 ? "Invoice" : "Invoices"}
-                                  </div>
-                                  <div className="font-mono text-[11px] text-muted-foreground">
-                                    {cell.invoiceNumbers.length > 0
-                                      ? cell.invoiceNumbers.join(", ")
-                                      : `${cell.count} invoice(s)`}
-                                  </div>
-                                </TooltipContent>
+                                <TooltipPrimitive.Portal>
+                                  <TooltipContent className="max-w-xs text-xs z-[100]">
+                                    <div className="font-semibold mb-0.5">
+                                      {cell.year} — {cell.count} {cell.count === 1 ? "Invoice" : "Invoices"}
+                                    </div>
+                                    <div className="font-mono text-[11px] text-muted-foreground">
+                                      {cell.invoiceNumbers.length > 0
+                                        ? cell.invoiceNumbers.join(", ")
+                                        : `${cell.count} invoice(s)`}
+                                    </div>
+                                  </TooltipContent>
+                                </TooltipPrimitive.Portal>
                               </Tooltip>
                             ) : cell.kind === "covered" ? (
                               <Tooltip>
@@ -510,11 +513,13 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                                     {cell.label}
                                   </span>
                                 </TooltipTrigger>
-                                <TooltipContent className="max-w-xs text-xs">
-                                  {cell.invoiceNumbers.length > 0
-                                    ? `Covered by: ${cell.invoiceNumbers.join(", ")}`
-                                    : "Covered by multi-year / active renewal"}
-                                </TooltipContent>
+                                <TooltipPrimitive.Portal>
+                                  <TooltipContent className="max-w-xs text-xs z-[100]">
+                                    {cell.invoiceNumbers.length > 0
+                                      ? `Covered by: ${cell.invoiceNumbers.join(", ")}`
+                                      : "Covered by multi-year / active renewal"}
+                                  </TooltipContent>
+                                </TooltipPrimitive.Portal>
                               </Tooltip>
                             ) : cell.kind === "gap" ? (
                               <span
