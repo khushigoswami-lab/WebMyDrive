@@ -455,12 +455,39 @@ class CsvHelper
             $bestDate = $candidateDate;
         }
 
-        if ($bestDate === null) {
+        $latestInv = Database::queryOne(
+            "SELECT id, baseAmount, gstAmount, totalAmount, renewalDate, invoiceDate
+             FROM `invoices`
+             WHERE userId = :uid
+               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED')
+               AND COALESCE(totalAmount, 0) > 0
+             ORDER BY COALESCE(renewalDate, invoiceDate) DESC, invoiceDate DESC, id DESC
+             LIMIT 1",
+            [':uid' => $userId]
+        );
+        $latestBase = 0.0;
+        if ($latestInv) {
+            $invTotal = (float) ($latestInv['totalAmount'] ?? 0);
+            $latestBase = (float) ($latestInv['baseAmount'] ?? 0);
+            if ($latestBase <= 0 && $invTotal > 0) {
+                $latestBase = round($invTotal / 1.18, 2);
+            } else {
+                $latestBase = round($latestBase, 2);
+            }
+        }
+
+        if ($bestDate === null && $latestBase <= 0) {
             return null;
         }
 
         $ws = Database::queryOne(
-            'SELECT id, renewalDate FROM `Workspace` WHERE userId = :uid ORDER BY id DESC LIMIT 1',
+            'SELECT w.id, w.renewalDate, w.baseAmountPaid, w.planId, w.billingPeriod,
+                    p.priceINR, p.priceYearlyINR, p.priceMonthlyINR
+             FROM `Workspace` w
+             LEFT JOIN "Plan" p ON p.id = w.planId
+             WHERE w.userId = :uid
+             ORDER BY w.id DESC
+             LIMIT 1',
             [':uid' => $userId]
         );
 
@@ -468,34 +495,50 @@ class CsvHelper
         $prevDate = $prevRaw !== '' ? substr($prevRaw, 0, 10) : null;
 
         if ($ws) {
-            $wsRaw  = trim((string) ($ws['renewalDate'] ?? ''));
-            $wsDate = $wsRaw !== '' ? substr($wsRaw, 0, 10) : null;
+            $setClauses = [];
+            $params = [':id' => (int) $ws['id'], ':now' => date('Y-m-d H:i:s')];
 
-            $shouldUpdate = $wsDate === null
-                || $wsDate === ''
-                || $bestDate > $wsDate
-                || ($prevDate !== null && $prevDate !== '' && $wsDate === $prevDate && $bestDate !== $wsDate);
+            if ($bestDate !== null) {
+                $wsRaw  = trim((string) ($ws['renewalDate'] ?? ''));
+                $wsDate = $wsRaw !== '' ? substr($wsRaw, 0, 10) : null;
 
-            if ($shouldUpdate) {
+                $shouldUpdateRenewal = $wsDate === null
+                    || $wsDate === ''
+                    || $bestDate > $wsDate
+                    || ($prevDate !== null && $prevDate !== '' && $wsDate === $prevDate && $bestDate !== $wsDate);
+
+                if ($shouldUpdateRenewal) {
+                    $setClauses[] = 'renewalDate = :rd';
+                    $params[':rd'] = $bestDate . ' 00:00:00';
+                }
+            }
+
+            if ($latestBase > 0) {
+                $currentPaid = $ws['baseAmountPaid'] !== null ? round((float) $ws['baseAmountPaid'], 2) : null;
+                if ($currentPaid === null || abs($currentPaid - $latestBase) > 0.01) {
+                    $setClauses[] = 'baseAmountPaid = :basePaid';
+                    $params[':basePaid'] = $latestBase;
+                }
+            }
+
+            if (!empty($setClauses)) {
+                $setClauses[] = 'updatedAt = :now';
                 Database::execute(
-                    'UPDATE `Workspace` SET renewalDate = :rd, updatedAt = :now WHERE id = :id',
-                    [
-                        ':rd'  => $bestDate . ' 00:00:00',
-                        ':now' => date('Y-m-d H:i:s'),
-                        ':id'  => (int) $ws['id'],
-                    ]
+                    'UPDATE `Workspace` SET ' . implode(', ', $setClauses) . ' WHERE id = :id',
+                    $params
                 );
             }
-        } else {
+        } elseif ($bestDate !== null) {
             $now = date('Y-m-d H:i:s');
             Database::insert(
-                'INSERT INTO `Workspace` (userId, status, renewalDate, createdAt, updatedAt)
-                 VALUES (:uid, \'ACTIVE\', :rd, :now1, :now2)',
+                'INSERT INTO `Workspace` (userId, status, renewalDate, baseAmountPaid, createdAt, updatedAt)
+                 VALUES (:uid, \'ACTIVE\', :rd, :basePaid, :now1, :now2)',
                 [
-                    ':uid'  => $userId,
-                    ':rd'   => $bestDate . ' 00:00:00',
-                    ':now1' => $now,
-                    ':now2' => $now,
+                    ':uid'      => $userId,
+                    ':rd'       => $bestDate . ' 00:00:00',
+                    ':basePaid' => $latestBase > 0 ? $latestBase : null,
+                    ':now1'     => $now,
+                    ':now2'     => $now,
                 ]
             );
         }
