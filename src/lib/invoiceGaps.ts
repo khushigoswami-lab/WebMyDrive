@@ -98,6 +98,14 @@ function uniqueStrings(list: string[]): string[] {
   return Array.from(new Set(list.filter(Boolean)));
 }
 
+function extractYear(dateStr?: string | null): number | null {
+  if (!dateStr) return null;
+  const m = /^(\d{4})/.exec(String(dateStr).trim());
+  if (!m) return null;
+  const yr = Number(m[1]);
+  return Number.isFinite(yr) && yr > 0 ? yr : null;
+}
+
 export function getUserStartYearForBasis(user: InvoiceGapUserRow, basis: GapBasis): number | null {
   const years = Object.entries(user.years || {})
     .filter(([, entry]) => {
@@ -116,6 +124,13 @@ export function getUserStartYearForBasis(user: InvoiceGapUserRow, basis: GapBasi
     if (user.minRenewalYear) years.push(user.minRenewalYear);
   }
 
+  // Anchor on Google Workspace creation year when the account was created in 2021+
+  // (e.g. created in 2025 -> 2020-2024 are Not Exist, 2025+ must have an invoice or flag GAP).
+  const createdYear = extractYear(user.createdAt);
+  if (createdYear !== null && createdYear >= 2021) {
+    years.push(createdYear);
+  }
+
   return years.length > 0 ? Math.min(...years) : null;
 }
 
@@ -125,23 +140,41 @@ export function evaluateUserGaps(
   basis: GapBasis,
   referenceToday: Date = new Date()
 ): EvaluatedGapUser {
+  const createdYear = extractYear(user.createdAt);
   if ((user.totalInvoices || 0) === 0) {
+    const startYear = createdYear !== null ? Math.max(2021, createdYear) : null;
     const gapMonths = computeGapMonths(user, referenceToday);
-    return {
-      user,
-      startYear: null,
-      gapYears: [],
-      gapMonths,
-      gapDisplay: gapMonths > 0 ? `0 Inv (${gapMonths} ${gapMonths === 1 ? "month" : "months"})` : "0 Inv",
-      notExistYears: [...years],
-      existYears: [],
-      cells: years.map((yr) => ({
+    const gapYears: number[] = [];
+    const notExistYears: number[] = [];
+    const cells: EvaluatedYearCell[] = years.map((yr) => {
+      if (startYear !== null && yr >= startYear) {
+        gapYears.push(yr);
+        return {
+          year: yr,
+          kind: "gap",
+          count: 0,
+          invoiceNumbers: [],
+          label: "GAP",
+        };
+      }
+      notExistYears.push(yr);
+      return {
         year: yr,
         kind: "not_exist",
         count: 0,
         invoiceNumbers: [],
-        label: "Not Made",
-      })),
+        label: "Not Exist",
+      };
+    });
+    return {
+      user,
+      startYear,
+      gapYears,
+      gapMonths,
+      gapDisplay: gapMonths > 0 ? `0 Inv (${gapMonths} ${gapMonths === 1 ? "month" : "months"})` : "0 Inv",
+      notExistYears,
+      existYears: [],
+      cells,
     };
   }
 

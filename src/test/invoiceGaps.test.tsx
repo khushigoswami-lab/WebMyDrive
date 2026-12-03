@@ -108,6 +108,21 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
 
     const evDateOnly = evaluateUserGaps(COMPLETE_USER, YEARS, "invoice_date", refToday);
     expect(evDateOnly.gapYears).toEqual([2023]);
+
+    // Account created in Google Workspace in 2025 with 0 invoices:
+    // 2020-2024 are Not Exist (pre-creation), 2025 & 2026 are GAPs!
+    const created2025Zero: InvoiceGapUserRow = {
+      userId: 267,
+      name: "Payal Raval",
+      email: "payal@example.com",
+      createdAt: "2025-10-10 00:00:00",
+      totalInvoices: 0,
+      years: {},
+    };
+    const ev2025Zero = evaluateUserGaps(created2025Zero, YEARS, "renewal_date", refToday);
+    expect(ev2025Zero.startYear).toBe(2025);
+    expect(ev2025Zero.notExistYears).toEqual([2020, 2021, 2022, 2023, 2024]);
+    expect(ev2025Zero.gapYears).toEqual([2025, 2026]);
   });
 
   it("builds a valid single-tab binary OOXML .xlsx file", () => {

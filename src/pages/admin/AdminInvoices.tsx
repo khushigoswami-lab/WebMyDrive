@@ -181,6 +181,7 @@ export default function AdminInvoices() {
         if (typeof window === "undefined") return "invoices";
         return new URLSearchParams(window.location.search).get("tab") === "gaps" ? "gaps" : "invoices";
     });
+    const [gapsRefreshKey, setGapsRefreshKey] = useState(0);
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [loading, setLoading] = useState(true);
     const [total, setTotal] = useState(0);
@@ -525,15 +526,38 @@ export default function AdminInvoices() {
         }
     };
 
-    const openCreate = (preselectedUser?: UserResult | null) => {
+    const openCreate = (
+        preselectedUser?: UserResult | null,
+        prefill?: { invoiceDate?: string; renewalDate?: string; notes?: string }
+    ) => {
         setEditingInvoice(null);
-        setForm({ ...emptyForm });
+        setForm({
+            ...emptyForm,
+            invoiceDate: prefill?.invoiceDate ?? emptyForm.invoiceDate,
+            renewalDate: prefill?.renewalDate ?? emptyForm.renewalDate,
+            notes: prefill?.notes ?? emptyForm.notes,
+        });
         setPdfFile(null);
         const userToSelect = preselectedUser || selectedFilterUser;
         setModalSelectedUser(userToSelect || null);
         setModalUserQuery("");
         setModalUserResults([]);
         setModalOpen(true);
+    };
+
+    const handleCreateGapInvoice = (
+        user: { id: number; name?: string | null; email: string },
+        gapYear: number,
+        createdAt?: string | null
+    ) => {
+        const mmdd = createdAt && /^\d{4}-(\d{2}-\d{2})/.test(createdAt)
+            ? createdAt.slice(5, 10)
+            : "01-01";
+        openCreate(user, {
+            invoiceDate: `${gapYear}-${mmdd}`,
+            renewalDate: `${gapYear + 1}-${mmdd}`,
+            notes: `Created for ${gapYear} billing cycle`,
+        });
     };
 
     const openEdit = (inv: Invoice) => {
@@ -618,6 +642,7 @@ export default function AdminInvoices() {
             toast.success(editingInvoice ? "Invoice updated" : "Invoice created successfully");
             setModalOpen(false);
             await fetchInvoices();
+            setGapsRefreshKey((k) => k + 1);
         } catch (e: any) {
             toast.error(e?.message || "Failed to save invoice");
         } finally {
@@ -875,11 +900,13 @@ export default function AdminInvoices() {
 
             {activeTab === "gaps" ? (
                 <InvoiceGapsPanel
+                    refreshSignal={gapsRefreshKey}
                     onSelectUser={(user) => {
                         setSelectedFilterUser(user);
                         setActiveTab("invoices");
                         setPage(1);
                     }}
+                    onCreateGapInvoice={handleCreateGapInvoice}
                 />
             ) : (
             <>
