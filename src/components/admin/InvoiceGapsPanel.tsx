@@ -31,14 +31,14 @@ interface InvoiceGapsPanelProps {
 
 const BASIS_OPTIONS: Array<{ value: GapBasis; label: string; hint: string }> = [
   {
-    value: "either",
-    label: "Invoice or Renewal",
-    hint: "Marks Exist if an invoice matches by either invoiceDate OR renewalDate in that year",
+    value: "renewal_date",
+    label: "Renewal Cycle",
+    hint: "Marks year Y paid only if covered until Y+1 (so a 2025 renewalDate means 2025 is a GAP unless renewed to 2026+)",
   },
   {
-    value: "renewal_date",
-    label: "Renewal Date",
-    hint: "Checks whether each year (2015–2026) is covered by an invoice renewalDate",
+    value: "either",
+    label: "Invoice or Renewal",
+    hint: "Marks Exist if an invoice matches by either invoiceDate OR paid renewal cycle in that year",
   },
   {
     value: "invoice_date",
@@ -51,7 +51,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
   const [data, setData] = useState<InvoiceGapsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [basis, setBasis] = useState<GapBasis>("either");
+  const [basis, setBasis] = useState<GapBasis>("renewal_date");
   const [viewFilter, setViewFilter] = useState<"with_invoices" | "only_gaps" | "no_invoices">("with_invoices");
 
   const fetchGaps = useCallback(async () => {

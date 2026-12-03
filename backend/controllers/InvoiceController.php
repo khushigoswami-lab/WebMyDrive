@@ -386,6 +386,7 @@ class InvoiceController
                  ORDER BY invoiceDate ASC, id ASC"
             );
 
+            $todayStr = date('Y-m-d');
             foreach ($invoiceRows as $inv) {
                 $uid = (int) ($inv['userId'] ?? 0);
                 if (!isset($byUser[$uid])) continue;
@@ -408,29 +409,58 @@ class InvoiceController
                 $rStr = (string) ($inv['renewalDate'] ?: ($inv['expiryDate'] ?? ''));
                 $rYr = null;
                 if (preg_match('/^(\d{4})/', $rStr, $m)) {
-                    $yr = (int) $m[1];
-                    $rYr = $yr;
-                    if ($yr >= $fromYear && $yr <= $toYear) {
-                        if (!isset($byUser[$uid]['renewal'][$yr])) {
-                            $byUser[$uid]['renewal'][$yr] = ['count' => 0, 'invoiceNumbers' => []];
-                        }
-                        $byUser[$uid]['renewal'][$yr]['count']++;
-                        $byUser[$uid]['renewal'][$yr]['invoiceNumbers'][] = $invNo;
-                    }
-                }
+                    $rYr = (int) $m[1];
+                    $rDatePart = substr($rStr, 0, 10);
 
-                // Multi-year coverage: if an invoice spans across intermediate years (e.g. 2024 -> 2026),
-                // every intermediate year is covered by that multi-year payment and is NOT a gap.
-                if ($dYr !== null && $rYr !== null && $rYr - $dYr >= 2) {
-                    $spanStart = max($fromYear, $dYr + 1);
-                    $spanEnd = min($toYear, $rYr - 1);
-                    for ($cy = $spanStart; $cy <= $spanEnd; $cy++) {
-                        if (!isset($byUser[$uid]['covered'][$cy])) {
-                            $byUser[$uid]['covered'][$cy] = ['count' => 0, 'invoiceNumbers' => []];
+                    // Annual cycle year paid by this invoice: an invoice renewing in 2025 (e.g. 2025-08-24)
+                    // paid for the 2024->2025 cycle; 2025->2026 is only paid if renewalDate is in 2026+.
+                    $cycleYr = $rYr - 1;
+                    if ($dYr !== null && $rYr - $dYr >= 2) {
+                        // Multi-year payment (e.g. 2024 -> 2026): dYr is paid, intermediate years up to rYr-1 are Covered.
+                        if ($dYr >= $fromYear && $dYr <= $toYear) {
+                            if (!isset($byUser[$uid]['renewal'][$dYr])) {
+                                $byUser[$uid]['renewal'][$dYr] = ['count' => 0, 'invoiceNumbers' => []];
+                            }
+                            $byUser[$uid]['renewal'][$dYr]['count']++;
+                            $byUser[$uid]['renewal'][$dYr]['invoiceNumbers'][] = $invNo;
                         }
-                        $byUser[$uid]['covered'][$cy]['count']++;
-                        $byUser[$uid]['covered'][$cy]['invoiceNumbers'][] = $invNo;
+                        $spanStart = max($fromYear, $dYr + 1);
+                        $spanEnd = min($toYear, $rYr - 1);
+                        for ($cy = $spanStart; $cy <= $spanEnd; $cy++) {
+                            if (!isset($byUser[$uid]['covered'][$cy])) {
+                                $byUser[$uid]['covered'][$cy] = ['count' => 0, 'invoiceNumbers' => []];
+                            }
+                            $byUser[$uid]['covered'][$cy]['count']++;
+                            $byUser[$uid]['covered'][$cy]['invoiceNumbers'][] = $invNo;
+                        }
+                    } else {
+                        if ($cycleYr >= $fromYear && $cycleYr <= $toYear) {
+                            if (!isset($byUser[$uid]['renewal'][$cycleYr])) {
+                                $byUser[$uid]['renewal'][$cycleYr] = ['count' => 0, 'invoiceNumbers' => []];
+                            }
+                            $byUser[$uid]['renewal'][$cycleYr]['count']++;
+                            $byUser[$uid]['renewal'][$cycleYr]['invoiceNumbers'][] = $invNo;
+                        }
                     }
+
+                    // If renewalDate is in the current year and still in the future (>= today),
+                    // the current year is still active / not overdue yet.
+                    if ($rYr === $currentYear && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rDatePart) && $rDatePart >= $todayStr) {
+                        if ($rYr >= $fromYear && $rYr <= $toYear) {
+                            if (!isset($byUser[$uid]['covered'][$rYr])) {
+                                $byUser[$uid]['covered'][$rYr] = ['count' => 0, 'invoiceNumbers' => []];
+                            }
+                            $byUser[$uid]['covered'][$rYr]['count']++;
+                            $byUser[$uid]['covered'][$rYr]['invoiceNumbers'][] = $invNo;
+                        }
+                    }
+                } elseif ($dYr !== null && $dYr >= $fromYear && $dYr <= $toYear) {
+                    // Fallback when no renewalDate/expiryDate is recorded on the invoice.
+                    if (!isset($byUser[$uid]['renewal'][$dYr])) {
+                        $byUser[$uid]['renewal'][$dYr] = ['count' => 0, 'invoiceNumbers' => []];
+                    }
+                    $byUser[$uid]['renewal'][$dYr]['count']++;
+                    $byUser[$uid]['renewal'][$dYr]['invoiceNumbers'][] = $invNo;
                 }
             }
         }
@@ -441,9 +471,8 @@ class InvoiceController
             $minInvYear = (!empty($u['minInvoiceDate']) && preg_match('/^(\d{4})/', (string) $u['minInvoiceDate'], $m))
                 ? (int) $m[1]
                 : null;
-            $minRenYear = (!empty($u['minRenewalDate']) && preg_match('/^(\d{4})/', (string) $u['minRenewalDate'], $m))
-                ? (int) $m[1]
-                : null;
+            $renKeys = array_keys($byUser[$uid]['renewal']);
+            $minRenYear = !empty($renKeys) ? min($renKeys) : $minInvYear;
 
             $yearMap = [];
             foreach ($years as $yr) {

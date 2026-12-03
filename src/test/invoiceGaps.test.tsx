@@ -25,14 +25,15 @@ const SAMPLE_GAP_USER: InvoiceGapUserRow = {
   email: "adarsh@example.com",
   wsStatus: "ACTIVE",
   currentRenewalDate: "2025-08-24",
+  maxRenewalDate: "2025-08-24",
+  maxInvoiceDate: "2024-09-23",
   totalInvoices: 3,
   minInvoiceYear: 2022,
-  minRenewalYear: 2023,
+  minRenewalYear: 2022,
   years: {
-    "2022": { dateCount: 1, dateInvoices: ["INV-22"], renewalCount: 0, renewalInvoices: [] },
-    "2023": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["INV-22"] },
-    "2024": { dateCount: 2, dateInvoices: ["INV-24A", "INV-24B"], renewalCount: 1, renewalInvoices: ["INV-24A"] },
-    "2025": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["INV-24B"] },
+    "2022": { dateCount: 1, dateInvoices: ["INV-22"], renewalCount: 1, renewalInvoices: ["INV-22"] },
+    "2023": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["INV-24A"] },
+    "2024": { dateCount: 2, dateInvoices: ["INV-24A", "INV-24B"], renewalCount: 1, renewalInvoices: ["INV-24B"] },
   },
 };
 
@@ -43,10 +44,13 @@ const COMPLETE_USER: InvoiceGapUserRow = {
   email: "aksh@example.com",
   wsStatus: "ACTIVE",
   currentRenewalDate: "2027-02-13",
+  maxRenewalDate: "2027-02-13",
+  maxInvoiceDate: "2026-03-16",
   totalInvoices: 7,
   minInvoiceYear: 2021,
-  minRenewalYear: 2021,
+  minRenewalYear: 2020,
   years: {
+    "2020": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["INV-20"] },
     "2021": { dateCount: 1, dateInvoices: ["INV-21"], renewalCount: 1, renewalInvoices: ["INV-21"] },
     "2022": { dateCount: 1, dateInvoices: ["INV-22"], renewalCount: 1, renewalInvoices: ["INV-22"] },
     "2023": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["INV-23"] },
@@ -67,11 +71,10 @@ const MULTI_YEAR_USER: InvoiceGapUserRow = {
   maxInvoiceDate: "2024-06-04",
   totalInvoices: 1,
   minInvoiceYear: 2024,
-  minRenewalYear: 2026,
+  minRenewalYear: 2024,
   years: {
-    "2024": { dateCount: 1, dateInvoices: ["2024-2025/000082"], renewalCount: 0, renewalInvoices: [] },
+    "2024": { dateCount: 1, dateInvoices: ["2024-2025/000082"], renewalCount: 1, renewalInvoices: ["2024-2025/000082"] },
     "2025": { dateCount: 0, dateInvoices: [], renewalCount: 0, renewalInvoices: [], coveredCount: 1, coveredInvoices: ["2024-2025/000082"] },
-    "2026": { dateCount: 0, dateInvoices: [], renewalCount: 1, renewalInvoices: ["2024-2025/000082"] },
   },
 };
 
@@ -80,27 +83,28 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     vi.clearAllMocks();
   });
 
-  it("classifies Exist, Covered (multi-year), GAP, and Not Exist properly and computes gap months", () => {
+  it("classifies Exist, Covered (multi-year), GAP (including 2025 renewal expiry), and Not Exist properly", () => {
     const refToday = new Date(Date.UTC(2026, 11, 2)); // 2026-12-02
-    const evEither = evaluateUserGaps(SAMPLE_GAP_USER, YEARS, "either", refToday);
-    expect(evEither.startYear).toBe(2022);
-    expect(evEither.notExistYears).toEqual([2020, 2021]);
-    expect(evEither.existYears).toEqual([2022, 2023, 2024, 2025]);
-    expect(evEither.gapYears).toEqual([2026]);
-    expect(evEither.gapMonths).toBe(15);
-    expect(evEither.gapDisplay).toBe("1 yr (15 months)");
+    const evRenewal = evaluateUserGaps(SAMPLE_GAP_USER, YEARS, "renewal_date", refToday);
+    expect(evRenewal.startYear).toBe(2022);
+    expect(evRenewal.notExistYears).toEqual([2020, 2021]);
+    expect(evRenewal.existYears).toEqual([2022, 2023, 2024]);
+    // renewalDate 2025-08-24 means 2025 and 2026 renewals were NOT paid -> both are GAPs!
+    expect(evRenewal.gapYears).toEqual([2025, 2026]);
+    expect(evRenewal.gapMonths).toBe(15);
+    expect(evRenewal.gapDisplay).toBe("2 yrs (15 months)");
 
-    const evComplete = evaluateUserGaps(COMPLETE_USER, YEARS, "either", refToday);
+    const evComplete = evaluateUserGaps(COMPLETE_USER, YEARS, "renewal_date", refToday);
     expect(evComplete.gapYears).toEqual([]);
     expect(evComplete.gapMonths).toBe(0);
     expect(evComplete.gapDisplay).toBe("0");
 
-    const evMultiYear = evaluateUserGaps(MULTI_YEAR_USER, YEARS, "either", refToday);
-    expect(evMultiYear.gapYears).toEqual([]);
+    const evMultiYear = evaluateUserGaps(MULTI_YEAR_USER, YEARS, "renewal_date", refToday);
     expect(evMultiYear.cells.find((c) => c.year === 2025)?.kind).toBe("covered");
     expect(evMultiYear.cells.find((c) => c.year === 2025)?.label).toBe("Covered");
+    expect(evMultiYear.gapYears).toEqual([2026]);
     expect(evMultiYear.gapMonths).toBe(6);
-    expect(evMultiYear.gapDisplay).toBe("0 (6 months)");
+    expect(evMultiYear.gapDisplay).toBe("1 yr (6 months)");
 
     const evDateOnly = evaluateUserGaps(COMPLETE_USER, YEARS, "invoice_date", refToday);
     expect(evDateOnly.gapYears).toEqual([2023]);
@@ -160,9 +164,9 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
       expect(screen.getByText("Adarsh Studio")).toBeInTheDocument();
     });
     expect(screen.getByText("Aksh Brahmbhatt")).toBeInTheDocument();
-    expect(screen.queryByText("2015")).not.toBeInTheDocument();
-    expect(screen.queryByText("2019")).not.toBeInTheDocument();
-    expect(screen.getByText("2020")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "2015" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "2019" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "2020" })).toBeInTheDocument();
     expect(screen.getByText(/Skipped 1 with 0 invoices/i)).toBeInTheDocument();
 
     // Filter to Only Gaps
