@@ -183,7 +183,7 @@ describe("invoiceGaps utility & single-tab XLSX export", () => {
     expect(screen.queryByRole("columnheader", { name: "2015" })).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "2019" })).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "2020" })).toBeInTheDocument();
-    expect(screen.getByText(/Skipped 1 with 0 invoices/i)).toBeInTheDocument();
+    expect(screen.getByText(/Of 3 total \(1 with 0 inv\)/i)).toBeInTheDocument();
 
     // Filter to Only Gaps
     fireEvent.click(screen.getByRole("button", { name: /^Only Gaps \(1\)$/i }));

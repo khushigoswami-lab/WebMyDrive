@@ -17,6 +17,7 @@ export interface InvoiceGapUserRow {
   companyName?: string | null;
   email: string;
   displayEmail?: string | null;
+  role?: string | null;
   createdAt?: string | null;
   wsStatus?: string | null;
   currentRenewalDate?: string | null;
@@ -142,8 +143,9 @@ export function evaluateUserGaps(
 ): EvaluatedGapUser {
   const createdYear = extractYear(user.createdAt);
   if ((user.totalInvoices || 0) === 0) {
-    const startYear = createdYear !== null ? Math.max(2021, createdYear) : null;
-    const gapMonths = computeGapMonths(user, referenceToday);
+    const isAdmin = String(user.role || "USER").toUpperCase() === "ADMIN";
+    const startYear = !isAdmin && createdYear !== null ? Math.max(2021, createdYear) : null;
+    const gapMonths = isAdmin ? 0 : computeGapMonths(user, referenceToday);
     const gapYears: number[] = [];
     const notExistYears: number[] = [];
     const cells: EvaluatedYearCell[] = years.map((yr) => {
@@ -163,7 +165,7 @@ export function evaluateUserGaps(
         kind: "not_exist",
         count: 0,
         invoiceNumbers: [],
-        label: "Not Created",
+        label: isAdmin ? "Admin" : "Not Created",
       };
     });
     return {
@@ -171,7 +173,11 @@ export function evaluateUserGaps(
       startYear,
       gapYears,
       gapMonths,
-      gapDisplay: gapMonths > 0 ? `0 Inv (${gapMonths} ${gapMonths === 1 ? "month" : "months"})` : "0 Inv",
+      gapDisplay: isAdmin
+        ? "Admin"
+        : gapMonths > 0
+          ? `0 Inv (${gapMonths} ${gapMonths === 1 ? "month" : "months"})`
+          : "0 Inv",
       notExistYears,
       existYears: [],
       cells,
@@ -269,6 +275,7 @@ export function buildInvoiceGapsSingleSheetExport(
 ): { headers: string[]; rows: XlsxCellInput[][] } {
   const headers = [
     "User ID",
+    "Role",
     "Name",
     "Company Name",
     "Email",
@@ -288,6 +295,7 @@ export function buildInvoiceGapsSingleSheetExport(
     const u = ev.user;
     const baseCols: XlsxCellInput[] = [
       { value: u.userId, style: "number" },
+      { value: (u.role || "USER").toUpperCase(), style: "default" },
       { value: u.name || "", style: "default" },
       { value: u.companyName || "", style: "default" },
       { value: u.displayEmail || u.email || "", style: "default" },

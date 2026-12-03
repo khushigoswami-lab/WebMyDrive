@@ -279,6 +279,7 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                UPPER(u.role) AS role,
                 COALESCE(
                     (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
                     u.createdAt
@@ -302,9 +303,9 @@ class InvoiceController
              ) w_agg ON w_agg.userId = u.id
              WHERE u.deletedAt IS NULL
                AND COALESCE(u.isDisabled, 0) = 0
-               AND UPPER(u.role) = 'USER'
+               AND UPPER(u.role) != 'SUPERADMIN'
                AND COALESCE(inv.cnt, 0) = 0
-             ORDER BY COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
+             ORDER BY UPPER(u.role) DESC, COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
         );
         $zeroInvoiceUsers = array_map(static fn(array $u): array => [
             'userId' => (int) ($u['userId'] ?? 0),
@@ -312,6 +313,7 @@ class InvoiceController
             'companyName' => $u['companyName'] ?? null,
             'email' => (string) ($u['email'] ?? ''),
             'displayEmail' => $u['displayEmail'] ?? null,
+            'role' => $u['role'] ?? 'USER',
             'createdAt' => $u['createdAt'] ?? null,
             'wsStatus' => $u['wsStatus'] ?? null,
             'currentRenewalDate' => $u['currentRenewalDate'] ?? null,
@@ -333,6 +335,7 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                UPPER(u.role) AS role,
                 COALESCE(
                     (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
                     u.createdAt
@@ -368,7 +371,7 @@ class InvoiceController
              ) w_agg ON w_agg.userId = u.id
              WHERE u.deletedAt IS NULL
                AND COALESCE(u.isDisabled, 0) = 0
-               AND UPPER(u.role) = 'USER'
+               AND UPPER(u.role) != 'SUPERADMIN'
              ORDER BY COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
         );
 
@@ -506,6 +509,7 @@ class InvoiceController
                 'companyName' => $u['companyName'] ?? null,
                 'email' => (string) ($u['email'] ?? ''),
                 'displayEmail' => $u['displayEmail'] ?? null,
+                'role' => $u['role'] ?? 'USER',
                 'createdAt' => $u['createdAt'] ?? null,
                 'wsStatus' => $u['wsStatus'] ?? null,
                 'currentRenewalDate' => $u['currentRenewalDate'] ?? null,

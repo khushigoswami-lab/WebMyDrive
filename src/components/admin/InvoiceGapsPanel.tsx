@@ -106,12 +106,19 @@ export default function InvoiceGapsPanel({
         totalGapYears += ev.gapYears.length;
       }
     }
+    const zeroAdminCount = (data?.zeroInvoiceUsers || []).filter(
+      (u) => String(u.role || "USER").toUpperCase() === "ADMIN"
+    ).length;
+    const zeroTotal = data?.zeroInvoiceUsers?.length ?? data?.skippedZeroInvoiceUsers ?? 0;
     return {
       totalIncluded: evaluatedAll.length,
       usersWithGaps,
       usersComplete: Math.max(0, evaluatedAll.length - usersWithGaps),
       totalGapYears,
-      zeroInvoiceCount: data?.zeroInvoiceUsers?.length ?? data?.skippedZeroInvoiceUsers ?? 0,
+      zeroInvoiceCount: zeroTotal,
+      zeroAdminCount,
+      zeroUserCount: Math.max(0, zeroTotal - zeroAdminCount),
+      totalAllAccounts: evaluatedAll.length + zeroTotal,
     };
   }, [evaluatedAll, data]);
 
@@ -171,7 +178,7 @@ export default function InvoiceGapsPanel({
                   </p>
                   <h3 className="text-2xl font-bold text-foreground mt-1">{summary.totalIncluded}</h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Skipped {summary.zeroInvoiceCount} with 0 invoices
+                    Of {summary.totalAllAccounts} total ({summary.zeroInvoiceCount} with 0 inv)
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -241,7 +248,7 @@ export default function InvoiceGapsPanel({
                     {summary.zeroInvoiceCount}
                   </h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {viewFilter === "no_invoices" ? "Showing IDs with 0 invoices" : "Click to view 0-invoice IDs"}
+                    {summary.zeroUserCount} users{summary.zeroAdminCount > 0 ? ` + ${summary.zeroAdminCount} admins` : ""}
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
@@ -440,6 +447,11 @@ export default function InvoiceGapsPanel({
                             >
                               <div className="font-medium text-xs text-foreground group-hover:text-primary truncate flex items-center gap-1.5">
                                 <span className="font-mono text-[10px] text-muted-foreground shrink-0">#{u.userId}</span>
+                                {String(u.role || "").toUpperCase() === "ADMIN" && (
+                                  <Badge variant="secondary" className="text-[9px] px-1 py-0 h-4 shrink-0">
+                                    ADMIN
+                                  </Badge>
+                                )}
                                 <span className="truncate">{displayName}</span>
                               </div>
                               <div className="text-[11px] text-muted-foreground truncate">
