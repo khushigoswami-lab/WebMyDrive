@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { downloadSingleSheetXlsx } from "@/lib/xlsxExport";
 import {
@@ -136,6 +137,7 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
   const activeBasisMeta = BASIS_OPTIONS.find((b) => b.value === basis) || BASIS_OPTIONS[0];
 
   return (
+    <TooltipProvider delayDuration={100}>
     <div className="space-y-4">
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -474,27 +476,46 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
                         {ev.cells.map((cell) => (
                           <TableCell key={cell.year} className="text-center px-1.5 py-2">
                             {cell.kind === "exist" ? (
-                              <span
-                                title={
-                                  cell.invoiceNumbers.length > 0
-                                    ? `Invoices: ${cell.invoiceNumbers.join(", ")}`
-                                    : `${cell.count} invoice(s)`
-                                }
-                                className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap"
-                              >
-                                {cell.label}
-                              </span>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onSelectUser?.({
+                                        id: u.userId,
+                                        name: u.companyName || u.name,
+                                        email: u.email,
+                                      })
+                                    }
+                                    className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap cursor-pointer hover:bg-emerald-500/25 transition-colors"
+                                  >
+                                    {cell.label}
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-xs text-xs">
+                                  <div className="font-semibold mb-0.5">
+                                    {cell.year} — {cell.count} {cell.count === 1 ? "Invoice" : "Invoices"}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-muted-foreground">
+                                    {cell.invoiceNumbers.length > 0
+                                      ? cell.invoiceNumbers.join(", ")
+                                      : `${cell.count} invoice(s)`}
+                                  </div>
+                                </TooltipContent>
+                              </Tooltip>
                             ) : cell.kind === "covered" ? (
-                              <span
-                                title={
-                                  cell.invoiceNumbers.length > 0
-                                    ? `Covered by multi-year invoice: ${cell.invoiceNumbers.join(", ")}`
-                                    : "Covered by multi-year payment"
-                                }
-                                className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 whitespace-nowrap"
-                              >
-                                {cell.label}
-                              </span>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 whitespace-nowrap cursor-help">
+                                    {cell.label}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-xs text-xs">
+                                  {cell.invoiceNumbers.length > 0
+                                    ? `Covered by: ${cell.invoiceNumbers.join(", ")}`
+                                    : "Covered by multi-year / active renewal"}
+                                </TooltipContent>
+                              </Tooltip>
                             ) : cell.kind === "gap" ? (
                               <span
                                 title={`Missing invoice for ${cell.year} (after ${ev.startYear} start)`}
@@ -526,5 +547,6 @@ export default function InvoiceGapsPanel({ onSelectUser }: InvoiceGapsPanelProps
         </CardContent>
       </Card>
     </div>
+    </TooltipProvider>
   );
 }
