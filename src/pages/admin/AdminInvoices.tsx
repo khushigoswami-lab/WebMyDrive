@@ -90,6 +90,9 @@ interface KpiStats {
     totalCount: number;
     totalAmount: number;
     paidAmount: number;
+    paidCount?: number;
+    nonPaidCount?: number;
+    nonPaidAmount?: number;
     zohoCount: number;
     manualCount: number;
     attachedCount: number;
@@ -423,12 +426,15 @@ export default function AdminInvoices() {
                     paidAmount: list
                         .filter((inv) => ["PAID", "ACTIVE", "COMPLETED", "SUCCESS", "SETTLED"].includes((inv.status || "").toUpperCase()))
                         .reduce((sum, inv) => sum + (Number(inv.totalAmount) || 0), 0),
+                    paidCount: list.filter((inv) => (inv.status || "").toUpperCase() === "PAID").length,
+                    nonPaidCount: list.filter((inv) => (inv.status || "").toUpperCase() !== "PAID").length,
+                    nonPaidAmount: list
+                        .filter((inv) => (inv.status || "").toUpperCase() !== "PAID")
+                        .reduce((sum, inv) => sum + (Number(inv.totalAmount) || 0), 0),
                     zohoCount: list.filter((inv) => (inv.source || "").toUpperCase() === "SYSTEM").length,
                     manualCount: list.filter((inv) => (inv.source || "").toUpperCase() !== "SYSTEM").length,
                     attachedCount: list.filter((inv) => Boolean(inv.hasAttachment)).length,
-                    missingAttachmentCount: list.filter(
-                        (inv) => (inv.source || "MANUAL").toUpperCase() !== "SYSTEM" && !inv.hasAttachment
-                    ).length,
+                    missingAttachmentCount: list.filter((inv) => !inv.hasAttachment).length,
                     pre2021Count: list.filter((inv) => {
                         const invYr = extractRenewalYear(inv.invoiceDate);
                         const renYr = extractRenewalYear(inv.renewalDate);
@@ -456,9 +462,7 @@ export default function AdminInvoices() {
                 }
                 if (data.stats) {
                     const fallbackAttached = list.filter((inv) => Boolean(inv.hasAttachment)).length;
-                    const fallbackMissing = list.filter(
-                        (inv) => (inv.source || "MANUAL").toUpperCase() !== "SYSTEM" && !inv.hasAttachment
-                    ).length;
+                    const fallbackMissing = list.filter((inv) => !inv.hasAttachment).length;
                     setStats({
                         ...data.stats,
                         attachedCount: data.stats.attachedCount ?? fallbackAttached,
@@ -1028,8 +1032,14 @@ export default function AdminInvoices() {
                             <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
                                 {formatINR(stats.paidAmount)}
                             </h3>
-                            <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5 flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Settled Payments
+                            <p className="text-xs text-emerald-600/80 dark:text-emerald-400/80 mt-0.5 flex items-center gap-1 flex-wrap">
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                <span>{stats.paidCount ?? 0} paid</span>
+                                {(stats.nonPaidCount ?? 0) > 0 && (
+                                    <span className="text-muted-foreground">
+                                        · {stats.nonPaidCount} non-paid ({formatINR(stats.nonPaidAmount ?? 0)})
+                                    </span>
+                                )}
                             </p>
                         </div>
                         <div className="w-11 h-11 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
@@ -1112,6 +1122,9 @@ export default function AdminInvoices() {
                                     <SelectContent>
                                         <SelectItem value="ALL">All</SelectItem>
                                         <SelectItem value="PAID">Paid</SelectItem>
+                                        <SelectItem value="SUSPENDED">Suspended</SelectItem>
+                                        <SelectItem value="UNPAID">Unpaid</SelectItem>
+                                        <SelectItem value="NA">NA</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>

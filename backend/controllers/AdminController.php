@@ -329,7 +329,7 @@ class AdminController
                  SELECT userId,
                         COUNT(*) AS inv_total,
                         SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END) AS inv_attached,
-                        SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END) AS inv_missing
+                        SUM(CASE WHEN pdfPath IS NULL OR pdfPath = '' THEN 1 ELSE 0 END) AS inv_missing
                  FROM `invoices`
                  GROUP BY userId
              ) inv_agg ON inv_agg.userId = u.id
@@ -491,12 +491,12 @@ class AdminController
         $invStatsRow = Database::queryOne(
             "SELECT COUNT(*) AS totalCount,
                     COALESCE(SUM(CASE WHEN pdfPath IS NOT NULL AND pdfPath != '' THEN 1 ELSE 0 END), 0) AS attachedCount,
-                    COALESCE(SUM(CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN 1 ELSE 0 END), 0) AS missingAttachmentCount,
+                    COALESCE(SUM(CASE WHEN pdfPath IS NULL OR pdfPath = '' THEN 1 ELSE 0 END), 0) AS missingAttachmentCount,
                     COALESCE(SUM(CASE WHEN invoiceDate < '2021-01-01' OR (renewalDate IS NOT NULL AND renewalDate < '2021-01-01') THEN 1 ELSE 0 END), 0) AS pre2021Count,
                     COALESCE(SUM(CASE WHEN renewalDate IS NULL THEN 1 ELSE 0 END), 0) AS noRenewalCount,
                     MIN(invoiceDate) AS earliestInvoiceDate,
                     COUNT(DISTINCT userId) AS usersWithInvoices,
-                    COUNT(DISTINCT CASE WHEN COALESCE(source, 'MANUAL') != 'SYSTEM' AND (pdfPath IS NULL OR pdfPath = '') THEN userId END) AS usersMissingAttachment
+                    COUNT(DISTINCT CASE WHEN pdfPath IS NULL OR pdfPath = '' THEN userId END) AS usersMissingAttachment
              FROM `invoices`"
         );
 
