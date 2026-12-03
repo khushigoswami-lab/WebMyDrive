@@ -279,7 +279,10 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
-                u.createdAt AS createdAt,
+                COALESCE(
+                    (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
+                    u.createdAt
+                ) AS createdAt,
                 w_agg.wsStatus,
                 w_agg.currentRenewalDate
              FROM `User` u
@@ -330,7 +333,10 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
-                u.createdAt AS createdAt,
+                COALESCE(
+                    (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
+                    u.createdAt
+                ) AS createdAt,
                 w_agg.wsStatus,
                 w_agg.currentRenewalDate,
                 inv_agg.totalInvoices,
