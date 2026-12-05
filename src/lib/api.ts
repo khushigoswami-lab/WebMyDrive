@@ -91,8 +91,21 @@ const handleResponse = async (res: Response) => {
 };
 
 export const api = {
-    async get(endpoint: string) {
-        const res = await fetch(getApiUrl(endpoint), {
+    async get(endpoint: string, params?: Record<string, any>) {
+        let finalEndpoint = endpoint;
+        if (params && typeof params === "object") {
+            const qs = new URLSearchParams();
+            for (const [k, v] of Object.entries(params)) {
+                if (v !== undefined && v !== null && v !== "") {
+                    qs.append(k, String(v));
+                }
+            }
+            const queryString = qs.toString();
+            if (queryString) {
+                finalEndpoint += (finalEndpoint.includes("?") ? "&" : "?") + queryString;
+            }
+        }
+        const res = await fetch(getApiUrl(finalEndpoint), {
             method: "GET",
             headers: getHeaders(endpoint),
             cache: "no-store",

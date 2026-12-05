@@ -40,6 +40,20 @@ describe("api cache policy", () => {
     );
   });
 
+  it("serializes query params on api.get(endpoint, params)", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ invoices: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await api.get("/admin/invoices", { export: "1", source: "MANUAL", empty: "" });
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(getApiUrl("/admin/invoices?export=1&source=MANUAL"));
+  });
+
   it("passes cache: 'no-store' on mutating api helpers as well", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ success: true }), {
