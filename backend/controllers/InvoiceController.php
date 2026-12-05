@@ -17,6 +17,33 @@ class InvoiceController
 {
     private const UPLOAD_DIR = '/home1/wmdadmin/secure_uploads/invoices';
     private const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+    private static bool $discountColChecked = false;
+
+    private static function ensureDiscountPercentColumn(): void
+    {
+        if (self::$discountColChecked) {
+            return;
+        }
+        self::$discountColChecked = true;
+        try {
+            $col = Database::queryOne("SHOW COLUMNS FROM `invoices` LIKE 'discountPercent'");
+            if (!$col) {
+                Database::execute(
+                    "ALTER TABLE `invoices` ADD COLUMN `discountPercent` DECIMAL(5,2) NULL DEFAULT 0 AFTER `totalAmount`"
+                );
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[Invoices] ensureDiscountPercentColumn skipped: ' . $e->getMessage());
+        }
+    }
+
+    private static function parseDiscountPercent($raw): float
+    {
+        if ($raw === null) return 0.0;
+        $cleaned = preg_replace('/[^0-9.\-]/', '', trim((string) $raw));
+        if ($cleaned === '' || !is_numeric($cleaned)) return 0.0;
+        return max(0.0, min(100.0, round((float) $cleaned, 2)));
+    }
 
     // ── User endpoints ────────────────────────────────────────────────────────
 
@@ -24,10 +51,11 @@ class InvoiceController
     {
         $userId = (int) ($req->user['userId'] ?? 0);
         if (!$userId) Response::error('Unauthorized', 401);
+        self::ensureDiscountPercentColumn();
 
         $rows = Database::query(
             'SELECT i.id, i.orderId, i.invoiceNumber, i.invoiceDate, i.paymentDate, i.expiryDate, i.renewalDate,
-                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.currency,
+                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.discountPercent, i.currency,
                     i.status, i.source, i.createdAt,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
@@ -130,8 +158,12 @@ class InvoiceController
 
     public function adminListAll(Request $req): void
     {
-        $limit  = min(100, max(1, (int) ($req->query['limit'] ?? 50)));
-        $page   = max(1, (int) ($req->query['page'] ?? 1));
+        self::ensureDiscountPercentColumn();
+        $isExport = (string) ($req->query['export'] ?? '') === '1';
+        $limit  = $isExport
+            ? 5000
+            : min(100, max(1, (int) ($req->query['limit'] ?? 50)));
+        $page   = $isExport ? 1 : max(1, (int) ($req->query['page'] ?? 1));
         $offset = ($page - 1) * $limit;
         $search      = trim((string) ($req->query['search'] ?? ''));
         $status      = trim((string) ($req->query['status'] ?? ''));
@@ -186,7 +218,7 @@ class InvoiceController
         $rows = Database::query(
             "SELECT i.id, i.userId, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate,
                     i.paymentDate, i.expiryDate, i.renewalDate, i.planName, i.itemDetails,
-                    i.baseAmount, i.gstAmount, i.totalAmount, i.currency, i.status, i.source,
+                    i.baseAmount, i.gstAmount, i.totalAmount, i.discountPercent, i.currency, i.status, i.source,
                     i.notes, i.createdAt,
                     u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != '') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != '') THEN 1 ELSE 0 END AS hasPdf,
@@ -546,6 +578,7 @@ class InvoiceController
 
     public function adminListForUser(Request $req): void
     {
+        self::ensureDiscountPercentColumn();
         $targetUserId = (int) ($req->params['userId'] ?? 0);
         if (!$targetUserId) Response::error('userId is required', 400);
 
@@ -558,7 +591,7 @@ class InvoiceController
 
         $rows = Database::query(
             'SELECT i.id, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate, i.paymentDate, i.expiryDate, i.renewalDate,
-                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.currency,
+                    i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.discountPercent, i.currency,
                     i.status, i.source, i.notes, i.createdAt,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
@@ -574,6 +607,7 @@ class InvoiceController
 
     public function adminCreate(Request $req): void
     {
+        self::ensureDiscountPercentColumn();
         $adminId = (int) ($req->user['userId'] ?? 0);
         $body    = !empty($_POST) ? $_POST : (is_array($req->body) ? $req->body : []);
 
@@ -596,30 +630,31 @@ class InvoiceController
         $id = Database::insert(
             'INSERT INTO `invoices`
              (userId, invoiceNumber, invoiceDate, dueDate, paymentDate, expiryDate, renewalDate,
-              planName, itemDetails, baseAmount, gstAmount, totalAmount, currency,
+              planName, itemDetails, baseAmount, gstAmount, totalAmount, discountPercent, currency,
               status, pdfPath, source, notes, createdBy)
              VALUES
              (:userId, :invoiceNumber, :invoiceDate, :dueDate, :paymentDate, :expiryDate, :renewalDate,
-              :planName, :itemDetails, :baseAmount, :gstAmount, :totalAmount, :currency,
+              :planName, :itemDetails, :baseAmount, :gstAmount, :totalAmount, :discountPercent, :currency,
               :status, :pdfPath, \'MANUAL\', :notes, :createdBy)',
             [
-                ':userId'        => $userId,
-                ':invoiceNumber' => $invoiceNumber,
-                ':invoiceDate'   => $invoiceDate,
-                ':dueDate'       => ($body['dueDate'] ?? '')     ?: null,
-                ':paymentDate'   => ($body['paymentDate'] ?? '') ?: null,
-                ':expiryDate'    => ($body['expiryDate'] ?? '')  ?: null,
-                ':renewalDate'   => $renewalDate,
-                ':planName'      => ($body['planName'] ?? '')    ?: null,
-                ':itemDetails'   => ($body['itemDetails'] ?? '') ?: null,
-                ':baseAmount'    => isset($body['baseAmount'])  && $body['baseAmount']  !== '' ? (float) $body['baseAmount']  : null,
-                ':gstAmount'     => isset($body['gstAmount'])   && $body['gstAmount']   !== '' ? (float) $body['gstAmount']   : null,
-                ':totalAmount'   => isset($body['totalAmount']) && $body['totalAmount'] !== '' ? (float) $body['totalAmount'] : null,
-                ':currency'      => ($body['currency'] ?? '') ?: 'INR',
-                ':status'        => ($body['status'] ?? '')   ?: 'PAID',
-                ':pdfPath'       => $pdfPath,
-                ':notes'         => ($body['notes'] ?? '')    ?: null,
-                ':createdBy'     => $adminId,
+                ':userId'          => $userId,
+                ':invoiceNumber'   => $invoiceNumber,
+                ':invoiceDate'     => $invoiceDate,
+                ':dueDate'         => ($body['dueDate'] ?? '')     ?: null,
+                ':paymentDate'     => ($body['paymentDate'] ?? '') ?: null,
+                ':expiryDate'      => ($body['expiryDate'] ?? '')  ?: null,
+                ':renewalDate'     => $renewalDate,
+                ':planName'        => ($body['planName'] ?? '')    ?: null,
+                ':itemDetails'     => ($body['itemDetails'] ?? '') ?: null,
+                ':baseAmount'      => isset($body['baseAmount'])      && $body['baseAmount']      !== '' ? (float) $body['baseAmount']      : null,
+                ':gstAmount'       => isset($body['gstAmount'])       && $body['gstAmount']       !== '' ? (float) $body['gstAmount']       : null,
+                ':totalAmount'     => isset($body['totalAmount'])     && $body['totalAmount']     !== '' ? (float) $body['totalAmount']     : null,
+                ':discountPercent' => self::parseDiscountPercent($body['discountPercent'] ?? 0),
+                ':currency'        => ($body['currency'] ?? '') ?: 'INR',
+                ':status'          => ($body['status'] ?? '')   ?: 'PAID',
+                ':pdfPath'         => $pdfPath,
+                ':notes'           => ($body['notes'] ?? '')    ?: null,
+                ':createdBy'       => $adminId,
             ]
         );
 
@@ -639,6 +674,7 @@ class InvoiceController
 
     public function adminImportCsv(Request $req): void
     {
+        self::ensureDiscountPercentColumn();
         $adminId = (int) ($req->user['userId'] ?? 0);
         $targetUserId = (int) ($_POST['userId'] ?? ($req->body['userId'] ?? 0));
 
@@ -705,6 +741,7 @@ class InvoiceController
                 $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
                 $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
                 $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
+                $discountStr = $getVal(['discountpercent', 'discount', 'discountpct', 'disc', 'discountpercentage'], 'discountPercent');
                 $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
                 $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
                 $userEmail   = $getVal($emailAliases, 'email');
@@ -794,6 +831,7 @@ class InvoiceController
                 $total = CsvHelper::parseAmount($totalStr);
                 $base  = CsvHelper::parseAmount($baseStr);
                 $gst   = CsvHelper::parseAmount($gstStr);
+                $discountPercent = self::parseDiscountPercent($discountStr);
 
                 if ($total <= 0 && $base > 0) {
                     $total = round($base * 1.18, 2);
@@ -803,48 +841,88 @@ class InvoiceController
                     $gst  = round($total - $base, 2);
                 }
 
-                // Accept every row (including duplicates) with its original invoiceNumber.
-                // Track whether (userId, invoiceNumber, renewalDate) already existed in DB or earlier in this batch.
+                // Upsert when (userId, invoiceNumber, renewalDate) already exists in DB (first occurrence in batch updates it).
                 $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
-                $isDup = isset($batchInvoiceKeys[$dupKey])
-                    || (bool) Database::queryOne(
-                        "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren LIMIT 1",
+                $existingInv = !isset($batchInvoiceKeys[$dupKey])
+                    ? Database::queryOne(
+                        "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren ORDER BY id ASC LIMIT 1",
                         [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
-                    );
+                    )
+                    : null;
+                $isDup = isset($batchInvoiceKeys[$dupKey]);
 
                 try {
-                    Database::insert(
-                        'INSERT INTO `invoices`
-                         (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
-                          baseAmount, gstAmount, totalAmount, currency, status, source, notes, createdBy)
-                         VALUES
-                         (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
-                          :baseAmount, :gstAmount, :totalAmount, :currency, :status, \'MANUAL\', :notes, :createdBy)',
-                        [
-                            ':userId'        => $uid,
-                            ':invoiceNumber' => $invNum,
-                            ':invoiceDate'   => $invDate,
-                            ':paymentDate'   => $paymentDate,
-                            ':renewalDate'   => $renewalDate,
-                            ':planName'      => function_exists('mb_substr')
-                                ? mb_substr($planName ?: 'Cloud Storage', 0, 255, 'UTF-8')
-                                : substr($planName ?: 'Cloud Storage', 0, 255),
-                            ':itemDetails'   => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
-                            ':baseAmount'    => $base,
-                            ':gstAmount'     => $gst,
-                            ':totalAmount'   => $total,
-                            ':currency'      => substr($currency, 0, 10),
-                            ':status'        => $status,
-                            ':notes'         => $notes ?: 'Imported via CSV',
-                            ':createdBy'     => $adminId,
-                        ]
-                    );
-                    $imported++;
-                    $affectedUserIds[$uid] = true;
-                    if ($isDup) {
-                        $duplicates++;
+                    $planSafe = function_exists('mb_substr')
+                        ? mb_substr($planName ?: 'Cloud Storage', 0, 255, 'UTF-8')
+                        : substr($planName ?: 'Cloud Storage', 0, 255);
+                    if ($existingInv) {
+                        Database::execute(
+                            'UPDATE `invoices` SET
+                                invoiceDate = :invoiceDate,
+                                paymentDate = :paymentDate,
+                                renewalDate = :renewalDate,
+                                planName = :planName,
+                                itemDetails = :itemDetails,
+                                baseAmount = :baseAmount,
+                                gstAmount = :gstAmount,
+                                totalAmount = :totalAmount,
+                                discountPercent = :discountPercent,
+                                currency = :currency,
+                                status = :status,
+                                notes = :notes
+                             WHERE id = :id',
+                            [
+                                ':invoiceDate'     => $invDate,
+                                ':paymentDate'     => $paymentDate,
+                                ':renewalDate'     => $renewalDate,
+                                ':planName'        => $planSafe,
+                                ':itemDetails'     => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
+                                ':baseAmount'      => $base,
+                                ':gstAmount'       => $gst,
+                                ':totalAmount'     => $total,
+                                ':discountPercent' => $discountPercent,
+                                ':currency'        => substr($currency, 0, 10),
+                                ':status'          => $status,
+                                ':notes'           => $notes ?: 'Imported via CSV',
+                                ':id'              => (int) $existingInv['id'],
+                            ]
+                        );
+                        $updated++;
+                        $affectedUserIds[$uid] = true;
+                        $batchInvoiceKeys[$dupKey] = true;
+                    } else {
+                        Database::insert(
+                            'INSERT INTO `invoices`
+                             (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
+                              baseAmount, gstAmount, totalAmount, discountPercent, currency, status, source, notes, createdBy)
+                             VALUES
+                             (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
+                              :baseAmount, :gstAmount, :totalAmount, :discountPercent, :currency, :status, \'MANUAL\', :notes, :createdBy)',
+                            [
+                                ':userId'          => $uid,
+                                ':invoiceNumber'   => $invNum,
+                                ':invoiceDate'     => $invDate,
+                                ':paymentDate'     => $paymentDate,
+                                ':renewalDate'     => $renewalDate,
+                                ':planName'        => $planSafe,
+                                ':itemDetails'     => $itemDetails ?: ($planName ?: 'Manual Imported Transaction'),
+                                ':baseAmount'      => $base,
+                                ':gstAmount'       => $gst,
+                                ':totalAmount'     => $total,
+                                ':discountPercent' => $discountPercent,
+                                ':currency'        => substr($currency, 0, 10),
+                                ':status'          => $status,
+                                ':notes'           => $notes ?: 'Imported via CSV',
+                                ':createdBy'       => $adminId,
+                            ]
+                        );
+                        $imported++;
+                        $affectedUserIds[$uid] = true;
+                        if ($isDup) {
+                            $duplicates++;
+                        }
+                        $batchInvoiceKeys[$dupKey] = true;
                     }
-                    $batchInvoiceKeys[$dupKey] = true;
                 } catch (Throwable $e) {
                     $skipped++;
                     $errors[] = "Row {$rowNumber}: " . $e->getMessage();
@@ -876,6 +954,7 @@ class InvoiceController
 
     public function adminUpdate(Request $req): void
     {
+        self::ensureDiscountPercentColumn();
         $invoiceId = (int) ($req->params['id'] ?? 0);
         if (!$invoiceId) Response::error('id is required', 400);
 
@@ -912,10 +991,11 @@ class InvoiceController
                 renewalDate   = :renewalDate,
                 planName      = :planName,
                 itemDetails   = :itemDetails,
-                baseAmount    = :baseAmount,
-                gstAmount     = :gstAmount,
-                totalAmount   = :totalAmount,
-                currency      = :currency,
+                baseAmount      = :baseAmount,
+                gstAmount       = :gstAmount,
+                totalAmount     = :totalAmount,
+                discountPercent = :discountPercent,
+                currency        = :currency,
                 status        = :status,
                 pdfPath       = :pdfPath,
                 notes         = :notes
@@ -930,10 +1010,11 @@ class InvoiceController
                 ':renewalDate'   => $newRenewalDate,
                 ':planName'      => ($body['planName']     ?? $existing['planName'])    ?: null,
                 ':itemDetails'   => ($body['itemDetails']  ?? $existing['itemDetails']) ?: null,
-                ':baseAmount'    => isset($body['baseAmount'])  ? ((float) $body['baseAmount'])  : $existing['baseAmount'],
-                ':gstAmount'     => isset($body['gstAmount'])   ? ((float) $body['gstAmount'])   : $existing['gstAmount'],
-                ':totalAmount'   => isset($body['totalAmount']) ? ((float) $body['totalAmount']) : $existing['totalAmount'],
-                ':currency'      => $body['currency'] ?? $existing['currency'],
+                ':baseAmount'      => isset($body['baseAmount'])      ? ((float) $body['baseAmount'])                  : $existing['baseAmount'],
+                ':gstAmount'       => isset($body['gstAmount'])       ? ((float) $body['gstAmount'])                   : $existing['gstAmount'],
+                ':totalAmount'     => isset($body['totalAmount'])     ? ((float) $body['totalAmount'])                 : $existing['totalAmount'],
+                ':discountPercent' => array_key_exists('discountPercent', $body) ? self::parseDiscountPercent($body['discountPercent']) : ($existing['discountPercent'] ?? 0),
+                ':currency'        => $body['currency'] ?? $existing['currency'],
                 ':status'        => $body['status']   ?? $existing['status'],
                 ':pdfPath'       => $pdfPath,
                 ':notes'         => ($body['notes']   ?? $existing['notes']) ?: null,

@@ -456,7 +456,7 @@ class CsvHelper
         }
 
         $latestInv = Database::queryOne(
-            "SELECT id, baseAmount, gstAmount, totalAmount, renewalDate, invoiceDate
+            "SELECT id, baseAmount, gstAmount, totalAmount, discountPercent, renewalDate, invoiceDate
              FROM `invoices`
              WHERE userId = :uid
                AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED')
@@ -466,6 +466,7 @@ class CsvHelper
             [':uid' => $userId]
         );
         $latestBase = 0.0;
+        $latestDiscount = null;
         if ($latestInv) {
             $invTotal = (float) ($latestInv['totalAmount'] ?? 0);
             $latestBase = (float) ($latestInv['baseAmount'] ?? 0);
@@ -474,6 +475,9 @@ class CsvHelper
             } else {
                 $latestBase = round($latestBase, 2);
             }
+            if (isset($latestInv['discountPercent']) && (float) $latestInv['discountPercent'] > 0) {
+                $latestDiscount = round((float) $latestInv['discountPercent'], 2);
+            }
         }
 
         if ($bestDate === null && $latestBase <= 0) {
@@ -481,7 +485,7 @@ class CsvHelper
         }
 
         $ws = Database::queryOne(
-            'SELECT w.id, w.renewalDate, w.baseAmountPaid, w.planId, w.billingPeriod,
+            'SELECT w.id, w.renewalDate, w.baseAmountPaid, w.discount_percent, w.planId, w.billingPeriod,
                     p.priceINR, p.priceYearlyINR, p.priceMonthlyINR
              FROM `Workspace` w
              LEFT JOIN "Plan" p ON p.id = w.planId
@@ -518,6 +522,14 @@ class CsvHelper
                 if ($currentPaid === null || abs($currentPaid - $latestBase) > 0.01) {
                     $setClauses[] = 'baseAmountPaid = :basePaid';
                     $params[':basePaid'] = $latestBase;
+                }
+            }
+
+            if ($latestDiscount !== null && $latestDiscount > 0) {
+                $currentDisc = $ws['discount_percent'] !== null ? round((float) $ws['discount_percent'], 2) : 0.0;
+                if (abs($currentDisc - $latestDiscount) > 0.01) {
+                    $setClauses[] = 'discount_percent = :discPct';
+                    $params[':discPct'] = $latestDiscount;
                 }
             }
 

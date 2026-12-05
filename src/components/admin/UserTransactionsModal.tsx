@@ -66,6 +66,7 @@ interface InvoiceRecord {
   baseAmount?: number | string | null;
   gstAmount?: number | string | null;
   totalAmount: number | string;
+  discountPercent?: number | string | null;
   currency?: string | null;
   status: "PAID" | "PENDING" | "CANCELLED" | "VOID" | string;
   source?: string | null;
@@ -210,6 +211,7 @@ export default function UserTransactionsModal({
     renewalDate: "",
     planName: "",
     totalAmount: "",
+    discountPercent: "",
     status: "PAID",
     notes: "",
   });
@@ -238,6 +240,7 @@ export default function UserTransactionsModal({
       renewalDate: "",
       planName: user?.planName || "Cloud Storage - 5 TB",
       totalAmount: "",
+      discountPercent: "",
       status: "PAID",
       notes: "",
     });
@@ -272,6 +275,9 @@ export default function UserTransactionsModal({
       }
       formData.append("planName", newInvoice.planName.trim() || "Cloud Storage");
       formData.append("totalAmount", String(total));
+      if (newInvoice.discountPercent !== "") {
+        formData.append("discountPercent", newInvoice.discountPercent);
+      }
       formData.append("status", newInvoice.status);
       if (newInvoice.notes.trim()) {
         formData.append("notes", newInvoice.notes.trim());
@@ -451,9 +457,9 @@ export default function UserTransactionsModal({
     const today = new Date().toISOString().slice(0, 10);
     const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
     const csvContent =
-      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes,renewalDate\n" +
-      `INV-${new Date().getFullYear()}-001,${today},Cloud Storage - 5 TB,4956,PAID,Annual subscription,${nextYear}\n` +
-      `INV-${new Date().getFullYear()}-002,${today},Cloud Storage - 50 TB,8850,PAID,Renewal payment,${nextYear}\n`;
+      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes,renewalDate,discountPercent\n" +
+      `INV-${new Date().getFullYear()}-001,${today},Cloud Storage - 5 TB,4956,PAID,Annual subscription,${nextYear},0\n` +
+      `INV-${new Date().getFullYear()}-002,${today},Cloud Storage - 50 TB,8850,PAID,Renewal payment,${nextYear},15\n`;
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1271,7 +1277,12 @@ export default function UserTransactionsModal({
 
                           {/* Total Amount */}
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground text-sm whitespace-nowrap">
-                            {formatMoney(inv.totalAmount)}
+                            <div>{formatMoney(inv.totalAmount)}</div>
+                            {inv.discountPercent != null && Number(inv.discountPercent) > 0 && (
+                              <div className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                Disc: {Number(inv.discountPercent)}%
+                              </div>
+                            )}
                           </td>
 
                           {/* Status Badge */}
@@ -1532,6 +1543,20 @@ export default function UserTransactionsModal({
                   placeholder="e.g. 4956"
                   required
                   className="h-8 text-xs font-mono mt-1 font-bold"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-foreground">Discount (%)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={newInvoice.discountPercent}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, discountPercent: e.target.value })}
+                  placeholder="0"
+                  className="h-8 text-xs font-mono mt-1"
                 />
               </div>
 

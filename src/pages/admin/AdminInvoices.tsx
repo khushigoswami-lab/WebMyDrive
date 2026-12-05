@@ -66,6 +66,7 @@ interface Invoice {
     baseAmount?: number;
     gstAmount?: number;
     totalAmount?: number;
+    discountPercent?: number | null;
     currency: string;
     status: string;
     source: string;
@@ -126,6 +127,7 @@ const emptyForm = {
     baseAmount: "",
     gstAmount: "",
     totalAmount: "",
+    discountPercent: "",
     currency: "INR",
     status: "PAID",
     notes: "",
@@ -390,13 +392,76 @@ export default function AdminInvoices() {
         }
     };
 
+    const [exportingCsv, setExportingCsv] = useState(false);
+
+    const escapeCsvCell = (val: string | number | null | undefined): string => {
+        const s = val == null ? "" : String(val);
+        if (/[",\n\r]/.test(s)) {
+            return `"${s.replace(/"/g, '""')}"`;
+        }
+        return s;
+    };
+
+    const handleExportCsv = async () => {
+        setExportingCsv(true);
+        try {
+            let exportRows: Invoice[] = [];
+            if (selectedFilterUser) {
+                exportRows = displayedInvoices;
+            } else {
+                const params: Record<string, any> = { export: "1" };
+                if (searchQuery.trim()) params.search = searchQuery.trim();
+                if (statusFilter !== "ALL") params.status = statusFilter;
+                if (sourceFilter !== "ALL") params.source = sourceFilter;
+                if (renewalYearFilter !== "ALL") params.renewalYear = renewalYearFilter;
+                const data = await api.get("/admin/invoices", params);
+                exportRows = data.invoices || [];
+            }
+
+            if (exportRows.length === 0) {
+                toast.error("No invoices match the current filter to export");
+                return;
+            }
+
+            const header = "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes,Renewal Date,Discount (%)";
+            const lines = exportRows.map((inv) => [
+                escapeCsvCell(inv.userEmail || selectedFilterUser?.email || ""),
+                escapeCsvCell(inv.invoiceNumber || ""),
+                escapeCsvCell(inv.invoiceDate ? inv.invoiceDate.slice(0, 10) : ""),
+                escapeCsvCell(inv.planName || ""),
+                escapeCsvCell(inv.totalAmount != null ? Number(inv.totalAmount).toFixed(2) : "0.00"),
+                escapeCsvCell(inv.status || "PAID"),
+                escapeCsvCell(inv.notes || ""),
+                escapeCsvCell(inv.renewalDate ? inv.renewalDate.slice(0, 10) : ""),
+                escapeCsvCell(inv.discountPercent != null ? Number(inv.discountPercent) : 0),
+            ].join(","));
+
+            const csvContent = [header, ...lines].join("\n") + "\n";
+            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            const suffix = sourceFilter !== "ALL" ? `_${sourceFilter.toLowerCase()}` : "";
+            link.setAttribute("download", `webmydrive_invoices${suffix}_${new Date().toISOString().slice(0, 10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            toast.success(`Exported ${exportRows.length} invoice(s) to CSV`);
+        } catch (err: any) {
+            toast.error(err?.message || "Failed to export CSV");
+        } finally {
+            setExportingCsv(false);
+        }
+    };
+
     const downloadSampleCsv = () => {
         const today = new Date().toISOString().slice(0, 10);
         const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
         const csvContent =
-            "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes,Renewal Date\n" +
-            `customer@webmydrive.com,INV-2026-001,${today},Cloud Storage - Basic,3000.00,PAID,Annual subscription,${nextYear}\n` +
-            `viral@webmydrive.com,INV-2026-002,${today},Cloud Storage - Professional,5000.00,PAID,Initial purchase,${nextYear}\n`;
+            "Email,Invoice Number,Invoice Date,Plan Name,Total Amount,Status,Notes,Renewal Date,Discount (%)\n" +
+            `customer@webmydrive.com,INV-2026-001,${today},Cloud Storage - Basic,3000.00,PAID,Annual subscription,${nextYear},0\n` +
+            `viral@webmydrive.com,INV-2026-002,${today},Cloud Storage - Professional,5000.00,PAID,Initial purchase,${nextYear},15\n`;
 
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
@@ -584,6 +649,7 @@ export default function AdminInvoices() {
             baseAmount: inv.baseAmount != null ? String(inv.baseAmount) : "",
             gstAmount: inv.gstAmount != null ? String(inv.gstAmount) : "",
             totalAmount: inv.totalAmount != null ? String(inv.totalAmount) : "",
+            discountPercent: inv.discountPercent != null ? String(inv.discountPercent) : "",
             currency: inv.currency || "INR",
             status: inv.status || "PAID",
             notes: inv.notes || "",
@@ -619,6 +685,7 @@ export default function AdminInvoices() {
             if (form.baseAmount) fd.append("baseAmount", form.baseAmount);
             if (form.gstAmount) fd.append("gstAmount", form.gstAmount);
             if (form.totalAmount) fd.append("totalAmount", form.totalAmount);
+            if (form.discountPercent !== "") fd.append("discountPercent", form.discountPercent);
             if (form.currency) fd.append("currency", form.currency);
             if (form.status) fd.append("status", form.status);
             if (form.notes) fd.append("notes", form.notes);
@@ -837,6 +904,21 @@ export default function AdminInvoices() {
                     <Button onClick={() => fetchInvoices()} variant="outline" size="sm" className="gap-1">
                         <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
                         Refresh
+                    </Button>
+                    <Button
+                        onClick={handleExportCsv}
+                        disabled={exportingCsv}
+                        variant="outline"
+                        size="sm"
+                        className="gap-1 text-xs"
+                        title="Export currently filtered invoices in Upload CSV format"
+                    >
+                        {exportingCsv ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                            <Download className="w-3.5 h-3.5" />
+                        )}
+                        Export CSV
                     </Button>
                     {canCreateInvoice && (
                         <>
@@ -1420,6 +1502,11 @@ export default function AdminInvoices() {
                                                             GST: {formatINR(inv.gstAmount)}
                                                         </p>
                                                     )}
+                                                    {inv.discountPercent != null && Number(inv.discountPercent) > 0 && (
+                                                        <p className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                                            Disc: {Number(inv.discountPercent)}%
+                                                        </p>
+                                                    )}
                                                 </div>
                                             </TableCell>
 
@@ -1804,8 +1891,8 @@ export default function AdminInvoices() {
                             </div>
                         </div>
 
-                        {/* Financial Amounts with Auto GST */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-muted/20 border border-border/40">
+                        {/* Financial Amounts with Auto GST & Discount */}
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/20 border border-border/40">
                             <div className="space-y-1">
                                 <Label className="text-xs">Base Amount (₹)</Label>
                                 <Input
@@ -1839,6 +1926,20 @@ export default function AdminInvoices() {
                                     value={form.totalAmount}
                                     onChange={f("totalAmount")}
                                     className="h-8 text-xs font-semibold"
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs">Discount (%)</Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="100"
+                                    placeholder="0"
+                                    value={form.discountPercent}
+                                    onChange={f("discountPercent")}
+                                    className="h-8 text-xs"
                                 />
                             </div>
                         </div>

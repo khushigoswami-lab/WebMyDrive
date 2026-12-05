@@ -161,6 +161,11 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
     aliases: ["gstamount", "gst", "tax", "taxamount"],
   },
   {
+    key: "discountPercent",
+    label: "Discount (%)",
+    aliases: ["discountpercent", "discount", "discountpct", "disc", "discountpercentage"],
+  },
+  {
     key: "status",
     label: "Status",
     aliases: ["status", "paymentstatus", "state"],
