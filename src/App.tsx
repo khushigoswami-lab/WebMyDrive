@@ -36,6 +36,7 @@ import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
 import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
+import QuotePublic from "./pages/QuotePublic";
 import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import { PortalUiConfigProvider } from "@/contexts/PortalUiConfigContext";
@@ -152,6 +153,8 @@ const App = () => (
                 <Route path="/legal" element={<LegalPage initialDoc="privacy" />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
+                <Route path="/quote/:token" element={<QuotePublic />} />
+                <Route path="/pay/:token" element={<QuotePublic />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />

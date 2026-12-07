@@ -55,15 +55,17 @@ class ZohoCreatorService
             throw new RuntimeException('Zoho Creator sync is not fully configured.');
         }
 
-        $email = trim((string) ($payload['customer_email'] ?? ''));
+        $email           = trim((string) ($payload['customer_email'] ?? ''));
         if ($email === '') {
             throw new RuntimeException('Zoho Creator: customer email is required.');
         }
 
-        $portalRef = trim((string) ($payload['entry_number'] ?? ''));
-        $amount    = round((float) ($payload['amount'] ?? 0), 2);
+        $portalRef       = trim((string) ($payload['entry_number'] ?? ''));
+        $amount          = round((float) ($payload['amount'] ?? 0), 2);
         // Always format customer name consistently ("Khushi Goswami", "Amit Saha")
         $name            = ZohoFlowHelper::formatCustomerName((string) ($payload['customer_name'] ?? ''), $email);
+        $phone           = trim((string) ($payload['customer_phone'] ?? ''));
+        $companyName     = ZohoFlowHelper::normalizeCompanyName((string) ($payload['company_name'] ?? ''));
         $validGstin      = ZohoFlowHelper::extractValidGstin((string) ($payload['gst_number'] ?? ''));
         $panNumber       = ZohoFlowHelper::extractPanFromGstin($validGstin);
         $billingAddress  = ZohoFlowHelper::formatBillingAddress($payload['billing_address'] ?? '');
@@ -72,85 +74,112 @@ class ZohoCreatorService
         $companyId  = trim((string) ($payload['creator_company_id'] ?? ''));
         $customerId = trim((string) ($payload['creator_customer_id'] ?? ''));
 
-        // Lookup existing customer by GSTIN if not passed
+        $customersReport = defined('ZOHO_CREATOR_CUSTOMERS_REPORT') ? ZOHO_CREATOR_CUSTOMERS_REPORT : 'All_Customers';
+        $companiesReport = defined('ZOHO_CREATOR_COMPANIES_REPORT') ? ZOHO_CREATOR_COMPANIES_REPORT : 'All_Companies';
+        $salesReport     = ZOHO_CREATOR_SALES_REPORT;
+
+        // 0a. Targeted criteria lookup on All_Customers (Zoho_Books_Customer_ID -> GSTIN)
         if ($customerId === '' || $companyId === '') {
-            try {
-                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
-                $app    = ZOHO_CREATOR_APP_LINK;
-                $report = defined('ZOHO_CREATOR_CUSTOMERS_REPORT') ? ZOHO_CREATOR_CUSTOMERS_REPORT : 'All_Customers';
-                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
-                foreach ($resp['data'] ?? [] as $cust) {
-                    $cgst = trim((string) ($cust['GSTIN'] ?? ''));
-                    if ($validGstin !== '' && strcasecmp($cgst, $validGstin) === 0) {
-                        $customerId = (string) ($cust['ID'] ?? '');
-                        if ($companyId === '' && !empty($cust['Company']['ID'])) {
-                            $companyId = (string) $cust['Company']['ID'];
-                        }
+            $customerCriteria = [];
+            if ($booksCustomerId !== '') {
+                $customerCriteria[] = 'Zoho_Books_Customer_ID == "' . self::escapeCriteriaValue($booksCustomerId) . '"';
+            }
+            if ($validGstin !== '') {
+                $customerCriteria[] = 'GSTIN == "' . self::escapeCriteriaValue($validGstin) . '"';
+            }
+            foreach ($customerCriteria as $crit) {
+                $cust = self::findFirstReportRecordByCriteria($customersReport, $crit);
+                if ($cust) {
+                    if ($customerId === '' && !empty($cust['ID'])) {
+                        $customerId = (string) $cust['ID'];
+                    }
+                    if ($companyId === '' && !empty($cust['Company']['ID'])) {
+                        $companyId = (string) $cust['Company']['ID'];
+                    }
+                    if ($customerId !== '' && $companyId !== '') {
                         break;
                     }
                 }
-            } catch (Throwable $e) {
-                Logger::warn('[ZohoCreator] Could not load All_Customers: ' . $e->getMessage());
             }
         }
 
-        // Lookup existing company by Name if not resolved
+        // 0b. Targeted criteria lookup on All_Companies (Email -> Phone -> Company_Name)
         if ($companyId === '') {
-            try {
-                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
-                $app    = ZOHO_CREATOR_APP_LINK;
-                $report = defined('ZOHO_CREATOR_COMPANIES_REPORT') ? ZOHO_CREATOR_COMPANIES_REPORT : 'All_Companies';
-                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
-                foreach ($resp['data'] ?? [] as $comp) {
-                    $cname = trim((string) ($comp['Company_Name'] ?? ''));
-                    if (strcasecmp($cname, $name) === 0) {
-                        $companyId = (string) ($comp['ID'] ?? '');
-                        break;
-                    }
+            $companyCriteria = [];
+            if ($email !== '') {
+                $companyCriteria[] = 'Email == "' . self::escapeCriteriaValue($email) . '"';
+            }
+            if ($phone !== '') {
+                $companyCriteria[] = 'Phone == "' . self::escapeCriteriaValue($phone) . '"';
+            }
+            if ($companyName !== '') {
+                $companyCriteria[] = 'Company_Name == "' . self::escapeCriteriaValue($companyName) . '"';
+            }
+            if ($name !== '' && strcasecmp($name, $companyName) !== 0) {
+                $companyCriteria[] = 'Company_Name == "' . self::escapeCriteriaValue($name) . '"';
+            }
+            foreach ($companyCriteria as $crit) {
+                $comp = self::findFirstReportRecordByCriteria($companiesReport, $crit);
+                if ($comp && !empty($comp['ID'])) {
+                    $companyId = (string) $comp['ID'];
+                    break;
                 }
-            } catch (Throwable $e) {
-                Logger::warn('[ZohoCreator] Could not load All_Companies: ' . $e->getMessage());
             }
         }
 
-        // Lookup existing customer from Sales_Entries_Report if not resolved
+        // 0c. If Company is resolved but Customer is still empty, check All_Customers by Company ID
+        if ($companyId !== '' && $customerId === '') {
+            $custByComp = self::findFirstReportRecordByCriteria(
+                $customersReport,
+                'Company == ' . self::escapeCriteriaValue($companyId)
+            );
+            if ($custByComp && !empty($custByComp['ID'])) {
+                $customerId = (string) $custByComp['ID'];
+            }
+        }
+
+        // 0d. Targeted criteria lookup on Sales_Entries_Report as final fallback
         if ($customerId === '' || $companyId === '') {
-            try {
-                $owner  = ZOHO_CREATOR_ACCOUNT_OWNER;
-                $app    = ZOHO_CREATOR_APP_LINK;
-                $report = ZOHO_CREATOR_SALES_REPORT;
-                $resp   = self::call('GET', "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=200");
-                foreach ($resp['data'] ?? [] as $row) {
-                    $rowComp  = $row['Company'] ?? '';
-                    $rowCust  = $row['Customer'] ?? ($row['Customer_GSTIN'] ?? '');
-                    $compVal  = is_array($rowComp) ? ($rowComp['display_value'] ?? '') : (string) $rowComp;
-                    $compId   = is_array($rowComp) ? ($rowComp['ID'] ?? '') : (string) $rowComp;
-                    $custId   = is_array($rowCust) ? ($rowCust['ID'] ?? '') : (string) $rowCust;
-
-                    $matchesComp = $name !== '' && stripos($compVal, $name) !== false;
-                    $matchesGst  = $validGstin !== '' && stripos(json_encode($row), $validGstin) !== false;
-
-                    if ($matchesComp || $matchesGst) {
-                        if ($customerId === '' && !empty($custId)) {
-                            $customerId = (string) $custId;
-                        }
-                        if ($companyId === '' && !empty($compId)) {
-                            $companyId = (string) $compId;
-                        }
-                        if ($customerId !== '' && $companyId !== '') {
-                            break;
-                        }
+            $salesCriteria = [];
+            if ($validGstin !== '') {
+                $salesCriteria[] = 'Customer_GSTIN.GSTIN == "' . self::escapeCriteriaValue($validGstin) . '"';
+            }
+            if ($email !== '') {
+                $salesCriteria[] = 'Company.Email == "' . self::escapeCriteriaValue($email) . '"';
+            }
+            if ($phone !== '') {
+                $salesCriteria[] = 'Company.Phone == "' . self::escapeCriteriaValue($phone) . '"';
+            }
+            if ($companyName !== '') {
+                $salesCriteria[] = 'Company.Company_Name == "' . self::escapeCriteriaValue($companyName) . '"';
+            }
+            if ($name !== '' && strcasecmp($name, $companyName) !== 0) {
+                $salesCriteria[] = 'Company.Company_Name == "' . self::escapeCriteriaValue($name) . '"';
+            }
+            foreach ($salesCriteria as $crit) {
+                $row = self::findFirstReportRecordByCriteria($salesReport, $crit);
+                if ($row) {
+                    $rowComp = $row['Company'] ?? '';
+                    $rowCust = $row['Customer_GSTIN'] ?? ($row['Customer'] ?? '');
+                    $compId  = is_array($rowComp) ? (string) ($rowComp['ID'] ?? '') : (string) $rowComp;
+                    $custId  = is_array($rowCust) ? (string) ($rowCust['ID'] ?? '') : (string) $rowCust;
+                    if ($customerId === '' && $custId !== '') {
+                        $customerId = $custId;
+                    }
+                    if ($companyId === '' && $compId !== '') {
+                        $companyId = $compId;
+                    }
+                    if ($customerId !== '' && $companyId !== '') {
+                        break;
                     }
                 }
-            } catch (Throwable $e) {
-                Logger::warn('[ZohoCreator] Could not extract from Sales_Entries_Report: ' . $e->getMessage());
             }
         }
 
         // 1. Companies (write 10-char PAN from GSTIN when a valid GST number is provided)
         if ($companyId === '') {
             $companyRecord = [
-                'Company_Name' => $name,
+                'Company_Name' => $companyName !== '' ? $companyName : $name,
                 'Email'        => $email,
                 'Is_Customer'  => true,
             ];
@@ -325,6 +354,37 @@ class ZohoCreatorService
         self::assertCreateSuccess($response, ZOHO_CREATOR_FORM_LINK);
 
         return $response;
+    }
+
+    /**
+     * Escape a literal value for Zoho Creator Deluge report criteria.
+     */
+    private static function escapeCriteriaValue(string $value): string
+    {
+        return str_replace(['\\', '"'], ['\\\\', '\\"'], trim($value));
+    }
+
+    /**
+     * Query a Zoho Creator report with a targeted criteria filter and return the first matching record.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function findFirstReportRecordByCriteria(string $report, string $criteria): ?array
+    {
+        try {
+            $owner = ZOHO_CREATOR_ACCOUNT_OWNER;
+            $app   = ZOHO_CREATOR_APP_LINK;
+            $path  = "/creator/v2.1/data/{$owner}/{$app}/report/{$report}?max_records=10&criteria=" . urlencode($criteria);
+            $resp  = self::call('GET', $path);
+            $rows  = $resp['data'] ?? [];
+            if (is_array($rows) && !empty($rows[0]) && is_array($rows[0])) {
+                return $rows[0];
+            }
+        } catch (Throwable $e) {
+            // Creator returns an error when 0 records match a criteria filter; fall through to next key.
+        }
+
+        return null;
     }
 
     /** @var array<string, string>|null */

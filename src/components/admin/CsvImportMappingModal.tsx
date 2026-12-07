@@ -142,6 +142,7 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
     key: "totalAmount",
     label: "Total Amount",
     aliases: [
+      "totalincltax",
       "totalamount",
       "total",
       "amount",
@@ -153,12 +154,38 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
   {
     key: "baseAmount",
     label: "Taxable Base",
-    aliases: ["baseamount", "taxableamount", "base", "subtotal"],
+    aliases: ["amountexcltax", "baseamount", "taxableamount", "base", "subtotal"],
   },
   {
     key: "gstAmount",
-    label: "GST Amount",
-    aliases: ["gstamount", "gst", "tax", "taxamount"],
+    label: "GST / Tax Amount",
+    aliases: ["taxamount", "gstamount", "gst", "tax"],
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    aliases: ["quantity", "qty"],
+  },
+  {
+    key: "rate",
+    label: "Rate (Excl. Tax)",
+    aliases: ["rateexcltax", "rate"],
+  },
+  {
+    key: "discountAmount",
+    label: "Discount Amount",
+    aliases: ["discountamount", "discamount"],
+  },
+  {
+    key: "originalTotalAmount",
+    label: "Original Total Amount",
+    aliases: ["originaltotalamount", "originaltotal"],
+    hint: "Stored as written (before discount); not used as the invoice total",
+  },
+  {
+    key: "taxRate",
+    label: "Tax Rate (%)",
+    aliases: ["taxrate", "gstrate", "gstpercent"],
   },
   {
     key: "discountPercent",

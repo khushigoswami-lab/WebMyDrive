@@ -210,11 +210,19 @@ export default function UserTransactionsModal({
     invoiceDate: new Date().toISOString().slice(0, 10),
     renewalDate: "",
     planName: "",
-    totalAmount: "",
+    taxableAmount: "",
+    gstPercent: "18",
     discountPercent: "",
     status: "PAID",
     notes: "",
   });
+
+  const addTaxable = parseFloat(newInvoice.taxableAmount);
+  const addGstPct = parseFloat(newInvoice.gstPercent);
+  const addTaxableValid = !isNaN(addTaxable) && addTaxable > 0;
+  const addGstPctValid = !isNaN(addGstPct) && addGstPct >= 0 && addGstPct <= 100;
+  const addGstAmount = addTaxableValid && addGstPctValid ? Math.round(addTaxable * addGstPct) / 100 : 0;
+  const addTotal = addTaxableValid ? Math.round((addTaxable + addGstAmount) * 100) / 100 : 0;
 
   // CSV Import State
   const csvFileRef = useRef<HTMLInputElement | null>(null);
@@ -239,7 +247,8 @@ export default function UserTransactionsModal({
       invoiceDate: new Date().toISOString().slice(0, 10),
       renewalDate: "",
       planName: user?.planName || "Cloud Storage - 5 TB",
-      totalAmount: "",
+      taxableAmount: "",
+      gstPercent: "18",
       discountPercent: "",
       status: "PAID",
       notes: "",
@@ -255,9 +264,12 @@ export default function UserTransactionsModal({
     e.preventDefault();
     if (!user?.id) return;
 
-    const total = parseFloat(newInvoice.totalAmount);
-    if (isNaN(total) || total <= 0) {
-      toast.error("Please enter a valid total amount in INR.");
+    if (!addTaxableValid) {
+      toast.error("Please enter a valid taxable amount in INR.");
+      return;
+    }
+    if (!addGstPctValid) {
+      toast.error("GST (%) must be between 0 and 100.");
       return;
     }
 
@@ -274,7 +286,10 @@ export default function UserTransactionsModal({
         formData.append("renewalDate", newInvoice.renewalDate);
       }
       formData.append("planName", newInvoice.planName.trim() || "Cloud Storage");
-      formData.append("totalAmount", String(total));
+      formData.append("baseAmount", String(addTaxable));
+      formData.append("gstPercent", String(addGstPct));
+      formData.append("gstAmount", String(addGstAmount));
+      formData.append("totalAmount", String(addTotal));
       if (newInvoice.discountPercent !== "") {
         formData.append("discountPercent", newInvoice.discountPercent);
       }
@@ -286,13 +301,25 @@ export default function UserTransactionsModal({
         formData.append("attachment", addAttachmentFile);
       }
 
-      const response = await fetch(getApiUrl("/admin/invoices"), {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: formData,
-      });
-      const res = await response.json().catch(() => ({}));
-
+      const postInvoice = async (force: boolean) => {
+        if (force) formData.set("forceAttach", "1");
+        const r = await fetch(getApiUrl("/admin/invoices"), {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        });
+        const j = await r.json().catch(() => ({}));
+        return { response: r, res: j };
+      };
+      let { response, res } = await postInvoice(false);
+      if (response.status === 409 && res?.code === "ATTACHMENT_MISMATCH") {
+        const proceed = window.confirm(`${res.error}.\n\nUpload anyway?`);
+        if (!proceed) {
+          toast.error(res.error);
+          return;
+        }
+        ({ response, res } = await postInvoice(true));
+      }
       if (response.ok && res && res.success) {
         toast.success(`Invoice ${res.invoice?.invoiceNumber || "created"} added successfully!`);
         setShowAddModal(false);
@@ -328,12 +355,23 @@ export default function UserTransactionsModal({
     setAttachingId(targetId);
     try {
       const token = getAuthToken();
-      const res = await fetch(getApiUrl(`/admin/invoices/${targetId}/attachment`), {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
+      const send = async (force: boolean) => {
+        if (force) formData.set("forceAttach", "1");
+        const r = await fetch(getApiUrl(`/admin/invoices/${targetId}/attachment`), {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        });
+        return { r, data: await r.json().catch(() => ({})) };
+      };
+      let { r: res, data } = await send(false);
+      if (res.status === 409 && data?.code === "ATTACHMENT_MISMATCH") {
+        if (!window.confirm(`${data.error}.\n\nUpload anyway?`)) {
+          toast.error(data.error);
+          return;
+        }
+        ({ r: res, data } = await send(true));
+      }
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || "Failed to upload attachment");
       }
@@ -456,10 +494,12 @@ export default function UserTransactionsModal({
   const downloadSampleCsv = () => {
     const today = new Date().toISOString().slice(0, 10);
     const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10);
+    const fmt = (iso: string) => iso.split("-").reverse().join("-"); // DD-MM-YYYY
+    const yr = new Date().getFullYear();
     const csvContent =
-      "invoiceNumber,invoiceDate,planName,totalAmount,status,notes,renewalDate,discountPercent\n" +
-      `INV-${new Date().getFullYear()}-001,${today},Cloud Storage - 5 TB,4956,PAID,Annual subscription,${nextYear},0\n` +
-      `INV-${new Date().getFullYear()}-002,${today},Cloud Storage - 50 TB,8850,PAID,Renewal payment,${nextYear},15\n`;
+      "Email,Invoice Number,Invoice Date,Plan Name,Original Total Amount,Status,Notes,Renewal Date,Rate (Excl. Tax),Discount (%),Discount Amount,Amount (Excl. Tax),Tax Amount,Total (Incl. Tax),Quantity,Tax Rate (%)\n" +
+      `${user?.email || "customer@example.com"},INV-${yr}-001,${fmt(today)},Cloud Storage - Premium,10620,PAID,Annual subscription,${fmt(nextYear)},"9,000.00",0,0,"9,000.00","1,620.00","10,620.00",1,18\n` +
+      `${user?.email || "customer@example.com"},INV-${yr}-002,${fmt(today)},Cloud Storage - Enterprise,17700,PAID,Renewal payment,${fmt(nextYear)},"15,000.00",40,"6,000.00","9,000.00","1,620.00","10,620.00",1,18\n`;
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1533,16 +1573,31 @@ export default function UserTransactionsModal({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs font-semibold text-foreground">Total Amount (₹ INR) *</Label>
+                <Label className="text-xs font-semibold text-foreground">Taxable Amount (₹ INR) *</Label>
                 <Input
                   type="number"
                   step="0.01"
-                  min="1"
-                  value={newInvoice.totalAmount}
-                  onChange={(e) => setNewInvoice({ ...newInvoice, totalAmount: e.target.value })}
-                  placeholder="e.g. 4956"
+                  min="0.01"
+                  value={newInvoice.taxableAmount}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, taxableAmount: e.target.value })}
+                  placeholder="e.g. 4200"
                   required
                   className="h-8 text-xs font-mono mt-1 font-bold"
+                />
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-foreground">GST (%) *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={newInvoice.gstPercent}
+                  onChange={(e) => setNewInvoice({ ...newInvoice, gstPercent: e.target.value })}
+                  placeholder="18"
+                  required
+                  className="h-8 text-xs font-mono mt-1"
                 />
               </div>
 
@@ -1574,23 +1629,23 @@ export default function UserTransactionsModal({
             </div>
 
             {/* GST Auto Split Preview */}
-            {parseFloat(newInvoice.totalAmount) > 0 && (
+            {addTaxableValid && (
               <div className="p-2.5 rounded-lg bg-surface-2 border border-border/80 text-[11px] space-y-1">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Taxable Base:</span>
                   <span className="font-mono">
-                    ₹{(parseFloat(newInvoice.totalAmount) / 1.18).toFixed(2)}
+                    ₹{addTaxable.toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">
-                  <span>GST (18%):</span>
+                  <span>GST ({addGstPctValid ? addGstPct : 0}%):</span>
                   <span className="font-mono">
-                    ₹{(parseFloat(newInvoice.totalAmount) - parseFloat(newInvoice.totalAmount) / 1.18).toFixed(2)}
+                    ₹{addGstAmount.toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border/60">
                   <span>Total Amount:</span>
-                  <span className="font-mono text-primary">₹{parseFloat(newInvoice.totalAmount).toFixed(2)}</span>
+                  <span className="font-mono text-primary">₹{addTotal.toFixed(2)}</span>
                 </div>
               </div>
             )}

@@ -53,6 +53,19 @@ interface Order {
     createdAt: string;
 }
 
+interface DueQuote {
+    id: number;
+    quoteNumber: string;
+    kind: string;
+    periodYear?: number | null;
+    renewalDate?: string | null;
+    planName?: string;
+    totalAmount: number | string;
+    status: "APPROVED" | "ACCEPTED";
+    quoteLink: string;
+    paymentLink?: string | null;
+}
+
 interface Invoice {
     id: number;
     orderId?: number;
@@ -143,7 +156,8 @@ export default function UserBilling() {
             api.get("/user/autorenewal-status").catch(() => null),
             api.get("/user/wallet-transactions").catch(() => null),
             api.get("/invoices/my").catch(() => null),
-        ]).then(([ordersData, planData, arData, walletData, invoiceData]) => {
+            api.get("/quotations/my").catch(() => null),
+        ]).then(([ordersData, planData, arData, walletData, invoiceData, quoteData]) => {
             setOrders(ordersData.orders || []);
             setCurrentPlan(planData);
             setAutoRenewal(arData);
@@ -152,6 +166,7 @@ export default function UserBilling() {
                 setWalletTxs(walletData.transactions ?? []);
             }
             if (invoiceData) setInvoices(invoiceData.invoices || []);
+            if (quoteData) setDueQuotes(quoteData.quotations || []);
         }).catch(() => {
             setOrders([]);
             setCurrentPlan({ hasPlan: false });
@@ -213,6 +228,26 @@ export default function UserBilling() {
 
         return records.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [orders, invoices]);
+
+    const [dueQuotes, setDueQuotes] = useState<DueQuote[]>([]);
+
+    const refreshInvoices = async () => {
+        const [data, qd] = await Promise.all([
+            api.get("/invoices/my").catch(() => null),
+            api.get("/quotations/my").catch(() => null),
+        ]);
+        if (data) setInvoices(data.invoices || []);
+        if (qd) setDueQuotes(qd.quotations || []);
+    };
+
+    const openQuoteStep = (q: DueQuote) => {
+        const link = q.paymentLink || q.quoteLink;
+        try {
+            navigate(new URL(link).pathname);
+        } catch {
+            window.location.assign(link);
+        }
+    };
 
     const handleDownloadInvoice = async (invoice: Invoice) => {
         setDownloadingId(invoice.id);
@@ -657,6 +692,42 @@ export default function UserBilling() {
                         </div>
                     </CardContent>
                 </Card>
+
+                {/* Payments due (approved quotations). The invoice is generated after payment. */}
+                {dueQuotes.length > 0 && (
+                    <Card className="border-amber-500/40 shadow-sm">
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <Wallet className="w-5 h-5 text-amber-600" />
+                                Payment Due
+                            </CardTitle>
+                            <CardDescription>Approved quotations awaiting payment. Your GST invoice is issued as soon as you pay.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-2">
+                            {dueQuotes.map(q => (
+                                <div key={q.id} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-border bg-muted/30">
+                                    <div className="min-w-0">
+                                        <div className="font-mono text-sm font-semibold">{q.quoteNumber}</div>
+                                        <div className="text-xs text-muted-foreground truncate">
+                                            {q.planName || "Cloud Storage"} · {q.kind === "PENDING_YEAR" ? `Year ${q.periodYear}` : `Renewal ${safeFormatDate(q.renewalDate || "")}`}
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                        <span className="font-semibold">₹{Number(q.totalAmount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                                        <Button
+                                            size="sm"
+                                            className="gap-1 h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            onClick={() => openQuoteStep(q)}
+                                        >
+                                            <Wallet className="w-3 h-3" />
+                                            Pay Now
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))}
+                        </CardContent>
+                    </Card>
+                )}
 
                 {/* Invoices (Merged Unified Card) */}
                 <Card className="border-border shadow-sm" id="transactions">

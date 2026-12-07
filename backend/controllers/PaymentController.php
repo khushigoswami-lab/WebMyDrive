@@ -456,6 +456,14 @@ class PaymentController
             case 'payment.succeeded':
                 // Route to renewal or reactivation handler if applicable
                 $ref = $payload['event_object']['payment']['reference_number'] ?? '';
+                if (strpos($ref, 'WMD-QPAY-') === 0 && preg_match('/^WMD-QPAY-(\d+)-/', $ref, $qm)) {
+                    try {
+                        QuotationService::finalizePaid((int) $qm[1], (string) ($payload['event_object']['payment']['payment_id'] ?? ''));
+                    } catch (Throwable $qe) {
+                        Logger::error('[ZohoWebhook] quotation finalize failed: ' . $qe->getMessage());
+                    }
+                    break;
+                }
                 $co  = $ref ? Database::queryOne('SELECT checkoutMeta FROM `PendingCheckout` WHERE referenceNumber=:r', [':r' => $ref]) : null;
                 $coMeta = $co ? (json_decode($co['checkoutMeta'] ?? '{}', true) ?? []) : [];
                 if (($coMeta['type'] ?? '') === 'RENEWAL') {
@@ -852,7 +860,11 @@ class PaymentController
             $invDiscountPct = (float) ($meta['discountPercent'] ?? 0);
             $invDiscountAmt = $invPlanRate > 0 ? round($invPlanRate * $invDiscountPct, 2) : 0.0;
             $invBase        = (float) $checkout['amount'];
-            $invEmail       = (string) ($checkout['customerEmail'] ?? '');
+            $invEmail       = SalesEntryService::resolveBillingEmail([
+                $meta['recoveryEmail'] ?? '',
+                $checkout['customerEmail'] ?? '',
+                $username ?? '',
+            ]);
             $metaFullName   = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
             $resolvedCustomerName = ZohoFlowHelper::resolveCustomerName(
                 [$metaFullName, (string) ($checkout['customerName'] ?? ''), $name ?? ''],
@@ -873,6 +885,7 @@ class PaymentController
             $salesEntry = null;
             try {
                 $salesEntry = SalesEntryService::syncForOrder($orderId, [
+                    'userId'          => $userId,
                     'planName'        => $invPlanName,
                     'customerEmail'   => $invEmail,
                     'customerName'    => $resolvedCustomerName,
@@ -1671,7 +1684,12 @@ class PaymentController
         }
         $rnwDiscountPct  = (float)($meta['discountPercent'] ?? 0);
         $rnwDiscountAmt  = $rnwPlanRate > 0 ? round($rnwPlanRate * $rnwDiscountPct, 2) : 0.0;
-        $rnwEmail        = (string)($user['recoveryEmail'] ?: ($checkout['customerEmail'] ?? $user['email']));
+        $rnwEmail        = SalesEntryService::resolveBillingEmail([
+            $user['recoveryEmail'] ?? '',
+            $meta['recoveryEmail'] ?? '',
+            $checkout['customerEmail'] ?? '',
+            $user['email'] ?? '',
+        ]);
         $rnwCustomerName = ZohoFlowHelper::resolveCustomerName(
             [(string)($checkout['customerName'] ?? ''), (string)($user['name'] ?? '')],
             $rnwEmail
@@ -1684,9 +1702,11 @@ class PaymentController
         $rnwSalesEntry = null;
         try {
             $rnwSalesEntry = SalesEntryService::syncForOrder($orderId, [
+                'userId'          => $userId,
                 'planName'        => $rnwPlanName,
                 'customerEmail'   => $rnwEmail,
                 'customerName'    => $rnwCustomerName,
+                'customerPhone'   => (string)($checkout['customerPhone'] ?? ($user['phone'] ?? '')),
                 'planRate'        => $rnwPlanRate,
                 'discountPercent' => $rnwDiscountPct,
                 'discountAmount'  => $rnwDiscountAmt,
@@ -1715,12 +1735,19 @@ class PaymentController
                 Logger::error("[Renewal] Skipped Zoho Books invoice for orderId={$orderId}: SalesEntry with valid INV-* invoice number is required first.");
             } else {
                 try {
+                    $rnwSeDetails       = !empty($rnwSalesEntry['details']) ? (json_decode((string)$rnwSalesEntry['details'], true) ?: []) : [];
+                    $rnwBooksCustomerId = (string)($rnwSeDetails['booksCustomerId'] ?? '');
+                    if ($rnwBooksCustomerId === '') {
+                        $rnwBooksCustomerId = SalesEntryService::resolveUserZohoIds($userId)['booksCustomerId'];
+                    }
+
                     $rnwBookResult = ZohoBooksService::createAndSendInvoice([
                         'planName'        => $rnwPlanName,
                         'username'        => $user['email'],
                         'customerName'    => $rnwCustomerName,
                         'customerEmail'   => $rnwEmail,
                         'customerPhone'   => $checkout['customerPhone'] ?? $user['phone'] ?? '',
+                        'booksCustomerId' => $rnwBooksCustomerId,
                         'billingPeriod'   => $billingPeriod,
                         'activationDate'  => $now,
                         'renewalDate'     => $newRenewalDate,

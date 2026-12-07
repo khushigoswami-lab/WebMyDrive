@@ -326,6 +326,37 @@ class ZohoBooksService
 
         $lineItems = [$lineItem];
 
+        // Multi-line invoices (e.g. several pending years on one quotation): when `items` is supplied,
+        // every item becomes its own Zoho line with its own rate / discount.
+        if (!empty($data['items']) && is_array($data['items'])) {
+            $lineItems = [];
+            $hasDiscount = false;
+            foreach ($data['items'] as $it) {
+                $rate = (float) ($it['planRate'] ?? 0);
+                $dAmt = (float) ($it['discountAmount'] ?? 0);
+                $dPct = ZohoFlowHelper::normalizeDiscountPercent($it['discountPercent'] ?? null, $dAmt, $rate);
+                $line = [
+                    'name'        => (string) ($it['planName'] ?? $data['planName']),
+                    'description' => (string) ($it['description'] ?? ''),
+                    'rate'        => $rate,
+                    'quantity'    => (float) ($it['quantity'] ?? 1) ?: 1,
+                ];
+                $iid = self::findItemId((string) ($it['planName'] ?? ''));
+                if ($iid !== '') {
+                    $line['item_id'] = $iid;
+                }
+                if ($dAmt > 0 || $dPct > 0) {
+                    $hasDiscount = true;
+                    if ($dPct > 0 && ($dAmt <= 0 || abs(round($rate * ($dPct / 100), 2) - round($dAmt, 2)) <= 0.05)) {
+                        $line['discount'] = rtrim(rtrim(number_format($dPct, 2, '.', ''), '0'), '.') . '%';
+                    } else {
+                        $line['discount'] = round($dAmt, 2);
+                    }
+                }
+                $lineItems[] = $line;
+            }
+        }
+
         $customerEmail = trim((string)($data['customerEmail'] ?? ''));
         $customerName  = ZohoFlowHelper::formatCustomerName((string)($data['customerName'] ?? ''), $customerEmail);
         $companyName   = ZohoFlowHelper::normalizeCompanyName((string)($data['companyName'] ?? ''));
@@ -431,8 +462,101 @@ class ZohoBooksService
             (string)($data['customerPhone'] ?? ''),
             ZohoFlowHelper::normalizeCompanyName((string)($data['companyName'] ?? '')),
             ZohoFlowHelper::extractValidGstin((string)($data['gstNumber'] ?? '')),
-            is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
+            is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : [],
+            trim((string)($data['booksCustomerId'] ?? ''))
         );
+    }
+
+    /**
+     * Read-only lookup of a customer's billing details in Zoho Books (never creates a contact).
+     *
+     * @param array<string,mixed> $lookup
+     * @return array<string,string>|null
+     */
+    public static function findContactDetails(array $lookup): ?array
+    {
+        if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
+            return null;
+        }
+        $booksId = trim((string) ($lookup['booksCustomerId'] ?? ''));
+        $gst     = ZohoFlowHelper::extractValidGstin((string) ($lookup['gstNumber'] ?? ''));
+        $email   = trim((string) ($lookup['customerEmail'] ?? ''));
+        $phone   = trim((string) ($lookup['customerPhone'] ?? ''));
+        $name    = trim((string) ($lookup['customerName'] ?? ''));
+
+        $contact = null;
+        $pickCustomer = static function (array $list): ?array {
+            foreach ($list as $c) {
+                if (is_array($c) && !empty($c['contact_id']) && ($c['contact_type'] ?? 'customer') === 'customer') {
+                    return $c;
+                }
+            }
+            return null;
+        };
+
+        if ($booksId !== '') {
+            try {
+                $res = self::call('GET', '/contacts/' . urlencode($booksId));
+                if (!empty($res['contact']['contact_id']) && ($res['contact']['contact_type'] ?? 'customer') === 'customer') {
+                    $contact = $res['contact'];
+                }
+            } catch (Throwable $e) {}
+        }
+        if (!$contact && $gst !== '') {
+            try {
+                $res = self::call('GET', '/contacts?gst_no=' . urlencode($gst));
+                $contact = $pickCustomer($res['contacts'] ?? []);
+            } catch (Throwable $e) {}
+        }
+        if (!$contact && $email !== '') {
+            try {
+                $res = self::call('GET', '/contacts?email=' . urlencode($email));
+                $contact = $pickCustomer($res['contacts'] ?? []);
+            } catch (Throwable $e) {}
+        }
+        if (!$contact && $phone !== '') {
+            try {
+                $res = self::call('GET', '/contacts?phone=' . urlencode($phone));
+                $contact = $pickCustomer($res['contacts'] ?? []);
+            } catch (Throwable $e) {}
+        }
+        if (!$contact && $name !== '') {
+            try {
+                $res = self::call('GET', '/contacts?contact_name=' . urlencode($name));
+                $contact = $pickCustomer($res['contacts'] ?? []);
+            } catch (Throwable $e) {}
+        }
+
+        if (!$contact) {
+            return null;
+        }
+        // GET /contacts?email=... list payloads sometimes omit billing_address; fetch full contact if needed
+        if (empty($contact['billing_address']) && !empty($contact['contact_id'])) {
+            try {
+                $full = self::call('GET', '/contacts/' . urlencode((string) $contact['contact_id']));
+                if (!empty($full['contact']['contact_id'])) {
+                    $contact = $full['contact'];
+                }
+            } catch (Throwable $e) {}
+        }
+
+        $ba = is_array($contact['billing_address'] ?? null) ? $contact['billing_address'] : [];
+        $addrParts = array_values(array_filter([
+            trim((string) ($ba['address'] ?? '')),
+            trim((string) ($ba['street2'] ?? '')),
+            trim((string) ($ba['city'] ?? '')),
+            trim((string) ($ba['state'] ?? '')),
+            trim((string) ($ba['zip'] ?? '')),
+            trim((string) ($ba['country'] ?? '')),
+        ], static fn($v) => $v !== ''));
+
+        return [
+            'name'      => trim((string) (($contact['company_name'] ?? '') ?: ($contact['contact_name'] ?? ''))),
+            'address'   => implode(', ', $addrParts),
+            'gstNumber' => trim((string) ($contact['gst_no'] ?? '')),
+            'email'     => trim((string) ($contact['email'] ?? '')),
+            'phone'     => trim((string) ($contact['phone'] ?? '')),
+        ];
     }
 
     // ── Find or create a contact ──────────────────────────────────────────────
@@ -443,14 +567,17 @@ class ZohoBooksService
         string $phone,
         string $companyName,
         string $gstNumber,
-        array  $billingAddress
+        array  $billingAddress,
+        string $booksCustomerId = ''
     ): string {
-        $email       = trim($email);
-        $name        = ZohoFlowHelper::formatCustomerName($name, $email);
-        $companyName = ZohoFlowHelper::normalizeCompanyName($companyName);
-        $gstNumber   = ZohoFlowHelper::extractValidGstin($gstNumber);
+        $email           = trim($email);
+        $phone           = trim($phone);
+        $booksCustomerId = trim($booksCustomerId);
+        $name            = ZohoFlowHelper::formatCustomerName($name, $email);
+        $companyName     = ZohoFlowHelper::normalizeCompanyName($companyName);
+        $gstNumber       = ZohoFlowHelper::extractValidGstin($gstNumber);
 
-        $syncExistingContact = static function (array $c) use ($name, $email, $companyName, $gstNumber, $billingAddress): string {
+        $syncExistingContact = static function (array $c) use ($name, $email, $phone, $companyName, $gstNumber, $billingAddress): string {
             $contactId = (string) $c['contact_id'];
             if (($c['status'] ?? '') === 'inactive') {
                 try {
@@ -459,11 +586,14 @@ class ZohoBooksService
             }
             $updates      = [];
             $existingName = trim((string)($c['contact_name'] ?? ''));
-            if ($name !== '' && $existingName !== $name) {
+            if ($name !== '' && $existingName === '') {
                 $updates['contact_name'] = $name;
-                if ($email !== '') {
-                    $updates['email'] = $email;
-                }
+            }
+            if ($email !== '' && trim((string)($c['email'] ?? '')) === '') {
+                $updates['email'] = $email;
+            }
+            if ($phone !== '' && trim((string)($c['phone'] ?? '')) === '') {
+                $updates['phone'] = $phone;
             }
             if ($companyName !== '' && trim((string)($c['company_name'] ?? '')) === '') {
                 $updates['company_name'] = $companyName;
@@ -491,7 +621,20 @@ class ZohoBooksService
             return $contactId;
         };
 
-        // 0. Search by GSTIN if provided (prevents duplicate contacts when email/name differs)
+        // 0. Reuse persisted Zoho Books contact_id if provided
+        if ($booksCustomerId !== '') {
+            try {
+                $byId = self::call('GET', '/contacts/' . urlencode($booksCustomerId));
+                $c = $byId['contact'] ?? null;
+                if (is_array($c) && !empty($c['contact_id']) && ($c['contact_type'] ?? 'customer') === 'customer') {
+                    return $syncExistingContact($c);
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoBooks] Persisted booksCustomerId lookup failed (' . $booksCustomerId . '): ' . $e->getMessage());
+            }
+        }
+
+        // 1. Search by GSTIN if provided (prevents duplicate contacts when email/name differs)
         if ($gstNumber !== '') {
             try {
                 $gstSearch = self::call('GET', '/contacts?gst_no=' . urlencode($gstNumber));
@@ -506,7 +649,7 @@ class ZohoBooksService
             } catch (Throwable $e) {}
         }
 
-        // 1. Search by email (strictly only if email is non-empty)
+        // 2. Search by email (strictly only if email is non-empty)
         if ($email !== '') {
             $search = self::call('GET', '/contacts?email=' . urlencode($email));
             foreach ($search['contacts'] ?? [] as $c) {
@@ -521,7 +664,29 @@ class ZohoBooksService
             }
         }
 
-        // 2. Search by name (only if name is non-empty)
+        // 3. Search by phone (only if phone is non-empty)
+        if ($phone !== '') {
+            try {
+                $phoneSearch  = self::call('GET', '/contacts?phone=' . urlencode($phone));
+                $targetDigits = preg_replace('/\D+/', '', $phone) ?? '';
+                $targetLast10 = strlen($targetDigits) >= 10 ? substr($targetDigits, -10) : $targetDigits;
+                foreach ($phoneSearch['contacts'] ?? [] as $c) {
+                    if (($c['contact_type'] ?? 'customer') !== 'customer') {
+                        continue;
+                    }
+                    $cPhone  = trim((string)($c['phone'] ?? ($c['mobile'] ?? '')));
+                    $cDigits = preg_replace('/\D+/', '', $cPhone) ?? '';
+                    $cLast10 = strlen($cDigits) >= 10 ? substr($cDigits, -10) : $cDigits;
+                    if ($cPhone !== '' && ($cPhone === $phone || ($targetLast10 !== '' && $cLast10 === $targetLast10))) {
+                        return $syncExistingContact($c);
+                    }
+                }
+            } catch (Throwable $e) {
+                Logger::warn('[ZohoBooks] Phone contact lookup failed: ' . $e->getMessage());
+            }
+        }
+
+        // 4. Search by name (only if name is non-empty)
         if ($name !== '') {
             $nameSearch = self::call('GET', '/contacts?contact_name=' . urlencode($name));
             foreach ($nameSearch['contacts'] ?? [] as $c) {

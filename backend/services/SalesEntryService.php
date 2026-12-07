@@ -11,6 +11,8 @@ require_once dirname(__DIR__) . '/helpers/ZohoFlowHelper.php';
 
 class SalesEntryService
 {
+    private static bool $userZohoColumnsEnsured = false;
+
     public static function ensureTable(): void
     {
         Database::execute(
@@ -27,6 +29,167 @@ class SalesEntryService
                 UNIQUE KEY (`orderId`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
         );
+        self::ensureUserZohoColumns();
+    }
+
+    /**
+     * Safely add nullable Zoho ID columns to `User` if they do not exist yet.
+     */
+    public static function ensureUserZohoColumns(): void
+    {
+        if (self::$userZohoColumnsEnsured) {
+            return;
+        }
+        self::$userZohoColumnsEnsured = true;
+
+        foreach (['zohoBooksCustomerId', 'zohoCreatorCustomerId', 'zohoCreatorCompanyId'] as $col) {
+            try {
+                $exists = Database::queryOne(
+                    "SELECT COLUMN_NAME
+                     FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE()
+                       AND TABLE_NAME = 'User'
+                       AND COLUMN_NAME = :col",
+                    [':col' => $col]
+                );
+                if (!$exists) {
+                    Database::execute("ALTER TABLE `User` ADD COLUMN `{$col}` VARCHAR(100) NULL");
+                }
+            } catch (Throwable $e) {
+                Logger::warn("[SalesEntry] Could not ensure User.{$col}: " . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Resolve canonical billing email, preferring personal/recovery emails over @webmydrive.com workspace addresses.
+     *
+     * @param array<int, string|null> $candidates
+     */
+    public static function resolveBillingEmail(array $candidates): string
+    {
+        $valid = [];
+        foreach ($candidates as $candidate) {
+            $email = trim((string) ($candidate ?? ''));
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $valid[] = $email;
+            if (!str_ends_with(strtolower($email), '@webmydrive.com')) {
+                return $email;
+            }
+        }
+
+        return $valid[0] ?? '';
+    }
+
+    /**
+     * Resolve persisted Zoho Books/Creator IDs from `User` with fallback to the user's latest `SalesEntry`.
+     *
+     * @return array{booksCustomerId: string, creatorCustomerId: string, creatorCompanyId: string}
+     */
+    public static function resolveUserZohoIds(int $userId): array
+    {
+        $ids = [
+            'booksCustomerId'   => '',
+            'creatorCustomerId' => '',
+            'creatorCompanyId'  => '',
+        ];
+        if ($userId <= 0) {
+            return $ids;
+        }
+
+        self::ensureUserZohoColumns();
+
+        try {
+            $user = Database::queryOne(
+                'SELECT zohoBooksCustomerId, zohoCreatorCustomerId, zohoCreatorCompanyId FROM `User` WHERE id = :uid',
+                [':uid' => $userId]
+            );
+            if ($user) {
+                $ids['booksCustomerId']   = trim((string) ($user['zohoBooksCustomerId'] ?? ''));
+                $ids['creatorCustomerId'] = trim((string) ($user['zohoCreatorCustomerId'] ?? ''));
+                $ids['creatorCompanyId']  = trim((string) ($user['zohoCreatorCompanyId'] ?? ''));
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[SalesEntry] Failed to read User Zoho IDs for userId={$userId}: " . $e->getMessage());
+        }
+
+        if ($ids['booksCustomerId'] !== '' && $ids['creatorCustomerId'] !== '' && $ids['creatorCompanyId'] !== '') {
+            return $ids;
+        }
+
+        try {
+            $rows = Database::query(
+                'SELECT se.details
+                 FROM `SalesEntry` se
+                 JOIN `Order` o ON o.id = se.orderId
+                 WHERE o.userId = :uid AND se.details IS NOT NULL AND se.details != \'\'
+                 ORDER BY se.id DESC
+                 LIMIT 5',
+                [':uid' => $userId]
+            );
+            foreach ($rows as $row) {
+                $stored = json_decode((string) ($row['details'] ?? ''), true);
+                if (!is_array($stored)) {
+                    continue;
+                }
+                foreach (['booksCustomerId', 'creatorCustomerId', 'creatorCompanyId'] as $key) {
+                    if ($ids[$key] === '' && !empty($stored[$key])) {
+                        $ids[$key] = trim((string) $stored[$key]);
+                    }
+                }
+                if ($ids['booksCustomerId'] !== '' && $ids['creatorCustomerId'] !== '' && $ids['creatorCompanyId'] !== '') {
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[SalesEntry] Failed to fallback to SalesEntry Zoho IDs for userId={$userId}: " . $e->getMessage());
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Persist resolved Zoho Books/Creator IDs onto `User` when non-empty.
+     *
+     * @param array<string, mixed> $ids
+     */
+    public static function persistUserZohoIds(int $userId, array $ids): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+
+        self::ensureUserZohoColumns();
+
+        $map = [
+            'zohoBooksCustomerId'   => trim((string) ($ids['booksCustomerId'] ?? '')),
+            'zohoCreatorCustomerId' => trim((string) ($ids['creatorCustomerId'] ?? '')),
+            'zohoCreatorCompanyId'  => trim((string) ($ids['creatorCompanyId'] ?? '')),
+        ];
+
+        $sets   = [];
+        $params = [':uid' => $userId];
+        foreach ($map as $col => $val) {
+            if ($val !== '') {
+                $sets[]             = "`{$col}` = :{$col}";
+                $params[":{$col}"] = $val;
+            }
+        }
+
+        if ($sets === []) {
+            return;
+        }
+
+        try {
+            Database::execute(
+                'UPDATE `User` SET ' . implode(', ', $sets) . ', updatedAt = NOW() WHERE id = :uid',
+                $params
+            );
+        } catch (Throwable $e) {
+            Logger::warn("[SalesEntry] Failed to persist User Zoho IDs for userId={$userId}: " . $e->getMessage());
+        }
     }
 
     public static function buildEntryNumber(int $orderId): string
@@ -94,6 +257,16 @@ class SalesEntryService
             return $existing;
         }
 
+        $userId = (int) ($context['userId'] ?? 0);
+        if ($userId <= 0) {
+            try {
+                $ordRow = Database::queryOne('SELECT userId FROM `Order` WHERE id = :oid', [':oid' => $orderId]);
+                $userId = (int) ($ordRow['userId'] ?? 0);
+            } catch (Throwable $e) {
+                $userId = 0;
+            }
+        }
+
         $entryNumber = self::buildEntryNumber($orderId);
         $amount      = isset($context['amount']) ? (float) $context['amount'] : (float) ($existing['amount'] ?? 0);
         $details     = [
@@ -135,6 +308,40 @@ class SalesEntryService
                 }
                 if (!empty($stored['creatorCustomerId'])) {
                     $details['creatorCustomerId'] = (string) $stored['creatorCustomerId'];
+                }
+            }
+        }
+
+        // Fallback to persisted Zoho IDs and canonical billing email on `User` / prior `SalesEntry`
+        if ($userId > 0) {
+            $userZohoIds = self::resolveUserZohoIds($userId);
+            foreach (['booksCustomerId', 'creatorCustomerId', 'creatorCompanyId'] as $zKey) {
+                if ($details[$zKey] === '' && $userZohoIds[$zKey] !== '') {
+                    $details[$zKey] = $userZohoIds[$zKey];
+                }
+            }
+
+            if ($details['customerEmail'] === '' || str_ends_with(strtolower($details['customerEmail']), '@webmydrive.com')) {
+                try {
+                    $uRow = Database::queryOne(
+                        'SELECT email, recoveryEmail, phone FROM `User` WHERE id = :uid',
+                        [':uid' => $userId]
+                    );
+                    if ($uRow) {
+                        $resolvedEmail = self::resolveBillingEmail([
+                            $details['customerEmail'],
+                            $uRow['recoveryEmail'] ?? '',
+                            $uRow['email'] ?? '',
+                        ]);
+                        if ($resolvedEmail !== '') {
+                            $details['customerEmail'] = $resolvedEmail;
+                        }
+                        if ($details['customerPhone'] === '' && !empty($uRow['phone'])) {
+                            $details['customerPhone'] = (string) $uRow['phone'];
+                        }
+                    }
+                } catch (Throwable $e) {
+                    Logger::warn("[SalesEntry] Could not resolve User email for userId={$userId}: " . $e->getMessage());
                 }
             }
         }
@@ -201,6 +408,7 @@ class SalesEntryService
                     'order_id'               => (string) $orderId,
                     'customer_name'          => $details['customerName'],
                     'customer_email'         => $details['customerEmail'],
+                    'customer_phone'         => $details['customerPhone'],
                     'company_name'           => $details['companyName'],
                     'plan_name'              => $details['planName'],
                     'plan_rate'              => $details['planRate'] ?? 0,
@@ -288,6 +496,10 @@ class SalesEntryService
         $row = Database::queryOne('SELECT * FROM `SalesEntry` WHERE orderId = :oid', [':oid' => $orderId]);
         if (!$row) {
             throw new RuntimeException('Sales entry could not be loaded after sync.');
+        }
+
+        if ($userId > 0) {
+            self::persistUserZohoIds($userId, $details);
         }
 
         return $row;

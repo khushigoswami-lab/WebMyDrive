@@ -346,8 +346,8 @@ describe("UserTransactionsModal repro", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Add Invoice/i }));
-    const amountInput = await screen.findByPlaceholderText("e.g. 4956");
-    fireEvent.change(amountInput, { target: { value: "5310" } });
+    const amountInput = await screen.findByPlaceholderText("e.g. 4200");
+    fireEvent.change(amountInput, { target: { value: "4500" } });
     fireEvent.click(screen.getByRole("button", { name: /Create Invoice/i }));
 
     await waitFor(() => {

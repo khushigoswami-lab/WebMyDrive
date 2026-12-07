@@ -37,6 +37,43 @@ class InvoiceController
         }
     }
 
+    private static bool $detailColsChecked = false;
+
+    /** Extra invoice detail columns stored exactly as supplied (CSV: Quantity, Rate, Discount Amount, ...). */
+    private static function ensureDetailColumns(): void
+    {
+        if (self::$detailColsChecked) {
+            return;
+        }
+        self::$detailColsChecked = true;
+        $cols = [
+            'quantity'            => 'DECIMAL(10,2) NULL',
+            'rate'                => 'DECIMAL(12,2) NULL',
+            'discountAmount'      => 'DECIMAL(12,2) NULL',
+            'originalTotalAmount' => 'DECIMAL(12,2) NULL',
+            'taxRate'             => 'DECIMAL(5,2) NULL',
+        ];
+        try {
+            foreach ($cols as $name => $def) {
+                if (!Database::queryOne("SHOW COLUMNS FROM `invoices` LIKE '{$name}'")) {
+                    Database::execute("ALTER TABLE `invoices` ADD COLUMN `{$name}` {$def}");
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[Invoices] ensureDetailColumns skipped: ' . $e->getMessage());
+        }
+    }
+
+    /** Parse an amount exactly as written ("1,008.00" -> 1008.00); null when blank. */
+    private static function exactAmount(string $raw): ?float
+    {
+        $raw = trim($raw);
+        if ($raw === '' || !preg_match('/-?\d[\d,]*(?:\.\d+)?/', $raw, $m)) {
+            return null;
+        }
+        return (float) str_replace(',', '', $m[0]);
+    }
+
     private static function parseDiscountPercent($raw): float
     {
         if ($raw === null) return 0.0;
@@ -76,7 +113,9 @@ class InvoiceController
         if (!$userId || !$invoiceId) Response::error('Unauthorized', 401);
 
         $row = Database::queryOne(
-            'SELECT pdfPath, invoiceNumber, userId FROM `invoices` WHERE id = :id',
+            'SELECT i.pdfPath, i.invoiceNumber, i.userId, i.status, i.invoiceDate, i.planName, i.baseAmount, i.gstAmount, i.totalAmount,
+                    u.name AS customerName, u.email AS customerEmail, u.companyName
+               FROM `invoices` i LEFT JOIN `User` u ON u.id = i.userId WHERE i.id = :id',
             [':id' => $invoiceId]
         );
 
@@ -87,6 +126,28 @@ class InvoiceController
         $isAdmin = in_array($role, ['ADMIN', 'SUPERADMIN'], true);
         if (!$isAdmin && (int) $row['userId'] !== $userId) {
             Response::error('Forbidden', 403);
+        }
+
+        // Unpaid (quotation-generated) invoice: serve a PDF with a clickable "Pay Now" link.
+        if (strtoupper((string) $row['status']) === 'PENDING') {
+            $pdf = InvoicePdfGenerator::generate([
+                'invoiceNumber' => $row['invoiceNumber'],
+                'invoiceDate'   => date('d M Y', strtotime((string) $row['invoiceDate'])),
+                'customerName'  => $row['customerName'] ?? '',
+                'customerEmail' => $row['customerEmail'] ?? '',
+                'companyName'   => $row['companyName'] ?? '',
+                'planName'      => $row['planName'] ?? 'Cloud Storage',
+                'baseAmount'    => (float) $row['baseAmount'],
+                'gstAmount'     => (float) $row['gstAmount'],
+                'totalAmount'   => (float) $row['totalAmount'],
+                'paymentLink'   => QuotationService::paymentLink($invoiceId),
+            ]);
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: attachment; filename="Invoice_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) $row['invoiceNumber']) . '.pdf"');
+            header('Content-Length: ' . strlen($pdf));
+            header('Cache-Control: private, no-cache');
+            echo $pdf;
+            exit;
         }
 
         $path = $row['pdfPath'] ?? '';
@@ -308,10 +369,24 @@ class InvoiceController
      */
     public function adminInvoiceGaps(Request $req): void
     {
+        QuotationService::ensureSchema();
         $currentYear = max(2026, (int) date('Y'));
         $fromYear = max(2010, min($currentYear, (int) ($req->query['fromYear'] ?? 2020)));
         $toYear = max($fromYear, min(2030, (int) ($req->query['toYear'] ?? $currentYear)));
         $years = range($fromYear, $toYear);
+
+        $qFollowup = [];
+        foreach (Database::query(
+            "SELECT userId, COALESCE(SUM(followupCount), 0) AS followupCount, MAX(lastFollowedUpAt) AS lastFollowedUpAt
+               FROM `quotations`
+              WHERE status != 'REJECTED'
+              GROUP BY userId"
+        ) as $qf) {
+            $qFollowup[(int) $qf['userId']] = [
+                'followupCount'    => (int) ($qf['followupCount'] ?? 0),
+                'lastFollowedUpAt' => $qf['lastFollowedUpAt'] ?? null,
+            ];
+        }
 
         $zeroInvoiceUsersRaw = Database::query(
             "SELECT
@@ -320,6 +395,8 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                u.phone,
+                u.recoveryPhone,
                 UPPER(u.role) AS role,
                 COALESCE(
                     (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
@@ -354,6 +431,10 @@ class InvoiceController
             'companyName' => $u['companyName'] ?? null,
             'email' => (string) ($u['email'] ?? ''),
             'displayEmail' => $u['displayEmail'] ?? null,
+            'phone' => $u['phone'] ?? null,
+            'recoveryPhone' => $u['recoveryPhone'] ?? null,
+            'followupCount' => (int) ($qFollowup[(int) ($u['userId'] ?? 0)]['followupCount'] ?? 0),
+            'lastFollowedUpAt' => $qFollowup[(int) ($u['userId'] ?? 0)]['lastFollowedUpAt'] ?? null,
             'role' => $u['role'] ?? 'USER',
             'createdAt' => $u['createdAt'] ?? null,
             'wsStatus' => $u['wsStatus'] ?? null,
@@ -376,6 +457,8 @@ class InvoiceController
                 u.companyName,
                 u.email,
                 u.displayEmail,
+                u.phone,
+                u.recoveryPhone,
                 UPPER(u.role) AS role,
                 COALESCE(
                     (SELECT MIN(eu.googleCreatedAt) FROM `ExistingUser` eu WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
@@ -436,6 +519,7 @@ class InvoiceController
                 "SELECT id, userId, invoiceNumber, invoiceDate, renewalDate, expiryDate
                  FROM `invoices`
                  WHERE userId IN ($placeholders)
+                   AND UPPER(COALESCE(status, '')) != 'PENDING'
                  ORDER BY invoiceDate ASC, id ASC"
             );
 
@@ -550,6 +634,10 @@ class InvoiceController
                 'companyName' => $u['companyName'] ?? null,
                 'email' => (string) ($u['email'] ?? ''),
                 'displayEmail' => $u['displayEmail'] ?? null,
+                'phone' => $u['phone'] ?? null,
+                'recoveryPhone' => $u['recoveryPhone'] ?? null,
+                'followupCount' => (int) ($qFollowup[$uid]['followupCount'] ?? 0),
+                'lastFollowedUpAt' => $qFollowup[$uid]['lastFollowedUpAt'] ?? null,
                 'role' => $u['role'] ?? 'USER',
                 'createdAt' => $u['createdAt'] ?? null,
                 'wsStatus' => $u['wsStatus'] ?? null,
@@ -622,10 +710,26 @@ class InvoiceController
         $user = Database::queryOne('SELECT id FROM `User` WHERE id = :id', [':id' => $userId]);
         if (!$user) Response::error('User not found', 404);
 
-        $pdfPath = $this->handlePdfUpload($userId);
+        // Taxable amount + GST% → compute GST amount and total server-side.
+        $taxable = isset($body['baseAmount']) && $body['baseAmount'] !== '' ? (float) $body['baseAmount'] : null;
+        $gstPct  = isset($body['gstPercent']) && $body['gstPercent'] !== '' ? (float) $body['gstPercent'] : null;
+        if ($taxable !== null && $gstPct !== null) {
+            if ($taxable <= 0) Response::error('Taxable amount must be greater than 0', 400);
+            if ($gstPct < 0 || $gstPct > 100) Response::error('GST (%) must be between 0 and 100', 400);
+            $body['baseAmount']  = round($taxable, 2);
+            $body['gstAmount']   = round($taxable * $gstPct / 100, 2);
+            $body['totalAmount'] = round($body['baseAmount'] + $body['gstAmount'], 2);
+        }
 
         $rawRenewalDate = $_POST['renewalDate'] ?? ($body['renewalDate'] ?? null);
         $renewalDate = CsvHelper::parseDate(is_string($rawRenewalDate) ? $rawRenewalDate : null, null);
+
+        // Validate attachment against invoice data before saving it.
+        $pdfPath = $this->handlePdfUpload($userId, [
+            'invoiceNumber' => $invoiceNumber,
+            'totalAmount'   => $body['totalAmount'] ?? null,
+            'userId'        => $userId,
+        ], !empty($body['forceAttach']));
 
         $id = Database::insert(
             'INSERT INTO `invoices`
@@ -675,6 +779,9 @@ class InvoiceController
     public function adminImportCsv(Request $req): void
     {
         self::ensureDiscountPercentColumn();
+        self::ensureDetailColumns();
+        $dryRun = !empty($_POST['dryRun']) || !empty($req->body['dryRun']);
+        $updated = 0;
         $adminId = (int) ($req->user['userId'] ?? 0);
         $targetUserId = (int) ($_POST['userId'] ?? ($req->body['userId'] ?? 0));
 
@@ -738,9 +845,14 @@ class InvoiceController
                 $payDateRaw  = $getVal(['paymentdate', 'paiddate', 'paymenton'], 'paymentDate');
                 $planName    = $getVal(['planname', 'plan', 'item', 'itemname', 'product', 'service', 'itemdetails', 'description'], 'planName');
                 $itemDetails = $getVal(['itemdetails', 'description', 'details', 'particulars'], 'itemDetails');
-                $totalStr    = $getVal(['totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
-                $baseStr     = $getVal(['baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
-                $gstStr      = $getVal(['gstamount', 'gst', 'tax', 'taxamount'], 'gstAmount');
+                $totalStr    = $getVal(['totalincltax', 'totalamount', 'total', 'amount', 'price', 'grandtotal', 'invoiceamount'], 'totalAmount');
+                $baseStr     = $getVal(['amountexcltax', 'baseamount', 'taxableamount', 'base', 'subtotal'], 'baseAmount');
+                $gstStr      = $getVal(['taxamount', 'gstamount', 'gst', 'tax'], 'gstAmount');
+                $qtyStr      = $getVal(['quantity', 'qty'], 'quantity');
+                $rateStr     = $getVal(['rateexcltax', 'rate'], 'rate');
+                $discAmtStr  = $getVal(['discountamount', 'discamount'], 'discountAmount');
+                $origTotStr  = $getVal(['originaltotalamount', 'originaltotal'], 'originalTotalAmount');
+                $taxRateStr  = $getVal(['taxrate', 'gstrate', 'gstpercent'], 'taxRate');
                 $discountStr = $getVal(['discountpercent', 'discount', 'discountpct', 'disc', 'discountpercentage'], 'discountPercent');
                 $rawStatus   = strtoupper($getVal(['status', 'paymentstatus', 'state'], 'status'));
                 $notes       = $getVal(['notes', 'note', 'remarks', 'comment', 'memo'], 'notes');
@@ -833,13 +945,27 @@ class InvoiceController
                 $gst   = CsvHelper::parseAmount($gstStr);
                 $discountPercent = self::parseDiscountPercent($discountStr);
 
-                if ($total <= 0 && $base > 0) {
-                    $total = round($base * 1.18, 2);
-                    $gst   = round($total - $base, 2);
-                } elseif ($total > 0 && $base <= 0) {
-                    $base = round($total / 1.18, 2);
-                    $gst  = round($total - $base, 2);
+                // Values are stored exactly as written in the sheet. Only legacy CSVs without
+                // both Amount (Excl. Tax) and Tax Amount columns get derived figures.
+                $hasExactBreakdown = ($baseStr !== '' && $gstStr !== '');
+                if (!$hasExactBreakdown) {
+                    if ($total <= 0 && $base > 0) {
+                        $total = round($base * 1.18, 2);
+                        $gst   = round($total - $base, 2);
+                    } elseif ($total > 0 && $base <= 0) {
+                        $base = round($total / 1.18, 2);
+                        $gst  = round($total - $base, 2);
+                    }
+                } else {
+                    $total = self::exactAmount($totalStr) ?? $total;
+                    $base  = self::exactAmount($baseStr)  ?? $base;
+                    $gst   = self::exactAmount($gstStr)   ?? $gst;
                 }
+                $qty      = self::exactAmount($qtyStr);
+                $rate     = self::exactAmount($rateStr);
+                $discAmt  = self::exactAmount($discAmtStr);
+                $origTot  = self::exactAmount($origTotStr);
+                $taxRate  = self::exactAmount($taxRateStr);
 
                 // Upsert when (userId, invoiceNumber, renewalDate) already exists in DB (first occurrence in batch updates it).
                 $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
@@ -855,7 +981,11 @@ class InvoiceController
                     $planSafe = function_exists('mb_substr')
                         ? mb_substr($planName ?: 'Cloud Storage', 0, 255, 'UTF-8')
                         : substr($planName ?: 'Cloud Storage', 0, 255);
-                    if ($existingInv) {
+                    if ($dryRun) {
+                        if ($existingInv) { $updated++; } else { $imported++; }
+                        $affectedUserIds[$uid] = false;
+                        $batchInvoiceKeys[$dupKey] = true;
+                    } elseif ($existingInv) {
                         Database::execute(
                             'UPDATE `invoices` SET
                                 invoiceDate = :invoiceDate,
@@ -867,6 +997,8 @@ class InvoiceController
                                 gstAmount = :gstAmount,
                                 totalAmount = :totalAmount,
                                 discountPercent = :discountPercent,
+                                quantity = :quantity, rate = :rate, discountAmount = :discountAmount,
+                                originalTotalAmount = :originalTotal, taxRate = :taxRate,
                                 currency = :currency,
                                 status = :status,
                                 notes = :notes
@@ -881,9 +1013,14 @@ class InvoiceController
                                 ':gstAmount'       => $gst,
                                 ':totalAmount'     => $total,
                                 ':discountPercent' => $discountPercent,
+                                ':quantity'        => $qty,
+                                ':rate'            => $rate,
+                                ':discountAmount'  => $discAmt,
+                                ':originalTotal'   => $origTot,
+                                ':taxRate'         => $taxRate,
                                 ':currency'        => substr($currency, 0, 10),
                                 ':status'          => $status,
-                                ':notes'           => $notes ?: 'Imported via CSV',
+                                ':notes'           => $notes,
                                 ':id'              => (int) $existingInv['id'],
                             ]
                         );
@@ -894,10 +1031,12 @@ class InvoiceController
                         Database::insert(
                             'INSERT INTO `invoices`
                              (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
-                              baseAmount, gstAmount, totalAmount, discountPercent, currency, status, source, notes, createdBy)
+                              baseAmount, gstAmount, totalAmount, discountPercent, quantity, rate, discountAmount, originalTotalAmount, taxRate,
+                              currency, status, source, notes, createdBy)
                              VALUES
                              (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
-                              :baseAmount, :gstAmount, :totalAmount, :discountPercent, :currency, :status, \'MANUAL\', :notes, :createdBy)',
+                              :baseAmount, :gstAmount, :totalAmount, :discountPercent, :quantity, :rate, :discountAmount, :originalTotal, :taxRate,
+                              :currency, :status, \'MANUAL\', :notes, :createdBy)',
                             [
                                 ':userId'          => $uid,
                                 ':invoiceNumber'   => $invNum,
@@ -910,9 +1049,14 @@ class InvoiceController
                                 ':gstAmount'       => $gst,
                                 ':totalAmount'     => $total,
                                 ':discountPercent' => $discountPercent,
+                                ':quantity'        => $qty,
+                                ':rate'            => $rate,
+                                ':discountAmount'  => $discAmt,
+                                ':originalTotal'   => $origTot,
+                                ':taxRate'         => $taxRate,
                                 ':currency'        => substr($currency, 0, 10),
                                 ':status'          => $status,
-                                ':notes'           => $notes ?: 'Imported via CSV',
+                                ':notes'           => $notes,
                                 ':createdBy'       => $adminId,
                             ]
                         );
@@ -938,14 +1082,18 @@ class InvoiceController
             Response::error('CSV file is empty or missing data rows', 400);
         }
 
-        foreach (array_keys($affectedUserIds) as $affectedUid) {
-            CsvHelper::syncWorkspaceRenewalFromInvoices((int) $affectedUid);
+        foreach ($affectedUserIds as $affectedUid => $doSync) {
+            if ($doSync === true) {
+                CsvHelper::syncWorkspaceRenewalFromInvoices((int) $affectedUid);
+            }
         }
 
         Response::json([
             'success'    => true,
+            'dryRun'     => $dryRun,
             'totalRows'  => $totalRows,
             'imported'   => $imported,
+            'updated'    => $updated,
             'duplicates' => $duplicates,
             'skipped'    => $skipped,
             'errors'     => $errors,
@@ -965,7 +1113,11 @@ class InvoiceController
 
         // Handle optional new attachment upload (multipart)
         $pdfPath = $existing['pdfPath'];
-        $newPath = $this->handlePdfUpload((int) $existing['userId']);
+        $newPath = $this->handlePdfUpload((int) $existing['userId'], [
+            'invoiceNumber' => $body['invoiceNumber'] ?? $existing['invoiceNumber'],
+            'totalAmount'   => $body['totalAmount'] ?? $existing['totalAmount'],
+            'userId'        => isset($body['userId']) && $body['userId'] ? (int) $body['userId'] : (int) $existing['userId'],
+        ], !empty($body['forceAttach']));
         if ($newPath) {
             // Remove old attachment
             if ($existing['pdfPath'] && $existing['pdfPath'] !== $newPath && file_exists($existing['pdfPath'])) {
@@ -1059,12 +1211,16 @@ class InvoiceController
             Response::error('id is required', 400);
         }
 
-        $existing = Database::queryOne('SELECT id, userId, pdfPath FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
+        $existing = Database::queryOne('SELECT id, userId, pdfPath, invoiceNumber, totalAmount FROM `invoices` WHERE id = :id', [':id' => $invoiceId]);
         if (!$existing) {
             Response::error('Invoice not found', 404);
         }
 
-        $newPath = $this->handlePdfUpload((int) $existing['userId']);
+        $newPath = $this->handlePdfUpload((int) $existing['userId'], [
+            'invoiceNumber' => $existing['invoiceNumber'],
+            'totalAmount'   => $existing['totalAmount'],
+            'userId'        => (int) $existing['userId'],
+        ], !empty($_POST['forceAttach']));
         if (!$newPath) {
             Response::error('No valid attachment file uploaded (PDF, PNG, JPG, WEBP up to 10 MB)', 400);
         }
@@ -1122,6 +1278,83 @@ class InvoiceController
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    /**
+     * Compare text of an uploaded PDF with invoice number, total amount and customer name.
+     * Returns a list of mismatching field labels. Empty when it matches OR when the PDF has
+     * no extractable text (scanned) — those cannot be verified.
+     *
+     * @param array{invoiceNumber?:mixed,totalAmount?:mixed,userId?:mixed} $expect
+     * @return string[]
+     */
+    private static function detectAttachmentMismatch(string $tmpPath, array $expect): array
+    {
+        $text = self::extractPdfText($tmpPath);
+        if ($text === null || trim($text) === '') {
+            return [];
+        }
+
+        $norm = static fn(string $s): string => preg_replace('/[^a-z0-9]/', '', strtolower($s)) ?? '';
+        $haystack = $norm($text);
+        $mismatch = [];
+
+        $invNo = $norm((string) ($expect['invoiceNumber'] ?? ''));
+        if ($invNo !== '' && !str_contains($haystack, $invNo)) {
+            $mismatch[] = 'invoice number';
+        }
+
+        $total = $expect['totalAmount'] ?? null;
+        if ($total !== null && $total !== '' && (float) $total > 0) {
+            $t = (float) $total;
+            $plain = preg_replace('/[,\s]/', '', $text) ?? '';
+            $candidates = [number_format($t, 2, '.', ''), rtrim(rtrim(number_format($t, 2, '.', ''), '0'), '.')];
+            $found = false;
+            foreach ($candidates as $c) {
+                if ($c !== '' && preg_match('/(?<![0-9.])' . preg_quote($c, '/') . '(?![0-9])/', $plain)) {
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) {
+                $mismatch[] = 'amount';
+            }
+        }
+
+        $uid = (int) ($expect['userId'] ?? 0);
+        if ($uid > 0) {
+            $u = Database::queryOne('SELECT name, companyName FROM `User` WHERE id = :id', [':id' => $uid]);
+            $names = array_filter([(string) ($u['name'] ?? ''), (string) ($u['companyName'] ?? '')], static fn($n) => trim($n) !== '');
+            if (!empty($names)) {
+                $ok = false;
+                foreach ($names as $n) {
+                    $tokens = array_filter(preg_split('/\s+/', strtolower(trim($n))) ?: [], static fn($tk) => strlen($tk) >= 3);
+                    if (empty($tokens)) {
+                        $ok = str_contains($haystack, $norm($n));
+                    } else {
+                        $ok = true;
+                        foreach ($tokens as $tk) {
+                            if (!str_contains($haystack, $norm($tk))) { $ok = false; break; }
+                        }
+                    }
+                    if ($ok) break;
+                }
+                if (!$ok) {
+                    $mismatch[] = 'customer name';
+                }
+            }
+        }
+
+        return $mismatch;
+    }
+
+    private static function extractPdfText(string $path): ?string
+    {
+        if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string) ini_get('disable_functions'))), true)) {
+            return null;
+        }
+        $out = @shell_exec('pdftotext -layout -q ' . escapeshellarg($path) . ' - 2>/dev/null');
+        return is_string($out) ? $out : null;
+    }
+
     private function getUploadDir(int $userId): string
     {
         $base = env('INVOICE_UPLOAD_DIR', self::UPLOAD_DIR);
@@ -1145,7 +1378,7 @@ class InvoiceController
      * Saves an uploaded attachment (`attachment`, `pdfFile`, or `file`) to disk
      * (PDF, PNG, JPG, WEBP up to 10 MB) and returns its absolute path, or null if no file was uploaded.
      */
-    private function handlePdfUpload(int $userId): ?string
+    private function handlePdfUpload(int $userId, ?array $expect = null, bool $force = false): ?string
     {
         $file = null;
         foreach (['attachment', 'pdfFile', 'file'] as $field) {
@@ -1190,6 +1423,17 @@ class InvoiceController
 
         if (!isset($allowedMimeMap[$mime])) {
             Response::error('Only PDF, PNG, JPG, and WEBP files are accepted', 400);
+        }
+
+        if ($expect !== null && !$force && $mime === 'application/pdf') {
+            $mismatch = self::detectAttachmentMismatch((string) $file['tmp_name'], $expect);
+            if (!empty($mismatch)) {
+                Response::json([
+                    'error'      => 'Attachment does not match this invoice (' . implode(' / ', $mismatch) . ' differs)',
+                    'code'       => 'ATTACHMENT_MISMATCH',
+                    'mismatches' => $mismatch,
+                ], 409);
+            }
         }
 
         $ext = $allowedMimeMap[$mime];

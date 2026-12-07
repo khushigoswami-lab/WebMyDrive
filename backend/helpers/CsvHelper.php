@@ -437,7 +437,7 @@ class CsvHelper
              FROM `invoices`
              WHERE userId = :uid
                AND renewalDate IS NOT NULL
-               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED')",
+               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED', 'PENDING')",
             [':uid' => $userId]
         );
 
@@ -459,7 +459,7 @@ class CsvHelper
             "SELECT id, baseAmount, gstAmount, totalAmount, discountPercent, renewalDate, invoiceDate
              FROM `invoices`
              WHERE userId = :uid
-               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED')
+               AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID', 'REFUNDED', 'FAILED', 'PENDING')
                AND COALESCE(totalAmount, 0) > 0
              ORDER BY COALESCE(renewalDate, invoiceDate) DESC, invoiceDate DESC, id DESC
              LIMIT 1",

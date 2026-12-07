@@ -55,6 +55,10 @@ class InvoicePdfGenerator
         $cgstAmount  = round($gstAmount / 2, 2);
         $sgstAmount  = round($gstAmount - $cgstAmount, 2);
 
+        // Optional clickable payment link (unpaid invoices only)
+        $paymentLink = trim((string) ($data['paymentLink'] ?? ''));
+        $hasPayLink  = $paymentLink !== '' && preg_match('#^https?://#i', $paymentLink) === 1;
+
         $stream = '';
 
         // Top banner
@@ -82,8 +86,13 @@ class InvoicePdfGenerator
         $stream .= self::textAt(200, 684, 'Status: Synced in Creator', '/F1 7.5 Tf', '0.4 0.5 0.4 rg');
 
         $stream .= self::textAt(400, 724, 'PAYMENT STATUS', '/F2 8 Tf', '0.3 0.35 0.45 rg');
-        $stream .= self::textAt(400, 708, 'PAID (INR ' . number_format($totalAmount, 2) . ')', '/F2 11 Tf', '0.1 0.55 0.25 rg');
-        $stream .= self::textAt(400, 694, 'Payment Mode: Online / UPI', '/F1 8 Tf', '0.4 0.4 0.4 rg');
+        if ($hasPayLink) {
+            $stream .= self::textAt(400, 708, 'DUE (INR ' . number_format($totalAmount, 2) . ')', '/F2 11 Tf', '0.8 0.45 0.05 rg');
+            $stream .= self::textAt(400, 694, 'Pay Now (click here) >>', '/F2 8 Tf', '0.1 0.3 0.8 rg');
+        } else {
+            $stream .= self::textAt(400, 708, 'PAID (INR ' . number_format($totalAmount, 2) . ')', '/F2 11 Tf', '0.1 0.55 0.25 rg');
+            $stream .= self::textAt(400, 694, 'Payment Mode: Online / UPI', '/F1 8 Tf', '0.4 0.4 0.4 rg');
+        }
         $stream .= self::textAt(400, 684, 'Billing Cycle: ' . $billingPeriod, '/F1 8 Tf', '0.4 0.4 0.4 rg');
         $stream .= "ET\n";
 
@@ -180,6 +189,12 @@ class InvoicePdfGenerator
         $stream .= self::textAt(48, 150, '4. For billing questions, contact support@edgecom.co.in.', '/F1 7.5 Tf', '0.45 0.45 0.45 rg');
         $stream .= "ET\n";
 
+        if ($hasPayLink) {
+            $stream .= "BT\n";
+            $stream .= self::textAt(48, 135, 'Pay online: ' . $paymentLink, '/F2 8 Tf', '0.1 0.3 0.8 rg');
+            $stream .= "ET\n";
+        }
+
         $stream .= "0.85 0.88 0.92 RG 0.5 w\n36 120 523 0.5 re S\n";
         $stream .= "BT\n";
         $stream .= self::textAt(180, 105, 'Thank you for choosing WebMyDrive! | https://webmydrive.com', '/F1 7.5 Tf', '0.55 0.55 0.55 rg');
@@ -190,10 +205,17 @@ class InvoicePdfGenerator
         $objects = [];
         $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
         $objects[2] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
-        $objects[3] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>';
+        $annots = $hasPayLink ? ' /Annots [7 0 R 8 0 R]' : '';
+        $objects[3] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >>' . $annots . ' >>';
         $objects[4] = "<< /Length $streamLen >>\nstream\n" . $stream . "\nendstream";
         $objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
         $objects[6] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+        if ($hasPayLink) {
+            $uri = self::escapePdf($paymentLink);
+            // Clickable "Pay Now" area (status box) and the footer URL line
+            $objects[7] = "<< /Type /Annot /Subtype /Link /Rect [398 690 520 702] /Border [0 0 0] /A << /S /URI /URI ($uri) >> >>";
+            $objects[8] = "<< /Type /Annot /Subtype /Link /Rect [48 131 559 145] /Border [0 0 0] /A << /S /URI /URI ($uri) >> >>";
+        }
 
         $pdf = "%PDF-1.4\n";
         $offsets = [];

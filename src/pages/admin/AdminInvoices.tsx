@@ -19,7 +19,12 @@ import {
     Paperclip,
     Calendar,
     CalendarRange,
-    Layers
+    Layers,
+    MessageSquare,
+    Copy,
+    ExternalLink,
+    Unlock,
+    Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -46,7 +51,11 @@ import { safeFormatDate } from "@/lib/utils";
 import { APP_DOMAIN } from "@/lib/api-config";
 import CsvImportMappingModal from "@/components/admin/CsvImportMappingModal";
 import UserTransactionsModal from "@/components/admin/UserTransactionsModal";
-import InvoiceGapsPanel from "@/components/admin/InvoiceGapsPanel";
+import InvoiceGapsPanel, {
+    QuotationFollowupModal,
+    type FollowupQuoteTarget,
+    formatExpiryLabel,
+} from "@/components/admin/InvoiceGapsPanel";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { usePortalUiConfig } from "@/contexts/PortalUiConfigContext";
 import { useUser } from "@/contexts/UserContext";
@@ -112,6 +121,31 @@ interface CsvImportResult {
     skipped: number;
     errors: string[];
     error?: string;
+}
+
+interface AdminQuotationRow {
+    id: number;
+    quoteNumber: string;
+    userId: number;
+    periodYear?: number | null;
+    years?: number[];
+    customer?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    recoveryPhone?: string | null;
+    planName?: string | null;
+    totalAmount: number | string;
+    status: string;
+    invoiceId?: number | null;
+    invoiceNumber?: string | null;
+    quoteLink?: string | null;
+    paymentLink?: string | null;
+    expiresAt?: string | null;
+    expired?: boolean;
+    followupCount?: number;
+    lastFollowedUpAt?: string | null;
+    createdAt?: string | null;
+    items?: Array<{ planName?: string | null; description?: string | null; periodYear?: number | null }>;
 }
 
 const emptyForm = {
@@ -184,9 +218,14 @@ export default function AdminInvoices() {
     // Master data
     const [activeTab, setActiveTab] = useState<"invoices" | "gaps">(() => {
         if (typeof window === "undefined") return "invoices";
-        return new URLSearchParams(window.location.search).get("tab") === "gaps" ? "gaps" : "invoices";
+        const t = new URLSearchParams(window.location.search).get("tab");
+        if (t === "gaps") return "gaps";
+        return "invoices";
     });
     const [gapsRefreshKey, setGapsRefreshKey] = useState(0);
+    const [quotationsList, setQuotationsList] = useState<AdminQuotationRow[]>([]);
+    const [followupTarget, setFollowupTarget] = useState<FollowupQuoteTarget | null>(null);
+    const [followupOpen, setFollowupOpen] = useState(false);
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [loading, setLoading] = useState(true);
     const [total, setTotal] = useState(0);
@@ -545,6 +584,65 @@ export default function AdminInvoices() {
     useEffect(() => {
         fetchInvoices();
     }, [page, statusFilter, sourceFilter, renewalYearFilter, selectedFilterUser]);
+
+    const fetchQuotations = async () => {
+        try {
+            const res = await api.get("/admin/quotations", { status: "ALL" });
+            setQuotationsList(Array.isArray(res?.quotations) ? res.quotations : []);
+        } catch {
+            /* quotations optional in invoices view */
+        }
+    };
+
+    useEffect(() => {
+        fetchQuotations();
+    }, [gapsRefreshKey]);
+
+    const { quotationByInvoiceId, latestQuotationByUserId } = useMemo(() => {
+        const byInv: Record<number, AdminQuotationRow> = {};
+        const byUser: Record<number, AdminQuotationRow> = {};
+        for (const q of quotationsList) {
+            if (q.invoiceId) {
+                byInv[Number(q.invoiceId)] = q;
+            }
+            const uid = Number(q.userId);
+            if (!byUser[uid] || (byUser[uid].status === "PAID" && q.status !== "PAID")) {
+                byUser[uid] = q;
+            }
+        }
+        return { quotationByInvoiceId: byInv, latestQuotationByUserId: byUser };
+    }, [quotationsList]);
+
+    const openQuotationFollowup = (q: AdminQuotationRow) => {
+        setFollowupTarget({
+            id: q.id,
+            quoteNumber: q.quoteNumber,
+            userId: q.userId,
+            customerName: q.customer || q.email || `Customer #${q.userId}`,
+            email: q.email,
+            phone: q.phone,
+            recoveryPhone: q.recoveryPhone,
+            planName: q.planName,
+            years: q.years,
+            periodYear: q.periodYear,
+            totalAmount: q.totalAmount,
+            paymentLink: q.paymentLink,
+            quoteLink: q.quoteLink,
+            followupCount: q.followupCount ?? 0,
+            lastFollowedUpAt: q.lastFollowedUpAt ?? null,
+            items: q.items,
+        });
+        setFollowupOpen(true);
+    };
+
+    const handleFollowupLogged = (quoteId: number, followupCount: number, lastFollowedUpAt: string | null) => {
+        setQuotationsList((prev) =>
+            prev.map((q) => (q.id === quoteId ? { ...q, followupCount, lastFollowedUpAt } : q))
+        );
+        setFollowupTarget((prev) =>
+            prev && prev.id === quoteId ? { ...prev, followupCount, lastFollowedUpAt } : prev
+        );
+    };
 
     const handleSearchSubmit = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
@@ -1529,18 +1627,55 @@ export default function AdminInvoices() {
 
                                             {/* Status */}
                                             <TableCell>
-                                                <Badge
-                                                    variant="outline"
-                                                    className={`text-[11px] font-medium uppercase ${
-                                                        inv.status === "PAID"
-                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
-                                                            : inv.status === "PENDING"
-                                                            ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-                                                            : "bg-muted text-muted-foreground"
-                                                    }`}
-                                                >
-                                                    {inv.status}
-                                                </Badge>
+                                                <div className="flex flex-col items-start gap-1">
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={`text-[11px] font-medium uppercase ${
+                                                            inv.status === "PAID"
+                                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800"
+                                                                : inv.status === "PENDING"
+                                                                ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+                                                                : "bg-muted text-muted-foreground"
+                                                        }`}
+                                                    >
+                                                        {inv.status}
+                                                    </Badge>
+                                                    {(() => {
+                                                        const linkedQ =
+                                                            quotationByInvoiceId[inv.id] ||
+                                                            latestQuotationByUserId[inv.userId];
+                                                        if (!linkedQ) return null;
+                                                        return (
+                                                            <div className="flex flex-wrap items-center gap-1">
+                                                                <Badge
+                                                                    variant="secondary"
+                                                                    className="text-[10px] px-1.5 py-0 h-4 font-mono"
+                                                                    title={
+                                                                        linkedQ.lastFollowedUpAt
+                                                                            ? `Last followed up: ${String(linkedQ.lastFollowedUpAt).slice(0, 16).replace("T", " ")}`
+                                                                            : undefined
+                                                                    }
+                                                                >
+                                                                    Follow-ups: {Number(linkedQ.followupCount || 0)}
+                                                                </Badge>
+                                                                {linkedQ.lastFollowedUpAt && (
+                                                                    <span className="text-[10px] text-muted-foreground">
+                                                                        {String(linkedQ.lastFollowedUpAt).slice(0, 10)}
+                                                                    </span>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openQuotationFollowup(linkedQ)}
+                                                                    title={`Follow-up draft for ${linkedQ.quoteNumber}`}
+                                                                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-primary hover:underline cursor-pointer"
+                                                                >
+                                                                    <MessageSquare className="w-2.5 h-2.5" />
+                                                                    Draft
+                                                                </button>
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                </div>
                                             </TableCell>
 
                                             {/* Source */}
@@ -2116,6 +2251,13 @@ export default function AdminInvoices() {
                 importing={uploadingCsv}
                 onClose={() => !uploadingCsv && setPendingCsvFile(null)}
                 onConfirm={handleConfirmCsvImport}
+            />
+
+            <QuotationFollowupModal
+                target={followupTarget}
+                open={followupOpen}
+                onOpenChange={setFollowupOpen}
+                onLogged={handleFollowupLogged}
             />
         </div>
     );

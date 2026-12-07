@@ -5652,7 +5652,9 @@ class AdminController
 
         try {
             $order = Database::queryOne(
-                'SELECT o.*, u.name AS userName, u.email AS userEmail, p.name AS planName
+                'SELECT o.*, u.name AS userName, u.email AS userEmail,
+                        u.recoveryEmail AS userRecoveryEmail, u.phone AS userPhone,
+                        p.name AS planName
                  FROM `Order` o
                  JOIN `User` u ON u.id = o.userId
                  JOIN `Plan` p ON p.id = o.planId
@@ -5685,7 +5687,10 @@ class AdminController
             }
 
             // Prefer checkout customer email/name/meta when available (personal email for Creator/Books).
-            $customerEmail = (string) ($order['userEmail'] ?? '');
+            $customerEmail = SalesEntryService::resolveBillingEmail([
+                $order['userRecoveryEmail'] ?? '',
+                $order['userEmail'] ?? '',
+            ]);
             $customerName  = (string) ($order['userName'] ?? '');
             $meta          = [];
             $billingPeriod = strtolower((string) ($order['billingPeriod'] ?? 'yearly'));
@@ -5695,17 +5700,21 @@ class AdminController
                     [':ref' => $order['gatewayTxId'] ?? '']
                 );
                 if ($checkout) {
-                    if (!empty($checkout['customerEmail'])) {
-                        $customerEmail = (string) $checkout['customerEmail'];
-                    }
                     if (!empty($checkout['billingPeriod'])) {
                         $billingPeriod = strtolower((string) $checkout['billingPeriod']);
                     }
                     if (!empty($checkout['checkoutMeta'])) {
                         $meta = json_decode((string) $checkout['checkoutMeta'], true) ?: [];
-                        if ($customerEmail === '' && !empty($meta['recoveryEmail'])) {
-                            $customerEmail = (string) $meta['recoveryEmail'];
-                        }
+                    }
+                    $resolvedEmail = SalesEntryService::resolveBillingEmail([
+                        $order['userRecoveryEmail'] ?? '',
+                        $meta['recoveryEmail'] ?? '',
+                        $checkout['customerEmail'] ?? '',
+                        $meta['customerEmail'] ?? '',
+                        $order['userEmail'] ?? '',
+                    ]);
+                    if ($resolvedEmail !== '') {
+                        $customerEmail = $resolvedEmail;
                     }
                     $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
                     $customerName = ZohoFlowHelper::resolveCustomerName(
@@ -5753,10 +5762,11 @@ class AdminController
             }
 
             $salesEntry = SalesEntryService::syncForOrder($orderId, [
+                'userId'          => (int) $order['userId'],
                 'planName'        => $order['planName'],
                 'customerEmail'   => $customerEmail,
                 'customerName'    => $customerName,
-                'customerPhone'   => (string) ($meta['customerPhone'] ?? ''),
+                'customerPhone'   => (string) ($meta['customerPhone'] ?? ($order['userPhone'] ?? '')),
                 'companyName'     => (string) ($meta['companyName'] ?? ''),
                 'gstNumber'       => (string) ($meta['gstNumber'] ?? ''),
                 'billingAddress'  => $billingAddr,
@@ -5823,7 +5833,12 @@ class AdminController
             $recoveryEmail = trim((string)($order['userRecoveryEmail'] ?? ''));
             $customerEmail = trim((string)($meta['customerEmail'] ?? ''));
             $userEmail     = trim((string)($order['userEmail'] ?? ''));
-            $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
+            $invoiceEmail  = SalesEntryService::resolveBillingEmail([
+                $recoveryEmail,
+                $meta['recoveryEmail'] ?? '',
+                $customerEmail,
+                $userEmail,
+            ]);
 
             $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
             $userName     = ZohoFlowHelper::resolveCustomerName(
@@ -5855,6 +5870,12 @@ class AdminController
                 return;
             }
 
+            $existingSeDetails = !empty($existingSe['details']) ? (json_decode((string)$existingSe['details'], true) ?: []) : [];
+            $booksCustomerId   = trim((string)($existingSeDetails['booksCustomerId'] ?? ''));
+            if ($booksCustomerId === '') {
+                $booksCustomerId = SalesEntryService::resolveUserZohoIds((int)$order['userId'])['booksCustomerId'];
+            }
+
             $invoiceResult = ZohoBooksService::createAndSendInvoice([
                 'planName'        => $order['planName'],
                 'username'        => $meta['username'] ?? $order['userEmail'],
@@ -5864,6 +5885,7 @@ class AdminController
                 'companyName'     => $meta['companyName']   ?? '',
                 'gstNumber'       => $meta['gstNumber']     ?? '',
                 'billingAddress'  => $meta['billingAddress'] ?? [],
+                'booksCustomerId' => $booksCustomerId,
                 'billingPeriod'   => $billingPeriod,
                 'activationDate'  => $order['createdAt'],
                 'renewalDate'     => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),
@@ -5969,7 +5991,12 @@ class AdminController
             $recoveryEmail = trim((string)($order['userRecoveryEmail'] ?? ''));
             $customerEmail = trim((string)($meta['customerEmail'] ?? ''));
             $userEmail     = trim((string)($order['userEmail'] ?? ''));
-            $invoiceEmail  = $recoveryEmail !== '' ? $recoveryEmail : ($customerEmail !== '' ? $customerEmail : $userEmail);
+            $invoiceEmail  = SalesEntryService::resolveBillingEmail([
+                $recoveryEmail,
+                $meta['recoveryEmail'] ?? '',
+                $customerEmail,
+                $userEmail,
+            ]);
 
             $metaFullName = trim(($meta['firstName'] ?? '') . ' ' . ($meta['lastName'] ?? ''));
             $userName     = ZohoFlowHelper::resolveCustomerName(
@@ -6133,6 +6160,12 @@ class AdminController
                 ? (string)$salesEntry['entryNumber']
                 : '';
 
+            $draftSeDetails       = !empty($salesEntry['details']) ? (json_decode((string)$salesEntry['details'], true) ?: []) : [];
+            $draftBooksCustomerId = trim((string)($draftSeDetails['booksCustomerId'] ?? ''));
+            if ($draftBooksCustomerId === '') {
+                $draftBooksCustomerId = SalesEntryService::resolveUserZohoIds((int)$order['userId'])['booksCustomerId'];
+            }
+
             $draft = ZohoBooksService::createDraftInvoice([
                 'planName'        => $order['planName'],
                 'username'        => $meta['username'] ?? $order['userEmail'],
@@ -6142,6 +6175,7 @@ class AdminController
                 'companyName'     => $meta['companyName']   ?? '',
                 'gstNumber'       => $meta['gstNumber']     ?? '',
                 'billingAddress'  => $meta['billingAddress'] ?? [],
+                'booksCustomerId' => $draftBooksCustomerId,
                 'billingPeriod'   => $billingPeriod,
                 'activationDate'  => $order['createdAt'],
                 'renewalDate'     => $order['renewalDate'] ?? date('Y-m-d', strtotime('+1 year')),

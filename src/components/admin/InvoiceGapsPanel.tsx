@@ -8,12 +8,25 @@ import {
   AlertTriangle,
   Users as UsersIcon,
   CalendarRange,
+  Copy,
+  ExternalLink,
+  Plus,
+  Trash2,
+  MessageSquare,
+  Mail,
+  Send,
+  Unlock,
+  Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
@@ -55,6 +68,337 @@ const BASIS_OPTIONS: Array<{ value: GapBasis; label: string; hint: string }> = [
   },
 ];
 
+interface GapQuote {
+  id: number;
+  quoteNumber: string;
+  userId: number;
+  periodYear: number;
+  years?: number[];
+  planName?: string | null;
+  totalAmount: number | string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "ACCEPTED" | "PAID" | "REJECTED";
+  invoiceId?: number | null;
+  invoiceNumber?: string | null;
+  invoiceStatus?: string | null;
+  quoteLink?: string | null;
+  paymentLink?: string | null;
+  expiresAt?: string | null;
+  expired?: boolean;
+  followupCount?: number;
+  lastFollowedUpAt?: string | null;
+  customer?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  recoveryPhone?: string | null;
+  items?: Array<{ planName?: string | null; description?: string | null; periodYear?: number | null }>;
+}
+
+export interface FollowupQuoteTarget {
+  id: number;
+  quoteNumber: string;
+  userId: number;
+  customerName: string;
+  email?: string | null;
+  phone?: string | null;
+  recoveryPhone?: string | null;
+  planName?: string | null;
+  years?: number[];
+  periodYear?: number | null;
+  totalAmount: number | string;
+  paymentLink?: string | null;
+  quoteLink?: string | null;
+  followupCount?: number;
+  lastFollowedUpAt?: string | null;
+  items?: Array<{ planName?: string | null; description?: string | null; periodYear?: number | null }>;
+}
+
+interface QuoteLineItemDraft {
+  key: string;
+  periodYear: number | null;
+  planName: string;
+  description: string;
+  quantity: string;
+  rate: string;
+  discountPercent: string;
+  discountAmount: string;
+  gstPercent: string;
+}
+
+type ExpiryPreset = "never" | "24" | "168" | "720" | "custom_hours" | "custom_date";
+
+const inr = (v: number | string) =>
+  `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export function formatExpiryLabel(expiresAt?: string | null, expired?: boolean): string {
+  if (expired) return "Expired";
+  if (!expiresAt) return "No expiry";
+  return `Exp ${String(expiresAt).slice(0, 16).replace("T", " ")}`;
+}
+
+function normalizeWhatsAppPhone(raw?: string | null): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+function buildDefaultFollowupMessage(target: FollowupQuoteTarget): string {
+  const link = target.paymentLink || target.quoteLink || "";
+  const yearsText = target.years?.length
+    ? target.years.join(", ")
+    : target.periodYear
+    ? String(target.periodYear)
+    : "";
+  const itemsText = target.items?.length
+    ? target.items
+        .map((it) => `${it.planName || target.planName || "Renewal"}${it.periodYear ? ` (${it.periodYear})` : ""}`)
+        .join(", ")
+    : yearsText
+    ? `${target.planName || "Cloud Storage"} (${yearsText})`
+    : target.planName || "Renewal";
+
+  return (
+    `Hi ${target.customerName || "Customer"},\n\n` +
+    `Your renewal payment link for ${itemsText} is ready.\n` +
+    `Quote #: ${target.quoteNumber}\n` +
+    `Total Amount: ${inr(target.totalAmount)}\n` +
+    (link ? `Payment Link: ${link}\n\n` : "\n") +
+    `Please let us know if you need any assistance.\n` +
+    `— WebMyDrive Team`
+  );
+}
+
+export function QuotationFollowupModal({
+  target,
+  open,
+  onOpenChange,
+  onLogged,
+}: {
+  target: FollowupQuoteTarget | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onLogged: (quoteId: number, followupCount: number, lastFollowedUpAt: string | null) => void;
+}) {
+  const [message, setMessage] = useState("");
+  const [logging, setLogging] = useState(false);
+  const [awaitingCopyChannel, setAwaitingCopyChannel] = useState(false);
+
+  useEffect(() => {
+    if (open && target) {
+      setMessage(buildDefaultFollowupMessage(target));
+      setAwaitingCopyChannel(false);
+    }
+  }, [open, target]);
+
+  if (!target) return null;
+
+  const logFollowup = async (channel: "whatsapp" | "email") => {
+    setLogging(true);
+    try {
+      const res = await api.post(`/admin/quotations/${target.id}/followup`, {
+        channel,
+        message,
+      });
+      const nextCount =
+        typeof res?.followupCount === "number"
+          ? res.followupCount
+          : Number(target.followupCount || 0) + 1;
+      const nextAt = res?.lastFollowedUpAt ?? new Date().toISOString().slice(0, 19).replace("T", " ");
+      onLogged(target.id, nextCount, nextAt);
+      setAwaitingCopyChannel(false);
+      toast.success(`Logged ${channel === "whatsapp" ? "WhatsApp" : "Email"} follow-up (Total: ${nextCount})`);
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to log follow-up");
+    } finally {
+      setLogging(false);
+    }
+  };
+
+  const handleWhatsApp = async () => {
+    const phone = normalizeWhatsAppPhone(target.recoveryPhone || target.phone);
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+    await logFollowup("whatsapp");
+  };
+
+  const handleEmail = async () => {
+    const subject = `Payment Link for ${target.quoteNumber} (${inr(target.totalAmount)}) — WebMyDrive`;
+    const mailto = `mailto:${encodeURIComponent(target.email || "")}?subject=${encodeURIComponent(
+      subject
+    )}&body=${encodeURIComponent(message)}`;
+    window.open(mailto, "_self");
+    await logFollowup("email");
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message);
+      toast.success("Message copied! Select channel below to log follow-up.");
+    } catch {
+      window.prompt("Copy this message:", message);
+    }
+    setAwaitingCopyChannel(true);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="text-base flex items-center justify-between gap-2 pr-6">
+            <span>Follow-up / Message Draft</span>
+            <Badge variant="secondary" className="text-[11px] font-mono">
+              Follow-ups: {Number(target.followupCount || 0)}
+            </Badge>
+          </DialogTitle>
+          <div className="text-xs text-muted-foreground space-y-0.5">
+            <div>
+              {target.customerName} · <span className="font-mono">{target.quoteNumber}</span> ·{" "}
+              <span className="font-semibold text-foreground">{inr(target.totalAmount)}</span>
+            </div>
+            {(target.recoveryPhone || target.phone || target.email) && (
+              <div className="text-[11px]">
+                {target.email ? `Email: ${target.email}` : ""}
+                {target.email && (target.recoveryPhone || target.phone) ? " · " : ""}
+                {target.recoveryPhone || target.phone ? `Phone: ${target.recoveryPhone || target.phone}` : ""}
+              </div>
+            )}
+            {target.lastFollowedUpAt && (
+              <div className="text-[11px] text-muted-foreground">
+                Last followed up: {String(target.lastFollowedUpAt).slice(0, 16).replace("T", " ")}
+              </div>
+            )}
+            {(target.paymentLink || target.quoteLink) && (
+              <div className="pt-1 flex items-center gap-1.5 text-[11px]">
+                <span className="text-muted-foreground shrink-0">Payment Link:</span>
+                <a
+                  href={target.paymentLink || target.quoteLink || "#"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-primary underline truncate"
+                >
+                  {target.paymentLink || target.quoteLink}
+                </a>
+              </div>
+            )}
+          </div>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div>
+            <Label className="text-xs">Editable Message</Label>
+            <Textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={8}
+              className="mt-1 text-xs font-sans"
+            />
+          </div>
+
+          {awaitingCopyChannel && (
+            <div className="rounded-md border border-primary/40 bg-primary/5 p-3 space-y-2">
+              <div className="text-xs font-medium text-foreground">
+                Was this for WhatsApp or Email?
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={logging}
+                  onClick={() => logFollowup("whatsapp")}
+                  className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  {logging ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                  WhatsApp
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={logging}
+                  onClick={() => logFollowup("email")}
+                  className="h-7 text-xs gap-1.5"
+                >
+                  {logging ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
+                  Email
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={logging}
+                  onClick={() => setAwaitingCopyChannel(false)}
+                  className="h-7 text-xs ml-auto"
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+          <Button type="button" variant="outline" size="sm" onClick={handleCopy} disabled={logging} className="gap-1.5">
+            <Copy className="w-3.5 h-3.5" />
+            Copy
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleEmail}
+              disabled={logging}
+              className="gap-1.5"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Email (mailto:)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleWhatsApp}
+              disabled={logging}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Send className="w-3.5 h-3.5" />
+              WhatsApp (wa.me)
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function computeLineItemTotals(it: QuoteLineItemDraft) {
+  const qty = Math.max(1, parseFloat(it.quantity) || 1);
+  const rate = Math.max(0, parseFloat(it.rate) || 0);
+  const gross = Math.round(qty * rate * 100) / 100;
+  const rawDiscAmt = parseFloat(it.discountAmount);
+  const rawDiscPct = Math.min(100, Math.max(0, parseFloat(it.discountPercent) || 0));
+  const discountAmount =
+    it.discountAmount !== "" && !isNaN(rawDiscAmt)
+      ? Math.min(gross, Math.max(0, Math.round(rawDiscAmt * 100) / 100))
+      : Math.round(gross * (rawDiscPct / 100) * 100) / 100;
+  const discountPercent = gross > 0 ? Math.round((discountAmount / gross) * 10000) / 100 : rawDiscPct;
+  const baseAmount = Math.round((gross - discountAmount) * 100) / 100;
+  const gstPercent = Math.min(100, Math.max(0, parseFloat(it.gstPercent) || 0));
+  const gstAmount = Math.round(baseAmount * (gstPercent / 100) * 100) / 100;
+  const totalAmount = Math.round((baseAmount + gstAmount) * 100) / 100;
+  return {
+    qty,
+    rate,
+    gross,
+    discountAmount,
+    discountPercent,
+    baseAmount,
+    gstPercent,
+    gstAmount,
+    totalAmount,
+  };
+}
+
 export default function InvoiceGapsPanel({
   onSelectUser,
   onCreateGapInvoice,
@@ -65,6 +409,487 @@ export default function InvoiceGapsPanel({
   const [search, setSearch] = useState("");
   const [basis, setBasis] = useState<GapBasis>("renewal_date");
   const [viewFilter, setViewFilter] = useState<"with_invoices" | "only_gaps" | "no_invoices">("with_invoices");
+  const [quotes, setQuotes] = useState<Record<string, GapQuote>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Review & Generate Payment Link modal state
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<{
+    userId: number;
+    years: number[];
+    availableGapYears: number[];
+    customer: string;
+    email: string;
+    anchorMonthDay?: string | null;
+    defaultTemplate?: {
+      planName: string;
+      rate: string;
+      discountPercent: string;
+      discountAmount: string;
+      gstPercent: string;
+    };
+    isPromoSuspicious: boolean;
+    lastInvoice?: {
+      invoiceNumber: string;
+      invoiceDate: string;
+      renewalDate?: string | null;
+      planName?: string | null;
+      baseAmount?: number | string | null;
+      gstAmount?: number | string | null;
+      totalAmount: number;
+      discountPercent: number;
+    } | null;
+  } | null>(null);
+  const [lineItems, setLineItems] = useState<QuoteLineItemDraft[]>([]);
+  const [availablePlans, setAvailablePlans] = useState<
+    Array<{ id: number; name: string; price?: number; priceINR?: number; priceYearlyINR?: number; isActive?: boolean | number }>
+  >([]);
+  const [invoiceMode, setInvoiceMode] = useState<"combined" | "separate">("combined");
+  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
+  const [customExpiryHours, setCustomExpiryHours] = useState("48");
+  const [customExpiryDate, setCustomExpiryDate] = useState("");
+  const [followupTarget, setFollowupTarget] = useState<FollowupQuoteTarget | null>(null);
+  const [followupOpen, setFollowupOpen] = useState(false);
+
+  const quoteKey = (userId: number, year: number) => `${userId}-${year}`;
+
+  useEffect(() => {
+    api
+      .get("/admin/plans")
+      .then((res) => {
+        const list = Array.isArray(res?.plans) ? res.plans : Array.isArray(res) ? res : [];
+        setAvailablePlans(
+          list.filter((p: any) => p && p.name && p.isActive !== 0 && p.isActive !== false)
+        );
+      })
+      .catch(() => {
+        /* manual plan entry remains available */
+      });
+  }, []);
+
+  const loadQuotes = useCallback(async () => {
+    try {
+      const res = await api.get("/admin/quotations", { kind: "PENDING_YEAR", status: "ALL" });
+      const map: Record<string, GapQuote> = {};
+      for (const q of (res?.quotations || []) as GapQuote[]) {
+        if (q.status === "REJECTED" || q.status === "PENDING_APPROVAL") continue;
+        const yrs = Array.isArray(q.years) && q.years.length > 0 ? q.years : [Number(q.periodYear)];
+        for (const y of yrs) {
+          map[quoteKey(Number(q.userId), Number(y))] = q;
+        }
+      }
+      setQuotes(map);
+    } catch {
+      /* quotes are optional UI sugar — gaps still render */
+    }
+  }, []);
+
+  const formatGapPeriodDesc = (email: string, year: number, anchorMonthDay?: string | null) => {
+    const mdMatch = (anchorMonthDay || "").match(/^(\d{2})-(\d{2})$/);
+    const now = new Date();
+    const month = mdMatch ? Number(mdMatch[1]) - 1 : now.getMonth();
+    const day = mdMatch ? Number(mdMatch[2]) : now.getDate();
+    const fmt = (yr: number) => {
+      const clampedDay = month === 1 && day === 29 && !(yr % 4 === 0 && (yr % 100 !== 0 || yr % 400 === 0)) ? 28 : day;
+      const d = new Date(yr, month, clampedDay);
+      return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    };
+    const range = `${fmt(year)} – ${fmt(year + 1)}`;
+    return email ? `${email} · ${range}` : range;
+  };
+
+  const openReviewModal = async (
+    userId: number,
+    yearsToQuote: number[],
+    label: string,
+    availableGapYears?: number[]
+  ) => {
+    const sorted = [...yearsToQuote].sort((a, b) => a - b);
+    const avail = [...(availableGapYears && availableGapYears.length > 0 ? availableGapYears : sorted)].sort(
+      (a, b) => a - b
+    );
+    setReviewOpen(true);
+    setReviewLoading(true);
+    setReviewTarget({
+      userId,
+      years: sorted,
+      availableGapYears: avail,
+      customer: label,
+      email: "",
+      anchorMonthDay: null,
+      isPromoSuspicious: false,
+      lastInvoice: null,
+    });
+    try {
+      const res = await api.post("/admin/invoices/gaps/quote/preview", { userId, years: sorted });
+      const p = res?.preview;
+      if (p) {
+        const anchorMd: string | null =
+          p.anchorMonthDay ||
+          (p.lastInvoice?.invoiceDate ? String(p.lastInvoice.invoiceDate).slice(5, 10) : null);
+        const rateNum = Number(p.rate ?? 0);
+        const discPctNum = Number(p.discountPercent ?? 0);
+        const discAmtNum = Math.round(rateNum * (discPctNum / 100) * 100) / 100;
+        const plan = p.planName || "Cloud Storage";
+        const gst = String(p.gstPercent ?? 18);
+        const tpl = {
+          planName: plan,
+          rate: String(p.rate ?? ""),
+          discountPercent: String(discPctNum),
+          discountAmount: String(discAmtNum),
+          gstPercent: gst,
+        };
+        setReviewTarget({
+          userId,
+          years: sorted,
+          availableGapYears: avail,
+          customer: p.customer || label,
+          email: p.email || "",
+          anchorMonthDay: anchorMd,
+          defaultTemplate: tpl,
+          isPromoSuspicious: !!p.isPromoSuspicious,
+          lastInvoice: p.lastInvoice || null,
+        });
+        setLineItems(
+          sorted.map((y) => ({
+            key: `yr-${y}-${Date.now()}`,
+            periodYear: y,
+            planName: tpl.planName,
+            description: formatGapPeriodDesc(p.email || "", y, anchorMd),
+            quantity: "1",
+            rate: tpl.rate,
+            discountPercent: tpl.discountPercent,
+            discountAmount: tpl.discountAmount,
+            gstPercent: tpl.gstPercent,
+          }))
+        );
+        setExpiryPreset("never");
+        setInvoiceMode("combined");
+        setCustomExpiryHours("48");
+        setCustomExpiryDate("");
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "Could not load customer pricing");
+      setReviewOpen(false);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const buildExpiryPayload = () => {
+    if (expiryPreset === "never") {
+      return { expiresInHours: null, expiresAt: null };
+    }
+    if (expiryPreset === "24" || expiryPreset === "168" || expiryPreset === "720") {
+      return { expiresInHours: Number(expiryPreset) };
+    }
+    if (expiryPreset === "custom_hours") {
+      const hrs = Math.max(1, parseInt(customExpiryHours, 10) || 24);
+      return { expiresInHours: hrs };
+    }
+    if (expiryPreset === "custom_date" && customExpiryDate) {
+      return { expiresAt: new Date(customExpiryDate).toISOString().slice(0, 19).replace("T", " ") };
+    }
+    return { expiresInHours: null, expiresAt: null };
+  };
+
+  const updateLineItem = (key: string, patch: Partial<QuoteLineItemDraft>) => {
+    setLineItems((prev) =>
+      prev.map((it) => {
+        if (it.key !== key) return it;
+        const next = { ...it, ...patch };
+        const qty = Math.max(1, parseFloat(next.quantity) || 1);
+        const rate = Math.max(0, parseFloat(next.rate) || 0);
+        const gross = Math.round(qty * rate * 100) / 100;
+
+        if ("discountAmount" in patch && !("discountPercent" in patch)) {
+          const amt = Math.min(gross, Math.max(0, parseFloat(next.discountAmount) || 0));
+          next.discountPercent = gross > 0 ? String(Math.round((amt / gross) * 10000) / 100) : "0";
+        } else if ("discountPercent" in patch || "rate" in patch || "quantity" in patch) {
+          const pct = Math.min(100, Math.max(0, parseFloat(next.discountPercent) || 0));
+          next.discountAmount = String(Math.round(gross * (pct / 100) * 100) / 100);
+        }
+        return next;
+      })
+    );
+  };
+
+  const addManualLineItem = () => {
+    setLineItems((prev) => [
+      ...prev,
+      {
+        key: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        periodYear: null,
+        planName: "",
+        description: reviewTarget?.email || "",
+        quantity: "1",
+        rate: "",
+        discountPercent: "0",
+        discountAmount: "0",
+        gstPercent: "18",
+      },
+    ]);
+  };
+
+  const toggleModalGapYear = (year: number) => {
+    if (!reviewTarget) return;
+    const exists = lineItems.some((it) => it.periodYear === year);
+    if (exists) {
+      if (lineItems.length <= 1) {
+        toast.error("Keep at least one line item");
+        return;
+      }
+      setLineItems((prev) => prev.filter((it) => it.periodYear !== year));
+      return;
+    }
+    const tpl = reviewTarget.defaultTemplate || {
+      planName: "Cloud Storage",
+      rate: "",
+      discountPercent: "0",
+      discountAmount: "0",
+      gstPercent: "18",
+    };
+    const newItem: QuoteLineItemDraft = {
+      key: `yr-${year}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      periodYear: year,
+      planName: tpl.planName,
+      description: formatGapPeriodDesc(reviewTarget.email, year, reviewTarget.anchorMonthDay),
+      quantity: "1",
+      rate: tpl.rate,
+      discountPercent: tpl.discountPercent,
+      discountAmount: tpl.discountAmount,
+      gstPercent: tpl.gstPercent,
+    };
+    setLineItems((prev) => {
+      const yrItems = [...prev.filter((it) => it.periodYear !== null), newItem].sort(
+        (a, b) => Number(a.periodYear) - Number(b.periodYear)
+      );
+      const manualItems = prev.filter((it) => it.periodYear === null);
+      return [...yrItems, ...manualItems];
+    });
+  };
+
+  const selectAllModalGapYears = () => {
+    if (!reviewTarget) return;
+    const tpl = reviewTarget.defaultTemplate || {
+      planName: "Cloud Storage",
+      rate: "",
+      discountPercent: "0",
+      discountAmount: "0",
+      gstPercent: "18",
+    };
+    setLineItems((prev) => {
+      const existingByYear = new Map<number, QuoteLineItemDraft>();
+      for (const it of prev) {
+        if (it.periodYear !== null) existingByYear.set(it.periodYear, it);
+      }
+      const yrItems = reviewTarget.availableGapYears.map(
+        (y) =>
+          existingByYear.get(y) || {
+            key: `yr-${y}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            periodYear: y,
+            planName: tpl.planName,
+            description: formatGapPeriodDesc(reviewTarget.email, y, reviewTarget.anchorMonthDay),
+            quantity: "1",
+            rate: tpl.rate,
+            discountPercent: tpl.discountPercent,
+            discountAmount: tpl.discountAmount,
+            gstPercent: tpl.gstPercent,
+          }
+      );
+      const manualItems = prev.filter((it) => it.periodYear === null);
+      return [...yrItems, ...manualItems];
+    });
+  };
+
+  const removeLineItem = (key: string) => {
+    setLineItems((prev) => (prev.length <= 1 ? prev : prev.filter((it) => it.key !== key)));
+  };
+
+  const submitReviewAndGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget || lineItems.length === 0) return;
+
+    for (let i = 0; i < lineItems.length; i++) {
+      const it = lineItems[i];
+      if (!it.planName.trim()) {
+        toast.error(`Line item #${i + 1}: enter an item/plan name`);
+        return;
+      }
+      const rateNum = parseFloat(it.rate);
+      if (isNaN(rateNum) || rateNum <= 0) {
+        toast.error(`Line item #${i + 1}: enter a valid rate (excl. tax)`);
+        return;
+      }
+    }
+
+    setReviewSubmitting(true);
+    try {
+      const expiryPayload = buildExpiryPayload();
+      const activeYears = lineItems
+        .map((it) => it.periodYear)
+        .filter((y): y is number => y !== null);
+      const res = await api.post("/admin/invoices/gaps/quote", {
+        userId: reviewTarget.userId,
+        years: activeYears,
+        items: lineItems.map((it) => {
+          const calc = computeLineItemTotals(it);
+          return {
+            planName: it.planName.trim(),
+            description:
+              it.description.trim() ||
+              (it.periodYear
+                ? formatGapPeriodDesc(reviewTarget.email, it.periodYear, reviewTarget.anchorMonthDay)
+                : reviewTarget.email || it.planName.trim()),
+            periodYear: it.periodYear,
+            quantity: calc.qty,
+            rate: calc.rate,
+            discountPercent: calc.discountPercent,
+            discountAmount: calc.discountAmount,
+            gstPercent: calc.gstPercent,
+          };
+        }),
+        autoApprove: true,
+        invoiceMode: lineItems.length > 1 ? invoiceMode : "combined",
+        ...expiryPayload,
+      });
+      const link = res?.quotation?.paymentLink;
+      if (link) {
+        await copyText(link, "Payment link generated & copied!");
+      } else {
+        toast.success("Payment link generated");
+      }
+      setReviewOpen(false);
+      await loadQuotes();
+    } catch (err: any) {
+      toast.error(err?.message || "Could not generate payment link");
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const resendQuote = async (q: GapQuote) => {
+    const key = quoteKey(Number(q.userId), Number(q.periodYear));
+    setBusyKey(key);
+    try {
+      const res = await api.post(`/admin/quotations/${q.id}/resend`, {
+        expiresInHours: null,
+        expiresAt: null,
+      });
+      const link = res?.paymentLink || res?.quoteLink;
+      if (link) {
+        await copyText(link, "New payment link copied!");
+      } else {
+        toast.success("New payment link generated");
+      }
+      await loadQuotes();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not resend link");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const unlockQuoteExpiry = async (q: GapQuote) => {
+    const key = quoteKey(Number(q.userId), Number(q.periodYear));
+    setBusyKey(key);
+    try {
+      await api.post(`/admin/quotations/${q.id}/expiry`, {
+        expiresInHours: null,
+        expiresAt: null,
+      });
+      toast.success("Payment link unlocked (no expiry)");
+      await loadQuotes();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not unlock link");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openFollowupModal = (
+    q: GapQuote,
+    userRow?: { name?: string | null; companyName?: string | null; email?: string | null; phone?: string | null; recoveryPhone?: string | null }
+  ) => {
+    setFollowupTarget({
+      id: q.id,
+      quoteNumber: q.quoteNumber,
+      userId: q.userId,
+      customerName: q.customer || userRow?.companyName || userRow?.name || userRow?.email || `Customer #${q.userId}`,
+      email: q.email || userRow?.email || null,
+      phone: q.phone || userRow?.phone || null,
+      recoveryPhone: q.recoveryPhone || userRow?.recoveryPhone || null,
+      planName: q.planName || null,
+      years: q.years,
+      periodYear: q.periodYear,
+      totalAmount: q.totalAmount,
+      paymentLink: q.paymentLink,
+      quoteLink: q.quoteLink,
+      followupCount: q.followupCount ?? 0,
+      lastFollowedUpAt: q.lastFollowedUpAt ?? null,
+      items: q.items,
+    });
+    setFollowupOpen(true);
+  };
+
+  const handleFollowupLogged = (quoteId: number, followupCount: number, lastFollowedUpAt: string | null) => {
+    setQuotes((prev) => {
+      const next: Record<string, GapQuote> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        next[k] = v.id === quoteId ? { ...v, followupCount, lastFollowedUpAt } : v;
+      }
+      return next;
+    });
+    setFollowupTarget((prev) =>
+      prev && prev.id === quoteId ? { ...prev, followupCount, lastFollowedUpAt } : prev
+    );
+  };
+
+  const copyText = async (text: string, okMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(okMsg);
+    } catch {
+      window.prompt("Copy this link:", text);
+    }
+  };
+
+  /** Copies the link and opens it in a new tab (user gesture, so no popup blocking). */
+  const openAndCopy = async (link: string | null | undefined, okMsg: string) => {
+    if (!link) return;
+    window.open(link, "_blank", "noopener");
+    await copyText(link, okMsg);
+  };
+
+  const resetQuoteToGap = async (q: GapQuote) => {
+    if (!window.confirm(`Cancel ${q.quoteNumber} (${inr(q.totalAmount)}) and reset back to GAP?`)) return;
+    setBusyKey(quoteKey(Number(q.userId), Number(q.periodYear)));
+    try {
+      await api.post(`/admin/quotations/${q.id}/reject`, {});
+      toast.success(`${q.quoteNumber} cancelled — reset to GAP`);
+      await loadQuotes();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not cancel quotation");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const recordPayment = async (q: GapQuote, label: string) => {
+    if (!window.confirm(`Record payment of ${inr(q.totalAmount)} for ${label} — ${q.periodYear}?\n\nUse this only if the customer paid outside the portal. The invoice will be generated.`)) return;
+    setBusyKey(quoteKey(Number(q.userId), Number(q.periodYear)));
+    try {
+      await api.post(`/admin/quotations/${q.id}/record-payment`, {});
+      toast.success("Payment recorded — invoice generated");
+      await Promise.all([loadQuotes(), fetchGaps()]);
+    } catch (e: any) {
+      toast.error(e?.message || "Could not record payment");
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const fetchGaps = useCallback(async () => {
     setLoading(true);
@@ -80,7 +905,8 @@ export default function InvoiceGapsPanel({
 
   useEffect(() => {
     fetchGaps();
-  }, [fetchGaps, refreshSignal]);
+    loadQuotes();
+  }, [fetchGaps, loadQuotes, refreshSignal]);
 
   const years = useMemo(() => {
     if (data?.years?.length) return data.years;
@@ -458,6 +1284,79 @@ export default function InvoiceGapsPanel({
                                 {u.displayEmail || u.email}
                               </div>
                             </button>
+                            {(() => {
+                              const userQuotesMap = new Map<number, GapQuote>();
+                              for (const yr of years) {
+                                const q = quotes[quoteKey(u.userId, yr)];
+                                if (q && q.status !== "REJECTED") {
+                                  userQuotesMap.set(q.id, q);
+                                }
+                              }
+                              const userQuotes = Array.from(userQuotesMap.values());
+                              if (userQuotes.length === 0) return null;
+                              const latestQ =
+                                userQuotes.find((q) => q.status !== "PAID") || userQuotes[0];
+                              const totalFollowups = userQuotes.reduce(
+                                (sum, q) => sum + Number(q.followupCount || 0),
+                                0
+                              );
+                              const lastAt = userQuotes
+                                .map((q) => q.lastFollowedUpAt)
+                                .filter(Boolean)
+                                .sort()
+                                .pop();
+                              return (
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <Badge
+                                    variant="secondary"
+                                    className="text-[10px] px-1.5 py-0 h-4 font-mono"
+                                    title={
+                                      lastAt
+                                        ? `Last followed up: ${String(lastAt).slice(0, 16).replace("T", " ")}`
+                                        : "No follow-ups logged yet"
+                                    }
+                                  >
+                                    Follow-ups: {totalFollowups}
+                                  </Badge>
+                                  {lastAt && (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {String(lastAt).slice(0, 10)}
+                                    </span>
+                                  )}
+                                  {latestQ.status !== "PAID" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openFollowupModal(latestQ, u as any)}
+                                      title={`Draft follow-up message for ${latestQ.quoteNumber}`}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border border-border bg-muted/50 hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+                                    >
+                                      <MessageSquare className="w-2.5 h-2.5" />
+                                      Follow-up
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                            {(() => {
+                              const unquotedGapYears = ev.cells
+                                .filter((c) => c.kind === "gap" && !quotes[quoteKey(u.userId, c.year)])
+                                .map((c) => c.year);
+                              if (unquotedGapYears.length < 2) return null;
+                              return (
+                                <div className="mt-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openReviewModal(u.userId, unquotedGapYears, displayName, unquotedGapYears)
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+                                    title={`Create 1 combined quote for ${unquotedGapYears.join(", ")}`}
+                                  >
+                                    Quote All ({unquotedGapYears.length} yrs)
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </TableCell>
                           <TableCell className="text-center font-mono text-xs text-muted-foreground whitespace-nowrap">
                             {u.createdAt ? String(u.createdAt).slice(0, 10) : "—"}
@@ -547,38 +1446,147 @@ export default function InvoiceGapsPanel({
                                   </TooltipPrimitive.Portal>
                                 </Tooltip>
                             ) : cell.kind === "gap" ? (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onCreateGapInvoice?.(
-                                        {
-                                          id: u.userId,
-                                          name: u.companyName || u.name,
-                                          email: u.email,
-                                        },
-                                        cell.year,
-                                        u.createdAt
-                                      )
-                                    }
-                                    className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-bold bg-destructive/15 text-destructive border border-destructive/40 whitespace-nowrap cursor-pointer hover:bg-destructive/25 transition-colors"
-                                  >
-                                    GAP
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipPrimitive.Portal>
-                                  <TooltipContent className="max-w-xs text-xs z-[100]">
-                                    <div className="font-semibold">
-                                      Missing {cell.year} Invoice
+                              (() => {
+                                const label = u.companyName || u.name || u.email;
+                                const q = quotes[quoteKey(u.userId, cell.year)];
+                                const busy = busyKey === quoteKey(u.userId, cell.year);
+                                const base = "inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60";
+                                if (!q) {
+                                  const unquotedGapYears = ev.cells
+                                    .filter((c) => c.kind === "gap" && !quotes[quoteKey(u.userId, c.year)])
+                                    .map((c) => c.year);
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => openReviewModal(u.userId, [cell.year], label, unquotedGapYears)}
+                                      title={`Review & generate payment link for ${cell.year}`}
+                                      className={`${base} bg-destructive/15 text-destructive border-destructive/40 hover:bg-destructive/25`}
+                                    >
+                                      {busy ? "…" : "GAP"}
+                                    </button>
+                                  );
+                                }
+                                if (q.status === "PAID") {
+                                  return (
+                                    <span className={`${base} bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 cursor-default`}>
+                                      Paid
+                                    </span>
+                                  );
+                                }
+                                if (q.expired) {
+                                  return (
+                                    <div className="inline-flex flex-col items-center gap-0.5">
+                                      <span className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => resendQuote(q)}
+                                          title={`${q.quoteNumber} link expired. Click to generate & copy a fresh link`}
+                                          className={`${base} bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 hover:bg-amber-500/25`}
+                                        >
+                                          {busy ? "…" : "Expired · Resend"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => unlockQuoteExpiry(q)}
+                                          title="Unlock link (remove expiry)"
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary hover:underline px-1"
+                                        >
+                                          <Unlock className="w-2.5 h-2.5" />
+                                          Unlock
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => openFollowupModal(q, u as any)}
+                                          title={`Follow-ups: ${Number(q.followupCount || 0)} — Open message draft`}
+                                          className="text-muted-foreground hover:text-primary px-0.5"
+                                        >
+                                          <MessageSquare className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => recordPayment(q, label)}
+                                          title="Mark paid offline (generates GST invoice)"
+                                          className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline px-1"
+                                        >
+                                          Paid?
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => resetQuoteToGap(q)}
+                                          title={`Cancel ${q.quoteNumber} and reset back to GAP`}
+                                          className="text-xs leading-none text-muted-foreground hover:text-destructive px-1 cursor-pointer"
+                                        >
+                                          ×
+                                        </button>
+                                      </span>
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground">
-                                      Click to create invoice for {cell.year}
-                                      {ev.startYear ? ` (account active since ${ev.startYear})` : ""}
-                                    </div>
-                                  </TooltipContent>
-                                </TooltipPrimitive.Portal>
-                              </Tooltip>
+                                  );
+                                }
+                                // APPROVED or ACCEPTED: active payment link ready
+                                const activeLink = q.paymentLink || q.quoteLink;
+                                return (
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => copyText(activeLink || "", `Payment link copied (${inr(q.totalAmount)})`)}
+                                        title={`${q.quoteNumber} (${inr(q.totalAmount)}) · ${formatExpiryLabel(q.expiresAt, q.expired)} — click to copy payment link`}
+                                        className={`${base} bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40 hover:bg-sky-500/25`}
+                                      >
+                                        <Copy className="w-2.5 h-2.5" />
+                                        Copy link
+                                      </button>
+                                      {activeLink && (
+                                        <a
+                                          href={activeLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title="Open payment page in new tab"
+                                          className="text-muted-foreground hover:text-primary"
+                                        >
+                                          <ExternalLink className="w-3 h-3" />
+                                        </a>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => openFollowupModal(q, u as any)}
+                                        title={`Follow-ups: ${Number(q.followupCount || 0)}${q.lastFollowedUpAt ? ` · Last: ${String(q.lastFollowedUpAt).slice(0, 10)}` : ""} — Open message draft`}
+                                        className="text-muted-foreground hover:text-primary px-0.5"
+                                      >
+                                        <MessageSquare className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => recordPayment(q, label)}
+                                        title="Record offline payment (generates GST invoice)"
+                                        className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline px-1"
+                                      >
+                                        {busy ? "…" : "Paid?"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => resetQuoteToGap(q)}
+                                        title={`Cancel ${q.quoteNumber} and reset back to GAP`}
+                                        className="text-xs leading-none text-muted-foreground hover:text-destructive px-1 cursor-pointer"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                    <span className="text-[9px] text-muted-foreground inline-flex items-center gap-1">
+                                      <Clock className="w-2.5 h-2.5" />
+                                      {formatExpiryLabel(q.expiresAt, q.expired)}
+                                    </span>
+                                  </div>
+                                );
+                              })()
                             ) : (
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -606,7 +1614,475 @@ export default function InvoiceGapsPanel({
           </div>
         </CardContent>
       </Card>
-    </div>
+      </div>
+
+      {/* Review & Generate Payment Link Modal */}
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">
+              Review &amp; Generate Payment Link
+              {reviewTarget && (
+                <span className="block text-xs font-normal text-muted-foreground mt-0.5">
+                  {reviewTarget.customer} · Year(s):{" "}
+                  {lineItems
+                    .map((it) => it.periodYear)
+                    .filter((y): y is number => y !== null)
+                    .join(", ") || "Custom"}
+                </span>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+
+          {reviewLoading ? (
+            <div className="py-8 flex justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            </div>
+          ) : (
+            <form onSubmit={submitReviewAndGenerate} className="space-y-4">
+              {reviewTarget && (
+                <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  {reviewTarget.lastInvoice ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="font-semibold text-muted-foreground uppercase tracking-wider text-[10px]">
+                          Last Invoice
+                        </span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {reviewTarget.lastInvoice.invoiceNumber || "—"}
+                        </span>
+                        <span className="text-muted-foreground">
+                          Date:{" "}
+                          <span className="font-mono text-foreground">
+                            {reviewTarget.lastInvoice.invoiceDate ? String(reviewTarget.lastInvoice.invoiceDate).slice(0, 10) : "—"}
+                          </span>
+                        </span>
+                        {reviewTarget.lastInvoice.renewalDate && (
+                          <span className="text-muted-foreground">
+                            Renewal:{" "}
+                            <span className="font-mono text-foreground">
+                              {String(reviewTarget.lastInvoice.renewalDate).slice(0, 10)}
+                            </span>
+                          </span>
+                        )}
+                        {reviewTarget.lastInvoice.planName && (
+                          <span className="text-muted-foreground">
+                            Plan: <span className="font-medium text-foreground">{reviewTarget.lastInvoice.planName}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2.5 font-mono">
+                        {Number(reviewTarget.lastInvoice.discountPercent || 0) > 0 && (
+                          <span className="text-muted-foreground">
+                            Disc: <strong className="text-foreground">{Number(reviewTarget.lastInvoice.discountPercent)}%</strong>
+                          </span>
+                        )}
+                        <span className="text-muted-foreground">
+                          Total: <strong className="text-primary">{inr(Number(reviewTarget.lastInvoice.totalAmount || 0))}</strong>
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      <span className="font-semibold uppercase tracking-wider text-[10px] mr-2">Last Invoice:</span>
+                      No previous paid invoice found — pre-filled from Workspace plan.
+                    </span>
+                  )}
+                </div>
+              )}
+              {reviewTarget && reviewTarget.availableGapYears.length > 1 && (
+                <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+                      Gap Years:
+                    </span>
+                    {reviewTarget.availableGapYears.map((yr) => {
+                      const active = lineItems.some((it) => it.periodYear === yr);
+                      return (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => toggleModalGapYear(yr)}
+                          className={`px-2 py-0.5 rounded text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-background text-muted-foreground border-border hover:text-foreground"
+                          }`}
+                        >
+                          {active ? `✓ ${yr}` : `+ ${yr}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={selectAllModalGapYears}
+                    className="h-6 px-2 text-[11px]"
+                  >
+                    Select All ({reviewTarget.availableGapYears.length})
+                  </Button>
+                </div>
+              )}
+              {reviewTarget?.isPromoSuspicious && (
+                <div className="rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-200 px-3 py-2 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Last invoice ({reviewTarget.lastInvoice?.invoiceNumber}) had a{" "}
+                    {reviewTarget.lastInvoice?.discountPercent}% discount (₹{reviewTarget.lastInvoice?.totalAmount}).
+                    Verify Rate &amp; Discount below before generating the link.
+                  </span>
+                </div>
+              )}
+
+              {/* Editable Line Items */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Line Items ({lineItems.length})
+                  </Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addManualLineItem}
+                    className="h-7 text-xs gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Item
+                  </Button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {lineItems.map((it, idx) => {
+                    const calc = computeLineItemTotals(it);
+                    return (
+                      <div
+                        key={it.key}
+                        className="rounded-lg border border-border bg-muted/20 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-medium">
+                            <span className="font-mono text-muted-foreground">#{idx + 1}</span>
+                            {it.periodYear ? (
+                              <Badge variant="secondary" className="text-[10px] font-mono">
+                                Year {it.periodYear}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px]">
+                                Manual Item
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono font-semibold text-primary">
+                              {inr(calc.totalAmount)}
+                            </span>
+                            {lineItems.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => removeLineItem(it.key)}
+                                className="h-6 w-6 p-0 text-destructive/70 hover:text-destructive"
+                                title="Remove line item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <Label className="text-[11px]">Select Plan (WebMyDrive)</Label>
+                            <Select
+                              value={
+                                availablePlans.some((p) => p.name === it.planName)
+                                  ? it.planName
+                                  : "__custom__"
+                              }
+                              onValueChange={(val) => {
+                                if (val === "__custom__") {
+                                  if (availablePlans.some((p) => p.name === it.planName)) {
+                                    updateLineItem(it.key, { planName: "" });
+                                  }
+                                  return;
+                                }
+                                const chosen = availablePlans.find((p) => p.name === val);
+                                const yearlyIncl = Number(
+                                  chosen?.priceYearlyINR || chosen?.priceINR || chosen?.price || 0
+                                );
+                                const curRate = parseFloat(it.rate || "0");
+                                const patch: Partial<QuoteLineItemDraft> = { planName: val };
+                                if ((!it.rate || isNaN(curRate) || curRate <= 0) && yearlyIncl > 0) {
+                                  const gstRate = parseFloat(it.gstPercent || "18") || 18;
+                                  patch.rate = String(
+                                    Math.round((yearlyIncl / (1 + gstRate / 100)) * 100) / 100
+                                  );
+                                }
+                                updateLineItem(it.key, patch);
+                              }}
+                            >
+                              <SelectTrigger className="h-8 text-xs mt-1">
+                                <SelectValue placeholder="Choose plan or custom" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {availablePlans.map((p) => {
+                                  const yrPrice = Number(
+                                    p.priceYearlyINR || p.priceINR || p.price || 0
+                                  );
+                                  return (
+                                    <SelectItem key={p.id} value={p.name}>
+                                      {p.name}
+                                      {yrPrice > 0 ? ` (${inr(yrPrice)}/yr)` : ""}
+                                    </SelectItem>
+                                  );
+                                })}
+                                <SelectItem value="__custom__">Custom / Manual</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Item / Plan Name *</Label>
+                            <Input
+                              value={it.planName}
+                              onChange={(e) => updateLineItem(it.key, { planName: e.target.value })}
+                              placeholder="e.g. Cloud Storage-Premium"
+                              className="h-8 text-xs mt-1"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Description</Label>
+                            <Input
+                              value={it.description}
+                              onChange={(e) => updateLineItem(it.key, { description: e.target.value })}
+                              placeholder={
+                                it.periodYear
+                                  ? formatGapPeriodDesc(reviewTarget?.email || "", it.periodYear, reviewTarget?.anchorMonthDay)
+                                  : reviewTarget?.email || "Customer email / description"
+                              }
+                              className="h-8 text-xs mt-1"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          <div>
+                            <Label className="text-[11px]">Qty</Label>
+                            <Input
+                              type="number"
+                              step="1"
+                              min="1"
+                              value={it.quantity}
+                              onChange={(e) => updateLineItem(it.key, { quantity: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Rate (Excl. Tax) *</Label>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="1"
+                              value={it.rate}
+                              onChange={(e) => updateLineItem(it.key, { rate: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Disc (%)</Label>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              max="100"
+                              value={it.discountPercent}
+                              onChange={(e) => updateLineItem(it.key, { discountPercent: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Disc (₹)</Label>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={it.discountAmount}
+                              onChange={(e) => updateLineItem(it.key, { discountAmount: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">GST (%)</Label>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              max="100"
+                              value={it.gstPercent}
+                              onChange={(e) => updateLineItem(it.key, { gstPercent: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-4 text-[11px] text-muted-foreground pt-1 border-t border-border/40">
+                          <span>Taxable: <strong className="font-mono text-foreground">{inr(calc.baseAmount)}</strong></span>
+                          <span>GST ({calc.gstPercent}%): <strong className="font-mono text-foreground">{inr(calc.gstAmount)}</strong></span>
+                          <span>Line Total: <strong className="font-mono text-primary">{inr(calc.totalAmount)}</strong></span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Invoice Mode (Combined vs Separate) when multiple items */}
+              {lineItems.length > 1 && (
+                <div className="rounded-lg border border-border bg-muted/20 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <Label className="text-xs font-semibold">Invoice Generation on Payment</Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Customer pays once via this link. Choose 1 combined invoice or 1 separate invoice per item/year.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-md border border-border bg-background p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceMode("combined")}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                        invoiceMode === "combined"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Combined (1 Invoice)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceMode("separate")}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                        invoiceMode === "separate"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Separate ({lineItems.length} Invoices)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Payment Link Expiry Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-muted/20 p-3">
+                <div>
+                  <Label className="text-xs">Payment Link Expiry</Label>
+                  <Select value={expiryPreset} onValueChange={(v) => setExpiryPreset(v as ExpiryPreset)}>
+                    <SelectTrigger className="h-8 text-xs mt-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="never">Never expires</SelectItem>
+                      <SelectItem value="24">24 hours</SelectItem>
+                      <SelectItem value="168">7 days</SelectItem>
+                      <SelectItem value="720">30 days</SelectItem>
+                      <SelectItem value="custom_hours">Custom hours</SelectItem>
+                      <SelectItem value="custom_date">Custom date &amp; time</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {expiryPreset === "custom_hours" && (
+                  <div>
+                    <Label className="text-xs">Expiry Hours</Label>
+                    <Input
+                      type="number"
+                      min="1"
+                      value={customExpiryHours}
+                      onChange={(e) => setCustomExpiryHours(e.target.value)}
+                      className="h-8 text-xs font-mono mt-1"
+                      required
+                    />
+                  </div>
+                )}
+                {expiryPreset === "custom_date" && (
+                  <div>
+                    <Label className="text-xs">Expires At</Label>
+                    <Input
+                      type="datetime-local"
+                      value={customExpiryDate}
+                      onChange={(e) => setCustomExpiryDate(e.target.value)}
+                      className="h-8 text-xs mt-1"
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Grand Totals */}
+              {(() => {
+                const totals = lineItems.reduce(
+                  (acc, it) => {
+                    const c = computeLineItemTotals(it);
+                    acc.subtotal += c.gross;
+                    acc.discount += c.discountAmount;
+                    acc.base += c.baseAmount;
+                    acc.gst += c.gstAmount;
+                    acc.total += c.totalAmount;
+                    return acc;
+                  },
+                  { subtotal: 0, discount: 0, base: 0, gst: 0, total: 0 }
+                );
+                return (
+                  <div className="rounded-md bg-muted/40 border border-border p-3 text-xs space-y-1">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Subtotal:</span>
+                      <span className="font-mono">{inr(totals.subtotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Discount:</span>
+                      <span className="font-mono">− {inr(totals.discount)}</span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Taxable Amount:</span>
+                      <span className="font-mono">{inr(totals.base)}</span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>GST:</span>
+                      <span className="font-mono">{inr(totals.gst)}</span>
+                    </div>
+                    <div className="flex justify-between font-semibold pt-1 border-t border-border/60 text-sm">
+                      <span>Grand Total ({lineItems.length} {lineItems.length === 1 ? "item" : "items"}):</span>
+                      <span className="font-mono text-primary">{inr(totals.total)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setReviewOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={reviewSubmitting}>
+                  {reviewSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
+                  Generate &amp; Copy Link
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <QuotationFollowupModal
+        target={followupTarget}
+        open={followupOpen}
+        onOpenChange={setFollowupOpen}
+        onLogged={handleFollowupLogged}
+      />
     </TooltipProvider>
   );
 }

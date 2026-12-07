@@ -80,6 +80,8 @@ require BASE_PATH . '/controllers/DistributorApplicationController.php';
 require BASE_PATH . '/controllers/PaymentController.php';
 require BASE_PATH . '/controllers/InternalController.php';
 require BASE_PATH . '/controllers/InvoiceController.php';
+require BASE_PATH . '/services/QuotationService.php';
+require BASE_PATH . '/controllers/QuotationController.php';
 
 // ── Global error handler ──────────────────────────────────────────────────────
 set_exception_handler(function (Throwable $e) {
@@ -369,6 +371,22 @@ $router->get('/api/cron/run-renewals',  [InternalController::class, 'runRenewals
 
 // ── Invoices ──────────────────────────────────────────────────────────────────
 $router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);
+$router->get('/api/public/quotations/:token',              [QuotationController::class, 'publicShow'],     [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->post('/api/public/quotations/:token/accept',      [QuotationController::class, 'publicAccept'],   [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->post('/api/public/quotations/:token/pay-session', [QuotationController::class, 'publicPaySession'], [RateLimiter::limit('QUOTE_PAY', 30, 300)]);
+$router->get('/api/public/quotations/:token/pay-status',   [QuotationController::class, 'publicPayStatus'], [RateLimiter::limit('QUOTE_PUBLIC', 240, 300)]);
+$router->get('/api/public/quotations/:token/invoice-pdf',  [QuotationController::class, 'publicInvoicePdf'], [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->get('/api/quotations/my',                        [QuotationController::class, 'myQuotations'],   $auth);
+$router->get('/api/admin/quotations',                     [QuotationController::class, 'adminList'],      $adminOnly);
+$router->post('/api/admin/invoices/gaps/quote/preview',   [QuotationController::class, 'adminPreviewGapQuote'], $adminOnly);
+$router->post('/api/admin/invoices/gaps/quote',           [QuotationController::class, 'adminCreateGapQuote'], $adminOnly);
+$router->post('/api/admin/quotations/:id/resend',          [QuotationController::class, 'adminResend'],    $adminOnly);
+$router->post('/api/admin/quotations/:id/expiry',          [QuotationController::class, 'adminUpdateExpiry'], $adminOnly);
+$router->post('/api/admin/quotations/:id/followup',        [QuotationController::class, 'adminLogFollowup'], $adminOnly);
+$router->post('/api/admin/quotations/:id/record-payment', [QuotationController::class, 'adminRecordPayment'], $adminOnly);
+$router->post('/api/admin/quotations/approve-bulk',       [QuotationController::class, 'adminApproveBulk'], $adminOnly);
+$router->post('/api/admin/quotations/:id/approve',        [QuotationController::class, 'adminApprove'],   $adminOnly);
+$router->post('/api/admin/quotations/:id/reject',         [QuotationController::class, 'adminReject'],    $adminOnly);
 $router->get('/api/invoices/download/:id',              [InvoiceController::class, 'downloadPdf'],      $auth);
 $router->get('/api/admin/invoices',                     [InvoiceController::class, 'adminListAll'],      $adminOnly);
 $router->get('/api/admin/invoices/gaps',                [InvoiceController::class, 'adminInvoiceGaps'],  $adminOnly);

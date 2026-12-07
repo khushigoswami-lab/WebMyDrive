@@ -23,6 +23,12 @@ require BASE_PATH . '/helpers/Logger.php';
 require BASE_PATH . '/helpers/ZohoFlowHelper.php';
 require BASE_PATH . '/services/ZohoMandateService.php';
 require BASE_PATH . '/services/ZohoBooksService.php';
+require BASE_PATH . '/services/SalesEntryService.php';
+require BASE_PATH . '/services/ConfigService.php';
+require BASE_PATH . '/services/EmailService.php';
+require BASE_PATH . '/services/GoogleWorkspaceService.php';
+require BASE_PATH . '/helpers/CsvHelper.php';
+require BASE_PATH . '/services/QuotationService.php';
 
 $now      = date('Y-m-d H:i:s');
 $today    = date('Y-m-d');
@@ -33,7 +39,7 @@ Logger::info('[Cron] process-renewals started at ' . $now);
 
 // ── 1. Auto-renew: charge mandates due within 7 days ─────────────────────────
 $autoRenewDue = Database::query(
-    'SELECT w.*, u.email, u.name, p.name AS planName, p.price AS planPrice,
+    'SELECT w.*, u.email, u.recoveryEmail, u.phone, u.name, p.name AS planName, p.price AS planPrice,
             p.monthlyPrice, p.priceQuarterlyINR, p.id AS planId
        FROM "Workspace" w
        JOIN "User"      u ON u.id = w.userId
@@ -107,15 +113,22 @@ foreach ($autoRenewDue as $ws) {
 
         // Create Zoho Books invoice
         try {
+            $billingEmail = SalesEntryService::resolveBillingEmail([
+                $ws['recoveryEmail'] ?? '',
+                $ws['email'] ?? '',
+            ]);
+            $zohoIds = SalesEntryService::resolveUserZohoIds($userId);
+
             ZohoBooksService::createAndSendInvoice([
                 'planName'        => $ws['planName'],
                 'username'        => explode('@', $ws['email'])[0],
-                'customerName'    => $ws['name'],
-                'customerEmail'   => $ws['email'],
-                'customerPhone'   => '',
+                'customerName'    => ZohoFlowHelper::resolveCustomerName([(string) ($ws['name'] ?? '')], $billingEmail),
+                'customerEmail'   => $billingEmail,
+                'customerPhone'   => (string) ($ws['phone'] ?? ''),
                 'companyName'     => '',
                 'gstNumber'       => '',
                 'billingAddress'  => [],
+                'booksCustomerId' => $zohoIds['booksCustomerId'],
                 'billingPeriod'   => $billingPeriod,
                 'activationDate'  => $today,
                 'renewalDate'     => $newRenewal,
@@ -212,5 +225,8 @@ foreach ($manual7 as $ws) {
                . "WebMyDrive Team";
     @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
 }
+
+// ── 4. Auto quotations: DISABLED (quotation UI removed). Re-enable by restoring the
+//    QuotationService::createRenewalQuotes / createGapQuotes + notifyAdmins calls.
 
 Logger::info('[Cron] process-renewals completed at ' . date('Y-m-d H:i:s'));
