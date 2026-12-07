@@ -559,6 +559,50 @@ class ZohoBooksService
         ];
     }
 
+    /**
+     * Partial search for Zoho Books customer contacts (used by admin "Link Zoho Customer" picker).
+     *
+     * @return array<int,array<string,string>>
+     */
+    public static function searchContacts(string $query): array
+    {
+        if (!defined('ZOHO_BOOKS_SYNC_ENABLED') || !ZOHO_BOOKS_SYNC_ENABLED) {
+            return [];
+        }
+        $q = trim($query);
+        if ($q === '') {
+            return [];
+        }
+        try {
+            $res = self::call('GET', '/contacts?search_text=' . urlencode($q));
+            $out = [];
+            foreach ($res['contacts'] ?? [] as $c) {
+                if (!is_array($c) || empty($c['contact_id'])) {
+                    continue;
+                }
+                if (($c['contact_type'] ?? 'customer') !== 'customer') {
+                    continue;
+                }
+                $out[] = [
+                    'contact_id'   => (string) $c['contact_id'],
+                    'contact_name' => trim((string) ($c['contact_name'] ?? '')),
+                    'company_name' => trim((string) ($c['company_name'] ?? '')),
+                    'email'        => trim((string) ($c['email'] ?? '')),
+                    'phone'        => trim((string) ($c['phone'] ?? '')),
+                    'gst_no'       => trim((string) ($c['gst_no'] ?? '')),
+                    'status'       => trim((string) ($c['status'] ?? '')),
+                ];
+                if (count($out) >= 20) {
+                    break;
+                }
+            }
+            return $out;
+        } catch (Throwable $e) {
+            Logger::warn('[ZohoBooks::searchContacts] failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
     // ── Find or create a contact ──────────────────────────────────────────────
 
     private static function findOrCreateContact(

@@ -47,6 +47,7 @@ class QuotationController
         $rows = Database::query(
             "SELECT q.*, u.name AS userName, u.email AS userEmail, u.companyName,
                     u.phone, u.recoveryPhone, u.recoveryEmail,
+                    u.storageUsed, u.storageLimit,
                     i.invoiceNumber, i.status AS invoiceStatus
                FROM `quotations` q
                JOIN `User` u ON u.id = q.userId
@@ -68,6 +69,8 @@ class QuotationController
             $r['years'] = array_values(array_filter(array_map(static fn($i) => $i['periodYear'] !== null ? (int) $i['periodYear'] : null, $r['items'])));
             $r['followupCount'] = (int) ($r['followupCount'] ?? 0);
             $r['lastFollowedUpAt'] = $r['lastFollowedUpAt'] ?? null;
+            $r['storageUsed'] = isset($r['storageUsed']) ? (int) $r['storageUsed'] : null;
+            $r['storageLimit'] = isset($r['storageLimit']) ? (int) $r['storageLimit'] : null;
             $r['expired'] = !empty($r['expiresAt']) && in_array($r['status'], ['APPROVED', 'ACCEPTED'], true) && strtotime((string) $r['expiresAt']) < time();
             $tok = (string) ($r['token'] ?? '');
             $st = (string) ($r['status'] ?? '');
@@ -77,6 +80,40 @@ class QuotationController
         }
         unset($r);
         Response::json(['quotations' => $rows]);
+    }
+
+    /** GET /api/admin/zoho/contacts?q=... */
+    public function adminSearchZohoContacts(Request $req): void
+    {
+        self::assertCanManage($req);
+        $q = trim((string) ($req->query['q'] ?? ''));
+        if (strlen($q) < 2) {
+            Response::json(['contacts' => []]);
+        }
+        $contacts = ZohoBooksService::searchContacts($q);
+        Response::json(['contacts' => $contacts]);
+    }
+
+    /** POST /api/admin/users/:id/zoho-contact { booksCustomerId: string|null } */
+    public function adminLinkZohoContact(Request $req): void
+    {
+        self::assertCanManage($req);
+        $userId = (int) ($req->params['id'] ?? 0);
+        if (!$userId) {
+            Response::error('Invalid user ID', 400);
+        }
+        $booksId = trim((string) ($req->body['booksCustomerId'] ?? ''));
+        SalesEntryService::ensureUserZohoColumns();
+        Database::execute(
+            'UPDATE `User` SET zohoBooksCustomerId = :bid WHERE id = :id',
+            [':bid' => $booksId !== '' ? $booksId : null, ':id' => $userId]
+        );
+        $contact = ($booksId !== '') ? ZohoBooksService::findContactDetails(['booksCustomerId' => $booksId]) : null;
+        Response::json([
+            'success' => true,
+            'zohoBooksCustomerId' => $booksId !== '' ? $booksId : null,
+            'contact' => $contact,
+        ]);
     }
 
     /** POST /api/admin/invoices/gaps/quote/preview { userId, years: number[] } */
@@ -351,6 +388,42 @@ class QuotationController
             Logger::warn('[QuotationController::publicView] customerDetails lookup failed: ' . $e->getMessage());
         }
 
+        $nextRenewalPricing = null;
+        try {
+            $storageBytes = (int) ($uRow['storageUsed'] ?? 0);
+            $usedGB = $storageBytes / (1024 * 1024 * 1024);
+            $storageLabel = $usedGB >= 1024
+                ? number_format($usedGB / 1024, 2) . ' TB'
+                : ($usedGB >= 1
+                    ? number_format($usedGB, 2) . ' GB'
+                    : ($storageBytes > 0 ? number_format($storageBytes / (1024 * 1024), 1) . ' MB' : '0 GB'));
+            $plans = Database::query(
+                'SELECT name, storageGB, priceYearlyINR, priceINR, price FROM `Plan` WHERE isActive = 1 AND storageGB > 0 ORDER BY storageGB ASC LIMIT 5'
+            );
+            $matched = null;
+            foreach ($plans as $p) {
+                $matched = $p;
+                if ($usedGB <= (float) $p['storageGB']) {
+                    break;
+                }
+            }
+            if ($matched) {
+                $gb = (int) $matched['storageGB'];
+                $capLabel = $gb >= 1024 ? ($gb / 1024) . ' TB' : $gb . ' GB';
+                $baseAmt = (float) (($matched['priceYearlyINR'] ?? 0) ?: ($matched['priceINR'] ?? 0) ?: ($matched['price'] ?? 0));
+                $nextRenewalPricing = [
+                    'storageUsed'   => $storageBytes,
+                    'storageLabel'  => $storageLabel,
+                    'planName'      => (string) $matched['name'],
+                    'capacityLabel' => $capLabel,
+                    'baseAmount'    => round($baseAmt, 2),
+                    'totalAmount'   => round($baseAmt * 1.18, 2),
+                ];
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[QuotationController::publicView] nextRenewalPricing failed: ' . $e->getMessage());
+        }
+
         return [
             'quoteNumber' => $q['quoteNumber'],
             'status'      => $q['status'],
@@ -361,6 +434,7 @@ class QuotationController
             'customer'    => $customerDetails['name'],
             'email'       => $customerDetails['email'],
             'customerDetails' => $customerDetails,
+            'nextRenewalPricing' => $nextRenewalPricing,
             'planName'    => $q['planName'],
             'quantity'    => $q['quantity'],
             'rate'        => $q['rate'],

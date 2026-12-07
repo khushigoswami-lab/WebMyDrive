@@ -571,17 +571,11 @@ class QuotationService
             $gstPct  = (float) ($last['taxRate'] ?? 0) ?: ($base > 0 ? round($gst / $base * 100, 2) : 18.0);
             $plan    = (string) ($last['planName'] ?: $wsPlan);
         } else {
-            if ($wsPrice > 0) {
-                $base    = round($wsPrice / 1.18, 2);
-                $gst     = round($wsPrice - $base, 2);
-                $total   = $wsPrice;
-                $rate    = $base;
-            } else {
-                $base    = 0.0;
-                $gst     = 0.0;
-                $total   = 0.0;
-                $rate    = 0.0;
-            }
+            // Customers who have never had an invoice are priced at ₹3,000 or ₹4,500 total (incl. 18% GST).
+            $total   = (abs(round($wsPrice, 2) - 4500.0) < 0.01) ? 4500.0 : 3000.0;
+            $base    = round($total / 1.18, 2);
+            $gst     = round($total - $base, 2);
+            $rate    = $base;
             $discPct = 0.0;
             $gstPct  = 18.0;
             $plan    = $wsPlan;
@@ -590,12 +584,20 @@ class QuotationService
         $isPromoSuspicious = ($discPct >= 80) || ($total > 0 && $total < 500);
         $anchorMd = self::resolveAnchorMonthDay($userId, $last ?: []);
 
+        $zohoIds = class_exists('SalesEntryService') ? SalesEntryService::resolveUserZohoIds($userId) : [];
+        $booksCustomerId = trim((string) ($zohoIds['zohoBooksCustomerId'] ?? ''));
+        $linkedZohoContact = ($booksCustomerId !== '' && class_exists('ZohoBooksService'))
+            ? ZohoBooksService::findContactDetails(['booksCustomerId' => $booksCustomerId])
+            : null;
+
         return [
-            'userId'         => $userId,
-            'customer'       => (string) ($u['companyName'] ?: ($u['name'] ?: $u['email'])),
-            'email'          => self::canonicalBillingEmail($u),
-            'anchorMonthDay' => $anchorMd,
-            'years'          => $years,
+            'userId'             => $userId,
+            'customer'           => (string) ($u['companyName'] ?: ($u['name'] ?: $u['email'])),
+            'email'              => self::canonicalBillingEmail($u),
+            'anchorMonthDay'     => $anchorMd,
+            'zohoBooksCustomerId' => $booksCustomerId ?: null,
+            'linkedZohoContact'  => $linkedZohoContact,
+            'years'              => $years,
             'planName' => $plan,
             'rate'     => round($rate, 2),
             'discountPercent' => round($discPct, 2),
@@ -650,7 +652,26 @@ class QuotationService
             throw new RuntimeException('Customer not found');
         }
 
-        $expiresAt = $autoApprove ? self::resolveExpiresAt($expiry ?? $overrides) : null;
+        $hasExplicitExpiry = (is_array($expiry) && (array_key_exists('expiresInHours', $expiry) || array_key_exists('expiresAt', $expiry)))
+            || (is_array($overrides) && (array_key_exists('expiresInHours', $overrides) || array_key_exists('expiresAt', $overrides)));
+        $defaultExpiresAt = static function (): string {
+            $now = time();
+            $y = (int) date('Y', $now);
+            $m = (int) date('n', $now);
+            $d = (int) date('j', $now);
+            if ($d > 30) {
+                $m++;
+                if ($m > 12) {
+                    $m = 1;
+                    $y++;
+                }
+            }
+            $lastDay = (int) date('t', mktime(0, 0, 0, $m, 1, $y));
+            return sprintf('%04d-%02d-%02d 23:59:59', $y, $m, min(30, $lastDay));
+        };
+        $expiresAt = $autoApprove
+            ? self::resolveExpiresAt($hasExplicitExpiry ? ($expiry ?? $overrides) : ['expiresAt' => $defaultExpiresAt()])
+            : null;
         $status    = $autoApprove ? self::STATUS_APPROVED : self::STATUS_PENDING;
         $tok       = bin2hex(random_bytes(16));
 

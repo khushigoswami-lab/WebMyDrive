@@ -735,11 +735,8 @@ HTML;
   </a>
 </div>
 
-<p style="margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #64748b;">
+<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #64748b;">
   If you need any assistance, please reply to this email or contact our support team.
-</p>
-<p style="margin: 0; font-size: 14px; font-weight: 600; color: #0f172a;">
-  WebMyDrive Team
 </p>
 HTML;
 
@@ -748,8 +745,7 @@ HTML;
             . "Service / Plan: {$planName}\n"
             . "Payment Amount: {$amountFmt}\n"
             . "Pay Now: {$paymentLink}\n\n"
-            . "If you need any assistance, please reply to this email or contact our support team.\n"
-            . "WebMyDrive Team";
+            . "If you need any assistance, please reply to this email or contact our support team.";
 
         return [
             'skip'    => false,

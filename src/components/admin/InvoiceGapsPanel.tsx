@@ -86,6 +86,8 @@ interface GapQuote {
   expired?: boolean;
   followupCount?: number;
   lastFollowedUpAt?: string | null;
+  storageUsed?: number | null;
+  storageLimit?: number | null;
   customer?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -109,7 +111,18 @@ export interface FollowupQuoteTarget {
   quoteLink?: string | null;
   followupCount?: number;
   lastFollowedUpAt?: string | null;
+  storageUsed?: number | null;
+  storageLimit?: number | null;
   items?: Array<{ planName?: string | null; description?: string | null; periodYear?: number | null }>;
+}
+
+export interface FollowupPlanOption {
+  id?: number;
+  name: string;
+  storageGB?: number | string | null;
+  price?: number | string | null;
+  priceINR?: number | string | null;
+  priceYearlyINR?: number | string | null;
 }
 
 interface QuoteLineItemDraft {
@@ -125,6 +138,22 @@ interface QuoteLineItemDraft {
 }
 
 type ExpiryPreset = "never" | "24" | "168" | "720" | "custom_hours" | "custom_date";
+
+function getDefault30thDateLocal(): string {
+  const now = new Date();
+  let y = now.getFullYear();
+  let m = now.getMonth() + 1;
+  if (now.getDate() > 30) {
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  const lastDay = new Date(y, m, 0).getDate();
+  const d = Math.min(30, lastDay);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T23:59`;
+}
 
 const inr = (v: number | string) =>
   `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -142,7 +171,21 @@ function normalizeWhatsAppPhone(raw?: string | null): string {
   return digits;
 }
 
-function buildDefaultFollowupMessage(target: FollowupQuoteTarget): string {
+function formatStorageBytes(bytes?: number | null): string {
+  const b = Number(bytes ?? 0);
+  if (!Number.isFinite(b) || b <= 0) return "0 GB";
+  const gb = b / (1024 * 1024 * 1024);
+  if (gb >= 1024) {
+    return `${(gb / 1024).toFixed(2)} TB`;
+  }
+  if (gb >= 1) {
+    return `${gb.toFixed(2)} GB`;
+  }
+  const mb = b / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
+
+function buildDefaultFollowupMessage(target: FollowupQuoteTarget, plans?: FollowupPlanOption[]): string {
   const link = target.paymentLink || target.quoteLink || "";
   const yearsText = target.years?.length
     ? target.years.join(", ")
@@ -157,14 +200,81 @@ function buildDefaultFollowupMessage(target: FollowupQuoteTarget): string {
     ? `${target.planName || "Cloud Storage"} (${yearsText})`
     : target.planName || "Renewal";
 
+  const currentYear = new Date().getFullYear();
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const dueYmd = target.renewalDate ? String(target.renewalDate).slice(0, 10) : "";
+  const isPreviouslyFollowedUp = Number(target.followupCount || 0) > 0;
+
+  let leadLine = "Your renewal payment link is ready. You can complete your payment using the link below.";
+  if (!isPreviouslyFollowedUp) {
+    if (dueYmd) {
+      leadLine =
+        dueYmd < todayYmd
+          ? "This is a reminder that your renewal payment is pending. Please complete your payment at your earliest convenience."
+          : "Your renewal payment is due. You can complete your payment using the link below.";
+    } else if (target.years?.length || target.periodYear) {
+      const maxYr = target.years?.length ? Math.max(...target.years) : Number(target.periodYear);
+      leadLine =
+        maxYr < currentYear
+          ? "This is a reminder that your renewal payment is pending. Please complete your payment at your earliest convenience."
+          : "Your renewal payment is due. You can complete your payment using the link below.";
+    }
+  }
+
+  const hasStorage = target.storageUsed !== null && target.storageUsed !== undefined;
+  const storageBytes = Number(target.storageUsed ?? 0);
+  const usedGB = storageBytes / (1024 * 1024 * 1024);
+  const storageLine = hasStorage ? `Current Storage Used: ${formatStorageBytes(storageBytes)}\n` : "";
+
+  const sortedPlans = (plans || [])
+    .filter((p) => p && p.name)
+    .slice()
+    .sort((a, b) => Number(a.storageGB ?? 0) - Number(b.storageGB ?? 0));
+  const tierPlans = sortedPlans.filter((p) => Number(p.storageGB ?? 0) > 0).slice(0, 5);
+  const matchingPlan =
+    hasStorage && tierPlans.length > 0
+      ? tierPlans.find((p) => usedGB <= Number(p.storageGB ?? 0)) || tierPlans[tierPlans.length - 1]
+      : null;
+
+  const allYears = [
+    ...(target.years || []),
+    ...(target.periodYear ? [Number(target.periodYear)] : []),
+    ...((target.items || []).map((it) => Number(it.periodYear)).filter((y) => Number.isFinite(y) && y > 0)),
+  ].filter((y) => Number.isFinite(y) && y > 0);
+  const maxGapYear = allYears.length > 0 ? Math.max(...allYears) : null;
+  const fmtPlanPrice = (v: number) =>
+    `₹${v.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+
+  const untilPricingNote = maxGapYear
+    ? ` (previous pricing up to ${maxGapYear})`
+    : ` (previous pricing)`;
+
+  let nextPaymentSection =
+    `Next Renewal Pricing:\n` +
+    `From your next renewal onward, pricing will follow our current website plan based on your storage usage.`;
+  if (matchingPlan) {
+    const gb = Number(matchingPlan.storageGB ?? 0);
+    const cap = gb >= 1024 ? `${gb / 1024} TB` : `${gb} GB`;
+    const amt = Number(matchingPlan.priceYearlyINR ?? matchingPlan.priceINR ?? matchingPlan.price ?? 0);
+    const inclGst = Math.round(amt * 1.18 * 100) / 100;
+    const priceTxt =
+      amt > 0
+        ? ` — your next renewal will be ${fmtPlanPrice(amt)} + GST/yr (${inr(inclGst)} incl. GST)`
+        : "";
+    nextPaymentSection =
+      `Next Renewal Pricing:\n` +
+      `Based on your current storage (${formatStorageBytes(storageBytes)}), you fall under ${matchingPlan.name} (${cap})${priceTxt} as per current website pricing.`;
+  }
+
   return (
     `Hi ${target.customerName || "Customer"},\n\n` +
-    `Your renewal payment link for ${itemsText} is ready. You can complete your payment using the link below.\n\n` +
+    `${leadLine}\n\n` +
     `Service / Plan: ${itemsText}\n` +
-    `Payment Amount: ${inr(target.totalAmount)}\n` +
+    storageLine +
+    `Payment Amount: ${inr(target.totalAmount)}${untilPricingNote}\n` +
     (link ? `Pay Now: ${link}\n\n` : "\n") +
-    `If you need any assistance, please reply or contact our support team.\n` +
-    `WebMyDrive Team`
+    `${nextPaymentSection}\n\n` +
+    `If you need any assistance, please reply or contact our support team.`
   );
 }
 
@@ -173,11 +283,13 @@ export function QuotationFollowupModal({
   open,
   onOpenChange,
   onLogged,
+  plans,
 }: {
   target: FollowupQuoteTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onLogged: (quoteId: number, followupCount: number, lastFollowedUpAt: string | null) => void;
+  plans?: FollowupPlanOption[];
 }) {
   const [message, setMessage] = useState("");
   const [logging, setLogging] = useState(false);
@@ -185,10 +297,10 @@ export function QuotationFollowupModal({
 
   useEffect(() => {
     if (open && target) {
-      setMessage(buildDefaultFollowupMessage(target));
+      setMessage(buildDefaultFollowupMessage(target, plans));
       setAwaitingCopyChannel(false);
     }
-  }, [open, target]);
+  }, [open, target, plans]);
 
   if (!target) return null;
 
@@ -441,15 +553,36 @@ export default function InvoiceGapsPanel({
       totalAmount: number;
       discountPercent: number;
     } | null;
+    zohoBooksCustomerId?: string | null;
+    linkedZohoContact?: {
+      name?: string;
+      address?: string;
+      gstNumber?: string;
+      email?: string;
+      phone?: string;
+    } | null;
   } | null>(null);
+  const [zohoSearchQuery, setZohoSearchQuery] = useState("");
+  const [zohoSearching, setZohoSearching] = useState(false);
+  const [zohoLinking, setZohoLinking] = useState(false);
+  const [zohoResults, setZohoResults] = useState<
+    Array<{
+      contact_id: string;
+      contact_name: string;
+      company_name?: string;
+      email?: string;
+      phone?: string;
+      gst_no?: string;
+    }>
+  >([]);
   const [lineItems, setLineItems] = useState<QuoteLineItemDraft[]>([]);
   const [availablePlans, setAvailablePlans] = useState<
-    Array<{ id: number; name: string; price?: number; priceINR?: number; priceYearlyINR?: number; isActive?: boolean | number }>
+    Array<{ id: number; name: string; storageGB?: number; price?: number; priceINR?: number; priceYearlyINR?: number; isActive?: boolean | number }>
   >([]);
   const [invoiceMode, setInvoiceMode] = useState<"combined" | "separate">("combined");
-  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
+  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("custom_date");
   const [customExpiryHours, setCustomExpiryHours] = useState("48");
-  const [customExpiryDate, setCustomExpiryDate] = useState("");
+  const [customExpiryDate, setCustomExpiryDate] = useState(() => getDefault30thDateLocal());
   const [followupTarget, setFollowupTarget] = useState<FollowupQuoteTarget | null>(null);
   const [followupOpen, setFollowupOpen] = useState(false);
 
@@ -551,7 +684,11 @@ export default function InvoiceGapsPanel({
           defaultTemplate: tpl,
           isPromoSuspicious: !!p.isPromoSuspicious,
           lastInvoice: p.lastInvoice || null,
+          zohoBooksCustomerId: p.zohoBooksCustomerId || null,
+          linkedZohoContact: p.linkedZohoContact || null,
         });
+        setZohoSearchQuery("");
+        setZohoResults([]);
         setLineItems(
           sorted.map((y) => ({
             key: `yr-${y}-${Date.now()}`,
@@ -565,10 +702,10 @@ export default function InvoiceGapsPanel({
             gstPercent: tpl.gstPercent,
           }))
         );
-        setExpiryPreset("never");
+        setExpiryPreset("custom_date");
         setInvoiceMode("combined");
         setCustomExpiryHours("48");
-        setCustomExpiryDate("");
+        setCustomExpiryDate(getDefault30thDateLocal());
       }
     } catch (e: any) {
       toast.error(e?.message || "Could not load customer pricing");
@@ -631,6 +768,53 @@ export default function InvoiceGapsPanel({
         gstPercent: "18",
       },
     ]);
+  };
+
+  const searchZohoContacts = async () => {
+    const q = zohoSearchQuery.trim();
+    if (q.length < 2) {
+      toast.error("Enter at least 2 characters to search Zoho Books");
+      return;
+    }
+    setZohoSearching(true);
+    try {
+      const res = await api.get("/admin/zoho/contacts", { q });
+      const list = Array.isArray(res?.contacts) ? res.contacts : [];
+      setZohoResults(list);
+      if (list.length === 0) {
+        toast.info("No matching Zoho Books customers found");
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "Zoho search failed");
+    } finally {
+      setZohoSearching(false);
+    }
+  };
+
+  const linkZohoContact = async (booksCustomerId: string | null) => {
+    if (!reviewTarget) return;
+    setZohoLinking(true);
+    try {
+      const res = await api.post(`/admin/users/${reviewTarget.userId}/zoho-contact`, {
+        booksCustomerId,
+      });
+      setReviewTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              zohoBooksCustomerId: res?.zohoBooksCustomerId || null,
+              linkedZohoContact: res?.contact || null,
+            }
+          : prev
+      );
+      setZohoResults([]);
+      setZohoSearchQuery("");
+      toast.success(booksCustomerId ? "Zoho customer linked" : "Zoho customer unlinked");
+    } catch (e: any) {
+      toast.error(e?.message || "Could not update Zoho link");
+    } finally {
+      setZohoLinking(false);
+    }
   };
 
   const toggleModalGapYear = (year: number) => {
@@ -829,6 +1013,8 @@ export default function InvoiceGapsPanel({
       quoteLink: q.quoteLink,
       followupCount: q.followupCount ?? 0,
       lastFollowedUpAt: q.lastFollowedUpAt ?? null,
+      storageUsed: q.storageUsed ?? null,
+      storageLimit: q.storageLimit ?? null,
       items: q.items,
     });
     setFollowupOpen(true);
@@ -1683,10 +1869,161 @@ export default function InvoiceGapsPanel({
                       </div>
                     </>
                   ) : (
-                    <span className="text-muted-foreground">
-                      <span className="font-semibold uppercase tracking-wider text-[10px] mr-2">Last Invoice:</span>
-                      No previous paid invoice found — pre-filled from Workspace plan.
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <span className="text-muted-foreground">
+                        <span className="font-semibold uppercase tracking-wider text-[10px] mr-2">Last Invoice:</span>
+                        No previous invoice found — priced at ₹3,000 or ₹4,500 total (incl. GST).
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {[3000, 4500].map((targetTotal) => {
+                          const firstGst = Number(lineItems[0]?.gstPercent ?? 18) || 18;
+                          const targetRate = (Math.round((targetTotal / (1 + firstGst / 100)) * 100) / 100).toFixed(2);
+                          const isActive =
+                            lineItems.length > 0 &&
+                            lineItems.every((it) => {
+                              const g = Number(it.gstPercent || 18) || 18;
+                              const expected = Math.round((targetTotal / (1 + g / 100)) * 100) / 100;
+                              return (
+                                Math.abs(Number(it.rate || 0) - expected) < 0.05 &&
+                                Number(it.discountPercent || 0) === 0
+                              );
+                            });
+                          return (
+                            <Button
+                              key={targetTotal}
+                              type="button"
+                              size="sm"
+                              variant={isActive ? "default" : "outline"}
+                              className="h-6 px-2 text-[11px] font-mono"
+                              onClick={() => {
+                                setLineItems((prev) =>
+                                  prev.map((it) => {
+                                    const g = Number(it.gstPercent || 18) || 18;
+                                    const r = (Math.round((targetTotal / (1 + g / 100)) * 100) / 100).toFixed(2);
+                                    return {
+                                      ...it,
+                                      rate: r,
+                                      discountPercent: "0",
+                                      discountAmount: "0",
+                                    };
+                                  })
+                                );
+                                setReviewTarget((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        defaultTemplate: {
+                                          planName: prev.defaultTemplate?.planName || "Cloud Storage",
+                                          rate: targetRate,
+                                          discountPercent: "0",
+                                          discountAmount: "0",
+                                          gstPercent: prev.defaultTemplate?.gstPercent || "18",
+                                        },
+                                      }
+                                    : prev
+                                );
+                              }}
+                            >
+                              {inr(targetTotal)}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              {reviewTarget && (
+                <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-[11px] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-semibold text-muted-foreground uppercase tracking-wider text-[10px]">
+                        Zoho Customer
+                      </span>
+                      {reviewTarget.zohoBooksCustomerId ? (
+                        <span className="text-foreground font-medium">
+                          {reviewTarget.linkedZohoContact?.name || `ID: ${reviewTarget.zohoBooksCustomerId}`}
+                          {reviewTarget.linkedZohoContact?.gstNumber
+                            ? ` · GSTIN: ${reviewTarget.linkedZohoContact.gstNumber}`
+                            : ""}
+                          {reviewTarget.linkedZohoContact?.email
+                            ? ` · ${reviewTarget.linkedZohoContact.email}`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          Not linked (will auto-match by GSTIN / email / phone / name)
+                        </span>
+                      )}
+                    </div>
+                    {reviewTarget.zohoBooksCustomerId && (
+                      <button
+                        type="button"
+                        disabled={zohoLinking}
+                        onClick={() => linkZohoContact(null)}
+                        className="text-[10px] text-destructive hover:underline cursor-pointer"
+                      >
+                        Unlink
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={zohoSearchQuery}
+                      onChange={(e) => setZohoSearchQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          searchZohoContacts();
+                        }
+                      }}
+                      placeholder="Search existing Zoho customer (name, GSTIN, email, phone)..."
+                      className="h-7 text-xs flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={zohoSearching}
+                      onClick={searchZohoContacts}
+                      className="h-7 px-2.5 text-xs"
+                    >
+                      {zohoSearching ? "Searching..." : "Search Zoho"}
+                    </Button>
+                  </div>
+                  {zohoResults.length > 0 && (
+                    <div className="max-h-36 overflow-y-auto rounded border border-border bg-background divide-y divide-border">
+                      {zohoResults.map((c) => (
+                        <div
+                          key={c.contact_id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-muted/40"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground truncate">
+                              {c.contact_name || c.company_name}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground truncate">
+                              {[
+                                c.gst_no ? `GSTIN: ${c.gst_no}` : "",
+                                c.email || "",
+                                c.phone || "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || `Contact ID: ${c.contact_id}`}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={zohoLinking}
+                            onClick={() => linkZohoContact(c.contact_id)}
+                            className="h-6 px-2 text-[10px] shrink-0"
+                          >
+                            Link
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
@@ -1811,21 +2148,19 @@ export default function InvoiceGapsPanel({
                                   return;
                                 }
                                 const chosen = availablePlans.find((p) => p.name === val);
-                                const yearlyIncl = Number(
+                                const baseYearly = Number(
                                   chosen?.priceYearlyINR || chosen?.priceINR || chosen?.price || 0
                                 );
-                                const curRate = parseFloat(it.rate || "0");
                                 const patch: Partial<QuoteLineItemDraft> = { planName: val };
-                                if ((!it.rate || isNaN(curRate) || curRate <= 0) && yearlyIncl > 0) {
-                                  const gstRate = parseFloat(it.gstPercent || "18") || 18;
-                                  patch.rate = String(
-                                    Math.round((yearlyIncl / (1 + gstRate / 100)) * 100) / 100
-                                  );
+                                if (baseYearly > 0) {
+                                  patch.rate = String(baseYearly);
+                                  patch.discountPercent = "0";
+                                  patch.discountAmount = "0";
                                 }
                                 updateLineItem(it.key, patch);
                               }}
                             >
-                              <SelectTrigger className="h-8 text-xs mt-1">
+                              <SelectTrigger className="h-8 text-xs mt-1 focus:ring-1 focus:ring-offset-0 text-left">
                                 <SelectValue placeholder="Choose plan or custom" />
                               </SelectTrigger>
                               <SelectContent>
@@ -1836,7 +2171,7 @@ export default function InvoiceGapsPanel({
                                   return (
                                     <SelectItem key={p.id} value={p.name}>
                                       {p.name}
-                                      {yrPrice > 0 ? ` (${inr(yrPrice)}/yr)` : ""}
+                                      {yrPrice > 0 ? ` (${inr(yrPrice)}/yr + GST)` : ""}
                                     </SelectItem>
                                   );
                                 })}
@@ -2082,6 +2417,7 @@ export default function InvoiceGapsPanel({
         open={followupOpen}
         onOpenChange={setFollowupOpen}
         onLogged={handleFollowupLogged}
+        plans={availablePlans}
       />
     </TooltipProvider>
   );

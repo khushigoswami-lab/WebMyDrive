@@ -378,6 +378,8 @@ $router->get('/api/public/quotations/:token/pay-status',   [QuotationController:
 $router->get('/api/public/quotations/:token/invoice-pdf',  [QuotationController::class, 'publicInvoicePdf'], [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
 $router->get('/api/quotations/my',                        [QuotationController::class, 'myQuotations'],   $auth);
 $router->get('/api/admin/quotations',                     [QuotationController::class, 'adminList'],      $adminOnly);
+$router->get('/api/admin/zoho/contacts',                  [QuotationController::class, 'adminSearchZohoContacts'], $adminOnly);
+$router->post('/api/admin/users/:id/zoho-contact',        [QuotationController::class, 'adminLinkZohoContact'],    $adminOnly);
 $router->post('/api/admin/invoices/gaps/quote/preview',   [QuotationController::class, 'adminPreviewGapQuote'], $adminOnly);
 $router->post('/api/admin/invoices/gaps/quote',           [QuotationController::class, 'adminCreateGapQuote'], $adminOnly);
 $router->post('/api/admin/quotations/:id/resend',          [QuotationController::class, 'adminResend'],    $adminOnly);

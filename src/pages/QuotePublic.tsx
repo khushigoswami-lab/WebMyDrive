@@ -55,6 +55,14 @@ interface QuoteView {
     email?: string;
     phone?: string;
   } | null;
+  nextRenewalPricing?: {
+    storageUsed: number;
+    storageLabel: string;
+    planName: string;
+    capacityLabel: string;
+    baseAmount: number;
+    totalAmount: number;
+  } | null;
   planName: string;
   quantity: number | string | null;
   rate: number | string | null;
@@ -88,6 +96,16 @@ function loadZohoPayScript(): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatYmdMon(raw?: string | null): string {
+  if (!raw) return "";
+  const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(raw).slice(0, 10);
+  const mon = MONTHS_SHORT[Number(m[2]) - 1];
+  return mon ? `${m[1]}-${mon}-${m[3]}` : `${m[1]}-${m[2]}-${m[3]}`;
 }
 
 export default function QuotePublic() {
@@ -241,7 +259,7 @@ export default function QuotePublic() {
   const period =
     q.kind === "PENDING_YEAR"
       ? `Renewal for year ${q.periodYear}`
-      : `Renewal${q.renewalDate ? ` due ${q.renewalDate.slice(0, 10)}` : ""}`;
+      : `Renewal${q.renewalDate ? ` due ${formatYmdMon(q.renewalDate)}` : ""}`;
 
   const items: QuoteItem[] = q.items?.length
     ? q.items
@@ -322,7 +340,7 @@ export default function QuotePublic() {
         {(q.nextRenewalDate || q.renewalDate) && (
           <div>
             <span className="text-muted-foreground">Next Renewal: </span>
-            <span className="font-medium">{(q.nextRenewalDate || q.renewalDate)?.slice(0, 10)}</span>
+            <span className="font-medium">{formatYmdMon(q.nextRenewalDate || q.renewalDate)}</span>
           </div>
         )}
       </div>
@@ -361,7 +379,7 @@ export default function QuotePublic() {
                   )}
                   {it.nextRenewalDate && (
                     <div className="text-muted-foreground">
-                      Next Renewal: <span className="font-medium text-foreground">{it.nextRenewalDate.slice(0, 10)}</span>
+                      Next Renewal: <span className="font-medium text-foreground">{formatYmdMon(it.nextRenewalDate)}</span>
                     </div>
                   )}
                 </td>
@@ -409,6 +427,21 @@ export default function QuotePublic() {
           <span>{inr(q.totalAmount)}</span>
         </div>
       </div>
+
+      {q.nextRenewalPricing && q.nextRenewalPricing.baseAmount > 0 && (
+        <div className="text-xs text-slate-700 dark:text-slate-200 bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-md px-3.5 py-2.5">
+          <span className="font-semibold text-blue-900 dark:text-blue-200">Next Renewal Pricing:</span>{" "}
+          Based on your current storage usage (<strong>{q.nextRenewalPricing.storageLabel}</strong>), you fall under{" "}
+          <strong>
+            {q.nextRenewalPricing.planName} ({q.nextRenewalPricing.capacityLabel})
+          </strong>{" "}
+          — your next renewal payable will be{" "}
+          <strong>
+            ₹{Number(q.nextRenewalPricing.baseAmount).toLocaleString("en-IN", { maximumFractionDigits: 0 })} + GST/yr
+          </strong>{" "}
+          ({inr(q.nextRenewalPricing.totalAmount)} incl. GST) as per current website pricing.
+        </div>
+      )}
 
       {expires && (
         <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-md px-3 py-2">
