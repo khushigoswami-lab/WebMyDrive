@@ -50,6 +50,7 @@ interface QuoteView {
   email: string;
   customerDetails?: {
     name?: string;
+    contactName?: string;
     address?: string;
     gstNumber?: string;
     email?: string;
@@ -100,12 +101,12 @@ function loadZohoPayScript(): Promise<boolean> {
 
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatYmdMon(raw?: string | null): string {
+function formatIndianDate(raw?: string | null): string {
   if (!raw) return "";
   const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return String(raw).slice(0, 10);
   const mon = MONTHS_SHORT[Number(m[2]) - 1];
-  return mon ? `${m[1]}-${mon}-${m[3]}` : `${m[1]}-${m[2]}-${m[3]}`;
+  return mon ? `${m[3]} ${mon} ${m[1]}` : `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 export default function QuotePublic() {
@@ -259,7 +260,7 @@ export default function QuotePublic() {
   const period =
     q.kind === "PENDING_YEAR"
       ? `Renewal for year ${q.periodYear}`
-      : `Renewal${q.renewalDate ? ` due ${formatYmdMon(q.renewalDate)}` : ""}`;
+      : `Renewal${q.renewalDate ? ` due ${formatIndianDate(q.renewalDate)}` : ""}`;
 
   const items: QuoteItem[] = q.items?.length
     ? q.items
@@ -299,11 +300,16 @@ export default function QuotePublic() {
         <div className="text-sm sm:text-right max-w-sm">
           <div className="text-xs uppercase tracking-wider text-muted-foreground">Billed to</div>
           <div className="font-semibold">{q.customerDetails?.name || q.customer}</div>
+          {q.customerDetails?.contactName &&
+            q.customerDetails.contactName.toLowerCase() !==
+              (q.customerDetails?.name || q.customer || "").toLowerCase() && (
+              <div className="text-xs text-muted-foreground">{q.customerDetails.contactName}</div>
+            )}
           {q.customerDetails?.address && (
             <div className="text-xs text-muted-foreground">{q.customerDetails.address}</div>
           )}
           {q.customerDetails?.gstNumber && (
-            <div className="text-xs text-muted-foreground">GSTIN: {q.customerDetails.gstNumber}</div>
+            <div className="text-xs font-medium text-foreground">GSTIN: {q.customerDetails.gstNumber}</div>
           )}
           <div className="text-xs text-muted-foreground">
             {q.customerDetails?.email || q.email}
@@ -335,12 +341,12 @@ export default function QuotePublic() {
         )}
         <div>
           <span className="text-muted-foreground">Date: </span>
-          {q.createdAt?.slice(0, 10)}
+          {formatIndianDate(q.createdAt)}
         </div>
         {(q.nextRenewalDate || q.renewalDate) && (
           <div>
             <span className="text-muted-foreground">Next Renewal: </span>
-            <span className="font-medium">{formatYmdMon(q.nextRenewalDate || q.renewalDate)}</span>
+            <span className="font-medium">{formatIndianDate(q.nextRenewalDate || q.renewalDate)}</span>
           </div>
         )}
       </div>
@@ -379,7 +385,7 @@ export default function QuotePublic() {
                   )}
                   {it.nextRenewalDate && (
                     <div className="text-muted-foreground">
-                      Next Renewal: <span className="font-medium text-foreground">{formatYmdMon(it.nextRenewalDate)}</span>
+                      Next Renewal: <span className="font-medium text-foreground">{formatIndianDate(it.nextRenewalDate)}</span>
                     </div>
                   )}
                 </td>
@@ -445,7 +451,16 @@ export default function QuotePublic() {
 
       {expires && (
         <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-md px-3 py-2">
-          This payment link expires on {expires.toLocaleString()}.
+          This payment link expires on{" "}
+          {expires.toLocaleString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+          })}
+          .
         </div>
       )}
     </div>

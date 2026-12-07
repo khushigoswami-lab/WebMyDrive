@@ -378,11 +378,12 @@ class QuotationController
                 ]);
             }
             $customerDetails = [
-                'name'      => ($zohoDetails['name'] ?? '') ?: $localName,
-                'address'   => ($zohoDetails['address'] ?? '') ?: $localAddrStr,
-                'gstNumber' => ($zohoDetails['gstNumber'] ?? '') ?: $localGst,
-                'email'     => ($zohoDetails['email'] ?? '') ?: $billingEmail,
-                'phone'     => ($zohoDetails['phone'] ?? '') ?: $localPhone,
+                'name'        => ($zohoDetails['name'] ?? '') ?: $localName,
+                'contactName' => trim((string) ($q['userName'] ?? '')),
+                'address'     => ($zohoDetails['address'] ?? '') ?: $localAddrStr,
+                'gstNumber'   => ($zohoDetails['gstNumber'] ?? '') ?: $localGst,
+                'email'       => ($zohoDetails['email'] ?? '') ?: $billingEmail,
+                'phone'       => ($zohoDetails['phone'] ?? '') ?: $localPhone,
             ];
         } catch (Throwable $e) {
             Logger::warn('[QuotationController::publicView] customerDetails lookup failed: ' . $e->getMessage());
