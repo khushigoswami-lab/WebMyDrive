@@ -652,4 +652,125 @@ HTML;
 
         self::send($toEmail, $subject, self::wrapTemplate($subject, $htmlContent), $plainContent);
     }
+
+    /**
+     * Build the dynamic WebMyDrive renewal payment email (future, overdue, or neutral).
+     *
+     * @param array<string,mixed> $params {
+     *   customerName: string,
+     *   planName: string,
+     *   amount: float|int|string,
+     *   paymentLink: string,
+     *   paymentStatus?: string|null,
+     *   dueDate?: string|null,
+     *   isPreviouslyGenerated?: bool,
+     * }
+     * @return array{skip:bool,subject:string,html:string,plain:string,tone:string}
+     */
+    public static function buildRenewalPaymentEmail(array $params): array
+    {
+        $status = strtoupper(trim((string) ($params['paymentStatus'] ?? '')));
+        if (in_array($status, ['PAID', 'COMPLETED', 'SETTLED', 'SUCCESS'], true)) {
+            return ['skip' => true, 'subject' => '', 'html' => '', 'plain' => '', 'tone' => 'paid'];
+        }
+
+        $customerName = trim((string) ($params['customerName'] ?? '')) ?: 'Customer';
+        $planName     = trim((string) ($params['planName'] ?? '')) ?: 'Cloud Storage';
+        $amountNum    = (float) ($params['amount'] ?? 0);
+        $amountFmt    = '₹' . number_format($amountNum, 2);
+        $paymentLink  = trim((string) ($params['paymentLink'] ?? ''));
+
+        $dueRaw = trim((string) ($params['dueDate'] ?? ''));
+        $dueTs  = $dueRaw !== '' ? strtotime($dueRaw) : false;
+        $isPreviouslyGenerated = !empty($params['isPreviouslyGenerated']);
+
+        if ($isPreviouslyGenerated) {
+            $tone = 'neutral';
+            $leadText = 'Your renewal payment link is ready. You can complete your payment using the link below.';
+        } elseif ($status !== '' && $dueTs !== false) {
+            $dueYmd   = date('Y-m-d', $dueTs);
+            $todayYmd = date('Y-m-d');
+            if ($dueYmd < $todayYmd) {
+                $tone = 'overdue';
+                $leadText = 'This is a reminder that your renewal payment is pending. Please complete your payment at your earliest convenience.';
+            } else {
+                $tone = 'upcoming';
+                $leadText = 'Your renewal payment is due. You can complete your payment using the link below.';
+            }
+        } else {
+            $tone = 'neutral';
+            $leadText = 'Your renewal payment link is ready. You can complete your payment using the link below.';
+        }
+
+        $subject = "WebMyDrive Renewal Payment – {$planName}";
+
+        $safeName = htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8');
+        $safePlan = htmlspecialchars($planName, ENT_QUOTES, 'UTF-8');
+        $safeAmt  = htmlspecialchars($amountFmt, ENT_QUOTES, 'UTF-8');
+        $safeLink = htmlspecialchars($paymentLink, ENT_QUOTES, 'UTF-8');
+        $safeLead = htmlspecialchars($leadText, ENT_QUOTES, 'UTF-8');
+
+        $htmlContent = <<<HTML
+<p style="margin: 0 0 14px; font-size: 16px; font-weight: 600; color: #0f172a;">Hi {$safeName},</p>
+<p style="margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: #334155;">
+  {$safeLead}
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin-bottom: 24px;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 14px; border-collapse: collapse;">
+    <tr>
+      <td style="padding: 6px 0; color: #64748b; width: 130px;">Service / Plan</td>
+      <td style="padding: 6px 0; font-weight: 600; color: #0f172a; text-align: right;">{$safePlan}</td>
+    </tr>
+    <tr>
+      <td style="padding: 8px 0 0; border-top: 1px solid #e2e8f0; color: #64748b;">Payment Amount</td>
+      <td style="padding: 8px 0 0; border-top: 1px solid #e2e8f0; font-weight: 700; color: #2563eb; font-size: 18px; text-align: right;">{$safeAmt}</td>
+    </tr>
+  </table>
+</div>
+
+<div style="text-align: center; margin-bottom: 24px;">
+  <a href="{$safeLink}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 13px 34px; border-radius: 8px; font-size: 15px; font-weight: 600; text-decoration: none;">
+    Pay Now
+  </a>
+</div>
+
+<p style="margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #64748b;">
+  If you need any assistance, please reply to this email or contact our support team.
+</p>
+<p style="margin: 0; font-size: 14px; font-weight: 600; color: #0f172a;">
+  WebMyDrive Team
+</p>
+HTML;
+
+        $plainContent = "Hi {$customerName},\n\n"
+            . "{$leadText}\n\n"
+            . "Service / Plan: {$planName}\n"
+            . "Payment Amount: {$amountFmt}\n"
+            . "Pay Now: {$paymentLink}\n\n"
+            . "If you need any assistance, please reply to this email or contact our support team.\n"
+            . "WebMyDrive Team";
+
+        return [
+            'skip'    => false,
+            'subject' => $subject,
+            'html'    => self::wrapTemplate($subject, $htmlContent),
+            'plain'   => $plainContent,
+            'tone'    => $tone,
+        ];
+    }
+
+    /**
+     * Send the dynamic WebMyDrive renewal payment email.
+     *
+     * @param array<string,mixed> $params
+     */
+    public static function sendRenewalPaymentEmail(string $toEmail, array $params): bool
+    {
+        $built = self::buildRenewalPaymentEmail($params);
+        if (!empty($built['skip'])) {
+            return false;
+        }
+        return self::send($toEmail, $built['subject'], $built['html'], $built['plain']);
+    }
 }

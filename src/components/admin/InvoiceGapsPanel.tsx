@@ -159,12 +159,12 @@ function buildDefaultFollowupMessage(target: FollowupQuoteTarget): string {
 
   return (
     `Hi ${target.customerName || "Customer"},\n\n` +
-    `Your renewal payment link for ${itemsText} is ready.\n` +
-    `Quote #: ${target.quoteNumber}\n` +
-    `Total Amount: ${inr(target.totalAmount)}\n` +
-    (link ? `Payment Link: ${link}\n\n` : "\n") +
-    `Please let us know if you need any assistance.\n` +
-    `— WebMyDrive Team`
+    `Your renewal payment link for ${itemsText} is ready. You can complete your payment using the link below.\n\n` +
+    `Service / Plan: ${itemsText}\n` +
+    `Payment Amount: ${inr(target.totalAmount)}\n` +
+    (link ? `Pay Now: ${link}\n\n` : "\n") +
+    `If you need any assistance, please reply or contact our support team.\n` +
+    `WebMyDrive Team`
   );
 }
 

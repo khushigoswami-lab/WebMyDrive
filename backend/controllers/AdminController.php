@@ -7936,48 +7936,47 @@ class AdminController
         $adminName = $adminUser['name'] ?? 'Support Team';
 
         $planName = $user['planName'] ?? '500GB Cloud Storage';
-        $renewalDateStr = !empty($user['renewalDate']) ? date('d M Y', strtotime($user['renewalDate'])) : 'upcoming';
-        $usedGb = round(((int)($user['storageUsed'] ?? 0)) / (1024 * 1024 * 1024), 1);
-        $totalGb = (int)($user['storageGB'] ?? 500);
+        $dueDate = !empty($user['renewalDate']) ? substr((string) $user['renewalDate'], 0, 10) : null;
 
-        $destEmails = array_values(array_filter([$user['email'], $user['recoveryEmail'] ?? null]));
+        $destEmails = array_values(array_filter([$user['recoveryEmail'] ?? null, $user['email']]));
         if (empty($destEmails)) {
             Response::error('No valid recipient email on user account', 400);
         }
 
-        $subject = "Urgent: WebMyDrive Plan Renewal Reminder ($planName)";
-        $renewUrl = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com') . '/user/plans';
-
-        $htmlContent = "
-        <div style='font-family: Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1e293b; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;'>
-            <div style='text-align: center; margin-bottom: 24px;'>
-                <h1 style='color: #2563eb; font-size: 24px; font-weight: 800; margin: 0;'>WebMyDrive</h1>
-                <p style='color: #64748b; font-size: 13px; margin: 4px 0 0;'>Secure Google Workspace Cloud Storage</p>
-            </div>
-            <div style='background: #f8fafc; border-radius: 8px; padding: 20px; margin-bottom: 20px; border: 1px solid #e2e8f0;'>
-                <h2 style='font-size: 18px; margin: 0 0 12px; color: #0f172a;'>Hi " . htmlspecialchars($user['name'] ?: 'Valued Customer') . ",</h2>
-                <p style='font-size: 14px; line-height: 1.6; margin: 0 0 16px; color: #334155;'>
-                    This is a reminder from our team that your <strong>$planName</strong> is due for renewal on <strong>$renewalDateStr</strong>.
-                </p>
-                <div style='background: #ffffff; border-radius: 6px; padding: 12px; margin-bottom: 16px; border: 1px solid #cbd5e1;'>
-                    <p style='margin: 4px 0; font-size: 13px;'><strong>Storage Utilized:</strong> $usedGb GB of $totalGb GB</p>
-                    <p style='margin: 4px 0; font-size: 13px;'><strong>Renewal Due Date:</strong> $renewalDateStr</p>
-                    <p style='margin: 4px 0; font-size: 13px;'><strong>Status:</strong> Action Required</p>
-                </div>
-                <div style='text-align: center; margin: 24px 0;'>
-                    <a href='$renewUrl' style='display: inline-block; background: #2563eb; color: #ffffff; font-weight: 600; font-size: 14px; padding: 12px 28px; text-decoration: none; border-radius: 8px;'>Renew Your Plan Now →</a>
-                </div>
-            </div>
-            <p style='font-size: 12px; color: #64748b; line-height: 1.5; margin: 0;'>
-                If you have already processed your renewal or have questions regarding your plan or storage upgrades, please reply to this email or contact support.
-            </p>
-        </div>";
-
-        $plainContent = "Hi " . ($user['name'] ?: 'Customer') . ",\n\nYour WebMyDrive plan ($planName) is due for renewal on $renewalDateStr.\nStorage: $usedGb GB / $totalGb GB\n\nRenew your plan here: $renewUrl\n\nThank you,\nWebMyDrive Support Team";
+        // Prefer an active unpaid quotation payment link if one exists for this user
+        $activeQuote = Database::queryOne(
+            "SELECT id, token, status, planName, totalAmount, renewalDate
+               FROM `quotations`
+              WHERE userId = :u AND status IN ('APPROVED','ACCEPTED','SENT')
+              ORDER BY id DESC LIMIT 1",
+            [':u' => $userId]
+        );
+        $baseUrl = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com');
+        if ($activeQuote && !empty($activeQuote['token'])) {
+            $payLink = $baseUrl . '/pay/' . $activeQuote['token'];
+            $amount  = (float) ($activeQuote['totalAmount'] ?? 0);
+            $planName = trim((string) ($activeQuote['planName'] ?? '')) ?: $planName;
+            $dueDate  = !empty($activeQuote['renewalDate']) ? substr((string) $activeQuote['renewalDate'], 0, 10) : $dueDate;
+            $paymentStatus = (string) ($activeQuote['status'] ?? 'PENDING');
+            $isPrevGenerated = true;
+        } else {
+            $payLink = $baseUrl . '/user/plans';
+            $amount  = (float) (($user['yearlyPrice'] ?? 0) ?: ($user['priceINR'] ?? 0));
+            $paymentStatus = 'PENDING';
+            $isPrevGenerated = false;
+        }
 
         $sentCount = 0;
         foreach ($destEmails as $em) {
-            if (EmailService::send($em, $subject, $htmlContent, $plainContent)) {
+            if (EmailService::sendRenewalPaymentEmail($em, [
+                'customerName'          => $user['name'] ?: 'Customer',
+                'planName'              => $planName,
+                'amount'                => $amount,
+                'paymentLink'           => $payLink,
+                'paymentStatus'         => $paymentStatus,
+                'dueDate'               => $dueDate,
+                'isPreviouslyGenerated' => $isPrevGenerated,
+            ])) {
                 $sentCount++;
             }
         }

@@ -1150,6 +1150,42 @@ class QuotationService
         ];
     }
 
+    /**
+     * Send the branded WebMyDrive renewal payment email for an unpaid quotation.
+     */
+    public static function sendPaymentLinkEmail(int $quoteId, bool $isPreviouslyGenerated = false): bool
+    {
+        self::ensureSchema();
+        $q = Database::queryOne('SELECT * FROM `quotations` WHERE id = :id', [':id' => $quoteId]);
+        if (!$q) {
+            throw new RuntimeException('Quotation not found');
+        }
+        if (strtoupper((string) ($q['status'] ?? '')) === 'PAID') {
+            return false;
+        }
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => (int) $q['userId']]) ?: [];
+        $toEmail = self::canonicalBillingEmail($user);
+        if ($toEmail === '') {
+            return false;
+        }
+        $customerName = trim((string) (($user['companyName'] ?? '') ?: ($user['name'] ?? '') ?: $toEmail));
+        $planName = trim((string) ($q['planName'] ?? '')) ?: 'Cloud Storage';
+        $dueDate = !empty($q['renewalDate']) ? substr((string) $q['renewalDate'], 0, 10) : null;
+        if (!$dueDate && !empty($q['periodYear'])) {
+            $anchorMd = self::resolveAnchorMonthDay((int) $q['userId']);
+            $dueDate = ((int) $q['periodYear']) . '-' . $anchorMd;
+        }
+        return EmailService::sendRenewalPaymentEmail($toEmail, [
+            'customerName'          => $customerName,
+            'planName'              => $planName,
+            'amount'                => (float) ($q['totalAmount'] ?? 0),
+            'paymentLink'           => self::paymentLink((string) $q['token']),
+            'paymentStatus'         => (string) ($q['status'] ?? 'PENDING'),
+            'dueDate'               => $dueDate,
+            'isPreviouslyGenerated' => $isPreviouslyGenerated,
+        ]);
+    }
+
     /** Customer accepts the approved quotation via the public link. Idempotent. */
     public static function accept(string $token): ?array
     {

@@ -183,7 +183,7 @@ Logger::info('[Cron] Automatic suspension in renewal automation is permanently d
 // ── 3. Reminder emails for manual-renew users ─────────────────────────────────
 // 30-day reminder
 $manual30 = Database::query(
-    'SELECT w.*, u.email, u.name, p.name AS planName
+    'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
        FROM "Workspace" w
        JOIN "User" u ON u.id = w.userId
        JOIN "Plan" p ON p.id = w.planId
@@ -194,20 +194,30 @@ $manual30 = Database::query(
 );
 
 foreach ($manual30 as $ws) {
-    // Only send once — check if reminder was already sent this month via a simple check on renewal proximity
     $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-    if ($daysLeft > 28) { // Only for 29-30 day window
-        $subject = "Your WebMyDrive plan renews in 30 days";
-        $body    = "Hi {$ws['name']},\n\nYour {$ws['planName']} subscription expires on " . date('d M Y', strtotime($ws['renewalDate'])) . ".\n\n"
-                 . "Renew now to avoid interruption: " . (defined('SITE_URL') ? SITE_URL . '/user/renew' : 'https://webmydrive.com/user/renew') . "\n\n"
-                 . "Want peace of mind? Enable auto-renewal from your dashboard settings.\n\nWebMyDrive Team";
-        @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
+    if ($daysLeft > 28) {
+        $toEmail = SalesEntryService::resolveBillingEmail([
+            'recoveryEmail' => $ws['recoveryEmail'] ?? '',
+            'email'         => $ws['email'] ?? '',
+        ]);
+        $renewLink = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com') . '/user/plans';
+        $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
+        if ($toEmail !== '') {
+            EmailService::sendRenewalPaymentEmail($toEmail, [
+                'customerName'  => $ws['name'] ?: 'Customer',
+                'planName'      => $ws['planName'] ?: 'Cloud Storage',
+                'amount'        => $amount,
+                'paymentLink'   => $renewLink,
+                'paymentStatus' => 'PENDING',
+                'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+            ]);
+        }
     }
 }
 
 // 7-day reminder
 $manual7 = Database::query(
-    'SELECT w.*, u.email, u.name, p.name AS planName, p.price AS planPrice, p.monthlyPrice
+    'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
        FROM "Workspace" w
        JOIN "User" u ON u.id = w.userId
        JOIN "Plan" p ON p.id = w.planId
@@ -218,12 +228,22 @@ $manual7 = Database::query(
 );
 
 foreach ($manual7 as $ws) {
-    $renewLink = defined('SITE_URL') ? SITE_URL . '/user/renew' : 'https://webmydrive.com/user/renew';
-    $subject   = "Urgent: Your WebMyDrive plan expires in 7 days";
-    $body      = "Hi {$ws['name']},\n\nYour {$ws['planName']} subscription expires on " . date('d M Y', strtotime($ws['renewalDate'])) . ".\n\n"
-               . "Renew immediately to avoid losing access: $renewLink\n\n"
-               . "WebMyDrive Team";
-    @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
+    $toEmail = SalesEntryService::resolveBillingEmail([
+        'recoveryEmail' => $ws['recoveryEmail'] ?? '',
+        'email'         => $ws['email'] ?? '',
+    ]);
+    $renewLink = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com') . '/user/plans';
+    $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
+    if ($toEmail !== '') {
+        EmailService::sendRenewalPaymentEmail($toEmail, [
+            'customerName'  => $ws['name'] ?: 'Customer',
+            'planName'      => $ws['planName'] ?: 'Cloud Storage',
+            'amount'        => $amount,
+            'paymentLink'   => $renewLink,
+            'paymentStatus' => 'PENDING',
+            'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+        ]);
+    }
 }
 
 // ── 4. Auto quotations: DISABLED (quotation UI removed). Re-enable by restoring the
