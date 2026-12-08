@@ -52,44 +52,46 @@ export default function DistributorsHub() {
 
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Distributors</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Manage distributor partners, applications, payout requests, and customer assignments
-        </p>
-      </div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributors</h1>
+          <p className="text-xs text-muted-foreground mt-1">
+            Manage distributor partners, applications, payout requests, and customer assignments
+          </p>
+        </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => selectTab(tab.id)}
-              className={cn(
-                "inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer",
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-surface-2 text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-              {tab.id === "payouts" && pendingPayoutCount > 0 && (
-                <span
-                  className={cn(
-                    "px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none",
-                    isActive ? "bg-white/20 text-white" : "bg-amber-500 text-white"
-                  )}
-                >
-                  {pendingPayoutCount > 99 ? "99+" : pendingPayoutCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-2/80 border border-border/60 self-start lg:self-auto">
+          {visibleTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => selectTab(tab.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                  isActive
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground hover:bg-background/60"
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+                {tab.id === "payouts" && pendingPayoutCount > 0 && (
+                  <span
+                    className={cn(
+                      "px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none",
+                      isActive ? "bg-white/20 text-white" : "bg-amber-500 text-white"
+                    )}
+                  >
+                    {pendingPayoutCount > 99 ? "99+" : pendingPayoutCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {activeTab === "distributors" && <Distributors embedded />}

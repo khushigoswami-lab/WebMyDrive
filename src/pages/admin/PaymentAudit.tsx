@@ -300,29 +300,36 @@ export default function PaymentAuditPage({ embedded = false }: { embedded?: bool
 
       <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {!embedded ? (
+        {!embedded && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-foreground">Payment Audit</h1>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Order reconciliation pipeline: Order Payment → Zoho Creator → Sales Entries → Tax Invoice
               </p>
             </div>
-          ) : <div />}
-          <Button variant="outline" size="sm" onClick={fetchAudit} className="gap-1.5 self-start sm:self-auto">
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </Button>
-        </div>
+            <Button variant="outline" size="sm" onClick={fetchAudit} className="gap-1.5 self-start sm:self-auto">
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </Button>
+          </div>
+        )}
 
         {/* Search */}
-        <div className="relative max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            className="pl-9 h-9 text-sm"
-            placeholder="Search on any basis: order, user, payment ID, amount, status, invoice…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
+        <div className="flex items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              className="pl-9 h-9 text-sm"
+              placeholder="Search on any basis: order, user, payment ID, amount, status, invoice…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+          </div>
+          {embedded && (
+            <Button variant="outline" size="sm" onClick={fetchAudit} className="gap-1.5 h-9">
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </Button>
+          )}
         </div>
 
         {/* Summary badges */}
