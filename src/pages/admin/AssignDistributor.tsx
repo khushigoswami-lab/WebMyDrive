@@ -31,7 +31,7 @@ interface Distributor {
 
 // ── Sub-page: Assign User → Distributor ───────────────────────────────────────
 
-function AssignUserTab({ embedded = false }: { embedded?: boolean }) {
+function AssignUserTab() {
   const [users, setUsers] = useState<User[]>([]);
   const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [userSearch, setUserSearch] = useState("");
@@ -116,16 +116,14 @@ function AssignUserTab({ embedded = false }: { embedded?: boolean }) {
   }
 
   return (
-    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
+    <div className="p-6 space-y-6">
       {/* Header */}
-      {!embedded && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Distributor</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">Manually link accounts to a reseller partner for commission tracking</p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Distributor</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">Manually link accounts to a reseller partner for commission tracking</p>
         </div>
-      )}
+      </div>
 
       {/* Selection row */}
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-start">
@@ -433,23 +431,21 @@ function PromoteUserTab() {
 
 type Tab = "assign" | "promote";
 
-export default function AssignDistributorPage({ embedded = false }: { embedded?: boolean }) {
+export default function AssignDistributorPage() {
   const [tab, setTab] = useState<Tab>("assign");
 
   return (
-    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
+    <div className="p-6 space-y-6">
       {/* Header */}
-      {!embedded && (
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-yellow-500/10 flex items-center justify-center">
-            <Users className="w-5 h-5 text-yellow-500" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-foreground">Distributor Management</h1>
-            <p className="text-sm text-muted-foreground">Assign users to distributors or promote users as distributors</p>
-          </div>
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-yellow-500/10 flex items-center justify-center">
+          <Users className="w-5 h-5 text-yellow-500" />
         </div>
-      )}
+        <div>
+          <h1 className="text-xl font-bold text-foreground">Distributor Management</h1>
+          <p className="text-sm text-muted-foreground">Assign users to distributors or promote users as distributors</p>
+        </div>
+      </div>
 
       {/* Tabs */}
       <div className="flex gap-1 bg-surface-2 p-1 rounded-xl w-fit">
@@ -469,7 +465,7 @@ export default function AssignDistributorPage({ embedded = false }: { embedded?:
         ))}
       </div>
 
-      {tab === "assign" ? <AssignUserTab embedded={embedded} /> : <PromoteUserTab />}
+      {tab === "assign" ? <AssignUserTab /> : <PromoteUserTab />}
     </div>
   );
 }

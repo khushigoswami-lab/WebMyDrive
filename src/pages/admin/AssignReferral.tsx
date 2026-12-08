@@ -104,7 +104,7 @@ function ConfirmModal({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
-export default function AssignReferralPage({ embedded = false }: { embedded?: boolean }) {
+export default function AssignReferralPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -209,16 +209,14 @@ export default function AssignReferralPage({ embedded = false }: { embedded?: bo
   }
 
   return (
-    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
+    <div className="p-6 space-y-6">
       {/* Header */}
-      {!embedded && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Referral</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">Manually link a user to their referrer for attribution and wallet credits</p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Referral</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">Manually link a user to their referrer for attribution and wallet credits</p>
         </div>
-      )}
+      </div>
 
       {/* Selection row */}
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-start">

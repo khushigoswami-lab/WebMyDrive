@@ -33,7 +33,7 @@ interface VoucherCounts {
     inactive: number;
 }
 
-export default function AdminVouchers({ embedded = false }: { embedded?: boolean }) {
+export default function AdminVouchers() {
     const [vouchers, setVouchers] = useState<Voucher[]>([]);
     const [counts, setCounts] = useState<VoucherCounts>({ total: 0, active: 0, used: 0, expired: 0, inactive: 0 });
     const [loading, setLoading] = useState(true);
@@ -172,14 +172,12 @@ export default function AdminVouchers({ embedded = false }: { embedded?: boolean
     ];
 
     return (
-        <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
-            <div className={embedded ? "flex justify-end" : "flex flex-col sm:flex-row sm:items-center justify-between gap-4"}>
-                {!embedded && (
-                    <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground">Vouchers</h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">Generate, track, and manage promotional campaign voucher codes</p>
-                    </div>
-                )}
+        <div className="p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Vouchers</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Generate, track, and manage promotional campaign voucher codes</p>
+                </div>
                 <Button onClick={() => setCreateOpen(true)} className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground">
                     <Plus className="w-4 h-4" />
                     Create Vouchers

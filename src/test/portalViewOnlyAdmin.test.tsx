@@ -336,9 +336,10 @@ describe("Portal-Only View-Only Admin & Read-Only UI Gating", () => {
         </MemoryRouter>
       );
 
-      // Only the allowed consolidated sidebar items should appear
+      // Only the 3 allowed sidebar items should appear
       expect(screen.getByRole("button", { name: /^Accounts$/i })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Invoices & Billing$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Orders$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Invoices$/i })).toBeInTheDocument();
 
       // Disallowed modules and Portal Views must be hidden
       expect(screen.queryByRole("button", { name: /^Dashboard$/i })).not.toBeInTheDocument();

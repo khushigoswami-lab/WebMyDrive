@@ -474,7 +474,7 @@ export default function Settings() {
     try {
       const res = await api.post("/admin/existing-users/sync-google", {});
       toast.success(`Synced ${res.synced ?? res.total ?? ""} users from Google Admin Console!`);
-      navigate("/admin/users?tab=import");
+      navigate("/admin/import-users");
     } catch (err: any) {
       toast.error(err?.message || "Failed to sync users from Google Admin Console");
     } finally {

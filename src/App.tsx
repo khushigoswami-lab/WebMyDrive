@@ -10,22 +10,31 @@ import AdminLogin from "./pages/admin/Login";
 import ProtectedLayout from "./pages/admin/ProtectedLayout";
 import Dashboard from "./pages/admin/Dashboard";
 import AuditLogs from "./pages/admin/AuditLogs";
-import AccountsHub from "./pages/admin/AccountsHub";
+import Users from "./pages/admin/Users";
 import RenewalsFollowups from "./pages/admin/RenewalsFollowups";
 import Plans from "./pages/admin/Plans";
 import Alerts from "./pages/admin/Alerts";
-import InvoicesBillingHub from "./pages/admin/InvoicesBillingHub";
-import DistributorsHub from "./pages/admin/DistributorsHub";
-import GrowthReferralsHub from "./pages/admin/GrowthReferralsHub";
+import Billing from "./pages/admin/Billing";
+import Distributors from "./pages/admin/Distributors";
+import ReferralEngine from "./pages/admin/ReferralEngine";
+import Vouchers from "./pages/admin/Vouchers";
 import Settings from "./pages/admin/Settings";
 import PricingPage from "./pages/PricingPage";
 import Subscribe from "./pages/Subscribe";
 import SubscribeUsername from "./pages/SubscribeUsername";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import Resell from "./pages/Resell";
+import DistributorApplications from "./pages/admin/DistributorApplications";
+import DistributorPayoutsAdmin from "./pages/admin/DistributorPayoutsAdmin";
+import ChangePlan from "./pages/admin/ChangePlan";
+import AssignDistributor from "./pages/admin/AssignDistributor";
+import AssignReferral from "./pages/admin/AssignReferral";
+import PaymentAudit from "./pages/admin/PaymentAudit";
+import ImportUsers from "./pages/admin/ImportUsers";
 import RolePermissions from "./pages/admin/RolePermissions";
 import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
 import PortalUsers from "./pages/admin/PortalUsers";
+import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
 import QuotePublic from "./pages/QuotePublic";
 import LegalPage from "./pages/LegalPage";
@@ -259,28 +268,28 @@ const App = () => (
                 <Route path="/admin" element={<PermissionsProvider><PortalUiConfigProvider><ProtectedLayout /></PortalUiConfigProvider></PermissionsProvider>}>
                   <Route index element={<Navigate to="/admin/dashboard" replace />} />
                   <Route path="dashboard" element={<Dashboard />} />
-                  <Route path="users" element={<AccountsHub />} />
+                  <Route path="users" element={<Users />} />
                   <Route path="renewals-followups" element={<RenewalsFollowups />} />
                   <Route path="plans" element={<Plans />} />
-                  <Route path="invoices" element={<InvoicesBillingHub />} />
-                  <Route path="distributors" element={<DistributorsHub />} />
-                  <Route path="referral-engine" element={<GrowthReferralsHub />} />
+                  <Route path="orders" element={<Billing />} />
+                  <Route path="referral-engine" element={<ReferralEngine />} />
+                  <Route path="vouchers" element={<Vouchers />} />
+                  <Route path="distributors" element={<Distributors />} />
+                  <Route path="distributor-applications" element={<DistributorApplications />} />
+                  <Route path="distributor-payouts" element={<DistributorPayoutsAdmin />} />
+                  <Route path="change-plan" element={<ChangePlan />} />
+                  <Route path="assign-distributor" element={<AssignDistributor />} />
+                  <Route path="assign-referral" element={<AssignReferral />} />
+                  <Route path="payment-audit" element={<PaymentAudit />} />
+                  <Route path="import-users" element={<ImportUsers />} />
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="alerts" element={<Alerts />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="permissions" element={<Navigate to="/admin/settings?tab=permissions" replace />} />
                   <Route path="user-rights" element={<Navigate to="/admin/settings?tab=user-rights" replace />} />
                   <Route path="portal-users" element={<Navigate to="/admin/settings?tab=portal-users" replace />} />
+                  <Route path="invoices" element={<AdminInvoices />} />
                   {/* Legacy redirects */}
-                  <Route path="import-users" element={<Navigate to="/admin/users?tab=import" replace />} />
-                  <Route path="change-plan" element={<Navigate to="/admin/users?tab=change-plan" replace />} />
-                  <Route path="orders" element={<Navigate to="/admin/invoices?tab=orders" replace />} />
-                  <Route path="payment-audit" element={<Navigate to="/admin/invoices?tab=payment-audit" replace />} />
-                  <Route path="distributor-applications" element={<Navigate to="/admin/distributors?tab=applications" replace />} />
-                  <Route path="distributor-payouts" element={<Navigate to="/admin/distributors?tab=payouts" replace />} />
-                  <Route path="assign-distributor" element={<Navigate to="/admin/distributors?tab=assign" replace />} />
-                  <Route path="assign-referral" element={<Navigate to="/admin/referral-engine?tab=assign-referral" replace />} />
-                  <Route path="vouchers" element={<Navigate to="/admin/referral-engine?tab=vouchers" replace />} />
                   <Route path="promo" element={<Navigate to="/admin/referral-engine" replace />} />
                   <Route path="referrals-engine" element={<Navigate to="/admin/referral-engine" replace />} />
                   <Route path="queues" element={<ComingSoon label="Queues & Jobs" />} />

@@ -43,7 +43,7 @@ const statusClsMap: Record<string, { badge: string; icon: React.ReactNode }> = {
     refunded: { badge: "bg-muted/50 text-muted-foreground border-border", icon: <RotateCcw className="w-3 h-3" /> },
 };
 
-export default function Billing({ embedded = false }: { embedded?: boolean }) {
+export default function Billing() {
     const [orders, setOrders] = useState<Order[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
@@ -114,21 +114,19 @@ export default function Billing({ embedded = false }: { embedded?: boolean }) {
     ];
 
     if (loading) return (
-        <div className={embedded ? "flex items-center justify-center py-24" : "p-6 flex items-center justify-center py-24"}>
+        <div className="p-6 flex items-center justify-center py-24">
             <Loader2 className="w-9 h-9 animate-spin text-primary" />
         </div>
     );
 
     return (
-        <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
-            {!embedded && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground">Orders</h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">Order history, provisioning status, refunds, and manual payment overrides</p>
-                    </div>
+        <div className="p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Orders</h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">Order history, provisioning status, refunds, and manual payment overrides</p>
                 </div>
-            )}
+            </div>
 
             {/* KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">

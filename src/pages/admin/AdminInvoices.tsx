@@ -204,7 +204,7 @@ function compareInvoicesByRenewalDesc(a: Invoice, b: Invoice): number {
     return (b.id || 0) - (a.id || 0);
 }
 
-export default function AdminInvoices({ embedded = false }: { embedded?: boolean }) {
+export default function AdminInvoices() {
     const { user } = useUser();
     const { can } = usePermissions();
     const { uiConfig } = usePortalUiConfig();
@@ -975,19 +975,17 @@ export default function AdminInvoices({ embedded = false }: { embedded?: boolean
     };
 
     return (
-        <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
+        <div className="p-6 space-y-6">
             {/* Top Header */}
-            <div className={embedded ? "flex items-center justify-end gap-2 flex-wrap" : "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"}>
-                {!embedded && (
-                    <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                            Invoices
-                        </h1>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Manage customer invoices, Zoho Books billing synchronization, and manual attachments
-                        </p>
-                    </div>
-                )}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                        Invoices
+                    </h1>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                        Manage customer invoices, Zoho Books billing synchronization, and manual attachments
+                    </p>
+                </div>
                 <div className="flex items-center gap-2 flex-wrap">
                     {canAttachInvoice && (
                         <input

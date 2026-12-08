@@ -5,9 +5,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Users,
   ScrollText, Settings, ChevronLeft, ChevronRight,
-  LogOut, Menu, X, Shield, CreditCard, Gift,
-  ChevronDown, Handshake, Receipt,
-  CalendarClock, Globe,
+  LogOut, Menu, X, Shield, CreditCard, Gift, Tag,
+  FileText, ChevronDown, Handshake, Briefcase, ArrowLeftRight, ShieldCheck, Receipt, GitBranch, ClipboardList,
+  UserCheck, CalendarClock, Globe,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -26,48 +26,50 @@ import { api } from "@/lib/api";
 // ─────────────────────────────────────────────────────────────────────────────
 // Navigation structure
 // ─────────────────────────────────────────────────────────────────────────────
-type NavItemConfig = {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  module?: ModuleKey;
-  modules?: ModuleKey[];
-  superAdminOnly?: boolean;
-};
-
-type NavGroupConfig = {
-  label: string;
-  items: NavItemConfig[];
-};
-
-const navGroups: NavGroupConfig[] = [
+const navGroups = [
   {
     label: "CORE",
     items: [
-      { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" },
-      { label: "Accounts",              href: "/admin/users",              icon: Users,           modules: ["users", "importUsers", "changePlan"] },
-      { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals" },
+      { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" as ModuleKey },
+      { label: "Accounts",              href: "/admin/users",              icon: Users,           module: "users"     as ModuleKey },
+      { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals"  as ModuleKey },
+      { label: "Change Plan",           href: "/admin/change-plan",         icon: ArrowLeftRight,  module: "changePlan" as ModuleKey },
+    ],
+  },
+  {
+    label: "PORTAL VIEWS",
+    items: [
+      { label: "User Portal View",        href: "/user/dashboard",        icon: Users },
+      { label: "Distributor Portal View", href: "/distributor/dashboard", icon: Handshake },
     ],
   },
   {
     label: "COMMERCIAL",
     items: [
-      { label: "Plans",              href: "/admin/plans",           icon: CreditCard, module: "plans" },
-      { label: "Invoices & Billing", href: "/admin/invoices",        icon: Receipt,    modules: ["invoices", "orders", "assignDistributor"] },
-      { label: "Growth & Referrals", href: "/admin/referral-engine", icon: Gift,       modules: ["referralEngine", "assignDistributor", "vouchers"] },
+      { label: "Plans",           href: "/admin/plans",           icon: CreditCard, module: "plans"         as ModuleKey },
+      { label: "Orders",          href: "/admin/orders",          icon: FileText,   module: "orders"        as ModuleKey },
+      { label: "Referral Engine", href: "/admin/referral-engine", icon: Gift,       module: "referralEngine" as ModuleKey },
+      { label: "Vouchers",        href: "/admin/vouchers",        icon: Tag,        module: "vouchers"      as ModuleKey },
+      { label: "Invoices",        href: "/admin/invoices",        icon: Receipt,    module: "invoices"      as ModuleKey },
     ],
   },
   {
     label: "OPERATIONS",
     items: [
-      { label: "Distributors", href: "/admin/distributors", icon: Handshake,  modules: ["distributors", "distributorApplications", "distributorPayouts", "assignDistributor"] },
-      { label: "Audit Logs",   href: "/admin/audit-logs",   icon: ScrollText, module: "auditLogs" },
+      { label: "Import Users",              href: "/admin/import-users",              icon: Users,     module: "importUsers"             as ModuleKey },
+      { label: "Distributors",              href: "/admin/distributors",              icon: Handshake, module: "distributors"            as ModuleKey },
+      { label: "Assign Distributor",        href: "/admin/assign-distributor",        icon: Users,        module: "assignDistributor"       as ModuleKey },
+      { label: "Assign Referral",           href: "/admin/assign-referral",           icon: GitBranch,    module: "assignDistributor"       as ModuleKey },
+      { label: "Payment Audit",             href: "/admin/payment-audit",             icon: ClipboardList, module: "assignDistributor"      as ModuleKey },
+      { label: "Distributor Applications",  href: "/admin/distributor-applications",  icon: Briefcase, module: "distributorApplications" as ModuleKey },
+      { label: "Distributor Payouts",       href: "/admin/distributor-payouts",       icon: Briefcase, module: "distributorPayouts"      as ModuleKey },
+      { label: "Audit Logs",                href: "/admin/audit-logs",                icon: ScrollText, module: "auditLogs"             as ModuleKey },
     ],
   },
   {
     label: "SETTINGS",
     items: [
-      { label: "Settings", href: "/admin/settings", icon: Settings, module: "settings" },
+      { label: "Settings", href: "/admin/settings", icon: Settings, module: "settings" as ModuleKey },
     ],
   },
 ];
@@ -164,20 +166,16 @@ function SidebarNav({
   const { user } = useUser();
   const { can } = usePermissions();
   const isSuperAdmin = (user.role ?? "").toUpperCase() === "SUPERADMIN";
+  const isScopedPortalAdmin = !isSuperAdmin && Boolean(user?.userRights?.viewOnly || user?.userRights?.portalOnly);
 
   return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
       {navGroups.map((group, gi) => {
-        const visibleItems = group.items.filter((item) => {
+        const visibleItems = group.items.filter((item: any) => {
           if (item.superAdminOnly && !isSuperAdmin) return false;
-          return (
-            isSuperAdmin ||
-            (item.modules
-              ? item.modules.some((m) => can(m, "view"))
-              : item.module
-                ? can(item.module, "view")
-                : true)
-          );
+          if (item.module && !isSuperAdmin) return can(item.module, "view");
+          if (!item.module && isScopedPortalAdmin) return false;
+          return true;
         });
         if (visibleItems.length === 0) return null;
         return (
@@ -200,12 +198,7 @@ function SidebarNav({
                   item={item}
                   collapsed={collapsed}
                   onClick={onClick}
-                  badgeCount={
-                    item.href === "/admin/distributors" &&
-                    (isSuperAdmin || can("distributorPayouts", "view"))
-                      ? pendingPayoutCount
-                      : undefined
-                  }
+                  badgeCount={item.href === "/admin/distributor-payouts" ? pendingPayoutCount : undefined}
                 />
               ))}
             </div>

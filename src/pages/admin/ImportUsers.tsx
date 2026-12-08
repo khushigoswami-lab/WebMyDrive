@@ -930,7 +930,7 @@ function EditExistingUserModal({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
-export default function ImportUsersPage({ embedded = false }: { embedded?: boolean }) {
+export default function ImportUsersPage() {
   const [tab, setTab] = useState<Tab>("pending");
   const [pending, setPending] = useState<ExistingUser[]>([]);
   const [imported, setImported] = useState<ExistingUser[]>([]);
@@ -1161,7 +1161,7 @@ export default function ImportUsersPage({ embedded = false }: { embedded?: boole
   };
 
   return (
-    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
+    <div className="p-6 space-y-6">
       {/* Import details modal */}
       {modalUser && (
         <ImportModal
@@ -1203,15 +1203,13 @@ export default function ImportUsersPage({ embedded = false }: { embedded?: boole
       />
 
       {/* Header */}
-      <div className={`flex flex-col sm:flex-row sm:items-center gap-4 ${embedded ? "justify-end" : "justify-between"}`}>
-        {!embedded && (
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Import Users</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {pending.length} pending import · {imported.length} already imported from Google Workspace
-            </p>
-          </div>
-        )}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Import Users</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {pending.length} pending import · {imported.length} already imported from Google Workspace
+          </p>
+        </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             onClick={() => setShowAddModal(true)}
