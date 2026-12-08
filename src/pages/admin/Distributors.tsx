@@ -1202,7 +1202,7 @@ function DistributorDrawer({ dist, onClose, onUpdate }: {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-export default function DistributorsPage() {
+export default function DistributorsPage({ embedded = false }: { embedded?: boolean }) {
     const [distributors, setDistributors] = useState<Distributor[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
@@ -1313,13 +1313,15 @@ export default function DistributorsPage() {
     };
 
     return (
-        <div className="p-6 space-y-6">
+        <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributors</h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">Manage your reseller partner network</p>
-                </div>
+                {!embedded ? (
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributors</h1>
+                        <p className="text-xs text-muted-foreground mt-0.5">Manage your reseller partner network</p>
+                    </div>
+                ) : <div />}
                 <Button onClick={() => setShowAdd(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 self-start">
                     <UserPlus className="w-4 h-4" /> Add Distributor
                 </Button>

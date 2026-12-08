@@ -431,21 +431,23 @@ function PromoteUserTab() {
 
 type Tab = "assign" | "promote";
 
-export default function AssignDistributorPage() {
+export default function AssignDistributorPage({ embedded = false }: { embedded?: boolean }) {
   const [tab, setTab] = useState<Tab>("assign");
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-yellow-500/10 flex items-center justify-center">
-          <Users className="w-5 h-5 text-yellow-500" />
+      {!embedded && (
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-yellow-500/10 flex items-center justify-center">
+            <Users className="w-5 h-5 text-yellow-500" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-foreground">Distributor Management</h1>
+            <p className="text-sm text-muted-foreground">Assign users to distributors or promote users as distributors</p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl font-bold text-foreground">Distributor Management</h1>
-          <p className="text-sm text-muted-foreground">Assign users to distributors or promote users as distributors</p>
-        </div>
-      </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 bg-surface-2 p-1 rounded-xl w-fit">

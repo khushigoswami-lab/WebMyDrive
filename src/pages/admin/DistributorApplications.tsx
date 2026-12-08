@@ -48,7 +48,7 @@ const STATUS_COLORS: Record<string, string> = {
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
-export default function DistributorApplicationsPage() {
+export default function DistributorApplicationsPage({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<AppRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"" | "PENDING" | "APPROVED" | "REJECTED">("");
@@ -106,12 +106,14 @@ export default function DistributorApplicationsPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributor Applications</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Review and manage reseller partner program submissions</p>
-        </div>
+        {!embedded ? (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Distributor Applications</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">Review and manage reseller partner program submissions</p>
+          </div>
+        ) : <div />}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <div className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />

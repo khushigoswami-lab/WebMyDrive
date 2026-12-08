@@ -56,14 +56,10 @@ const navGroups = [
   {
     label: "OPERATIONS",
     items: [
-      { label: "Import Users",              href: "/admin/import-users",              icon: Users,     module: "importUsers"             as ModuleKey },
-      { label: "Distributors",              href: "/admin/distributors",              icon: Handshake, module: "distributors"            as ModuleKey },
-      { label: "Assign Distributor",        href: "/admin/assign-distributor",        icon: Users,        module: "assignDistributor"       as ModuleKey },
-      { label: "Assign Referral",           href: "/admin/assign-referral",           icon: GitBranch,    module: "assignDistributor"       as ModuleKey },
-      { label: "Payment Audit",             href: "/admin/payment-audit",             icon: ClipboardList, module: "assignDistributor"      as ModuleKey },
-      { label: "Distributor Applications",  href: "/admin/distributor-applications",  icon: Briefcase, module: "distributorApplications" as ModuleKey },
-      { label: "Distributor Payouts",       href: "/admin/distributor-payouts",       icon: Briefcase, module: "distributorPayouts"      as ModuleKey },
-      { label: "Audit Logs",                href: "/admin/audit-logs",                icon: ScrollText, module: "auditLogs"             as ModuleKey },
+      { label: "Distributors",        href: "/admin/distributors",   icon: Handshake,     modules: ["distributors", "distributorApplications", "distributorPayouts", "assignDistributor"] as ModuleKey[] },
+      { label: "Import Users",        href: "/admin/import-users",   icon: Users,         module: "importUsers" as ModuleKey },
+      { label: "Payment & Referrals", href: "/admin/payment-audit",  icon: ClipboardList, module: "assignDistributor" as ModuleKey },
+      { label: "Audit Logs",          href: "/admin/audit-logs",     icon: ScrollText,    module: "auditLogs" as ModuleKey },
     ],
   },
   {
@@ -173,8 +169,9 @@ function SidebarNav({
       {navGroups.map((group, gi) => {
         const visibleItems = group.items.filter((item: any) => {
           if (item.superAdminOnly && !isSuperAdmin) return false;
+          if (item.modules && !isSuperAdmin) return item.modules.some((m: ModuleKey) => can(m, "view"));
           if (item.module && !isSuperAdmin) return can(item.module, "view");
-          if (!item.module && isScopedPortalAdmin) return false;
+          if (!item.module && !item.modules && isScopedPortalAdmin) return false;
           return true;
         });
         if (visibleItems.length === 0) return null;
@@ -198,7 +195,11 @@ function SidebarNav({
                   item={item}
                   collapsed={collapsed}
                   onClick={onClick}
-                  badgeCount={item.href === "/admin/distributor-payouts" ? pendingPayoutCount : undefined}
+                  badgeCount={
+                    item.href === "/admin/distributors" && (isSuperAdmin || can("distributorPayouts", "view"))
+                      ? pendingPayoutCount
+                      : undefined
+                  }
                 />
               ))}
             </div>

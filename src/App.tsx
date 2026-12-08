@@ -24,12 +24,9 @@ import Subscribe from "./pages/Subscribe";
 import SubscribeUsername from "./pages/SubscribeUsername";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import Resell from "./pages/Resell";
-import DistributorApplications from "./pages/admin/DistributorApplications";
-import DistributorPayoutsAdmin from "./pages/admin/DistributorPayoutsAdmin";
+import DistributorsHub from "./pages/admin/DistributorsHub";
+import PaymentReferralHub from "./pages/admin/PaymentReferralHub";
 import ChangePlan from "./pages/admin/ChangePlan";
-import AssignDistributor from "./pages/admin/AssignDistributor";
-import AssignReferral from "./pages/admin/AssignReferral";
-import PaymentAudit from "./pages/admin/PaymentAudit";
 import ImportUsers from "./pages/admin/ImportUsers";
 import RolePermissions from "./pages/admin/RolePermissions";
 import UserRightsPermissions from "./pages/admin/UserRightsPermissions";
@@ -274,13 +271,13 @@ const App = () => (
                   <Route path="orders" element={<Billing />} />
                   <Route path="referral-engine" element={<ReferralEngine />} />
                   <Route path="vouchers" element={<Vouchers />} />
-                  <Route path="distributors" element={<Distributors />} />
-                  <Route path="distributor-applications" element={<DistributorApplications />} />
-                  <Route path="distributor-payouts" element={<DistributorPayoutsAdmin />} />
+                  <Route path="distributors" element={<DistributorsHub />} />
+                  <Route path="distributor-applications" element={<Navigate to="/admin/distributors?tab=applications" replace />} />
+                  <Route path="distributor-payouts" element={<Navigate to="/admin/distributors?tab=payouts" replace />} />
                   <Route path="change-plan" element={<ChangePlan />} />
-                  <Route path="assign-distributor" element={<AssignDistributor />} />
-                  <Route path="assign-referral" element={<AssignReferral />} />
-                  <Route path="payment-audit" element={<PaymentAudit />} />
+                  <Route path="assign-distributor" element={<Navigate to="/admin/distributors?tab=assign" replace />} />
+                  <Route path="assign-referral" element={<Navigate to="/admin/payment-audit?tab=assign-referral" replace />} />
+                  <Route path="payment-audit" element={<PaymentReferralHub />} />
                   <Route path="import-users" element={<ImportUsers />} />
                   <Route path="audit-logs" element={<AuditLogs />} />
                   <Route path="alerts" element={<Alerts />} />

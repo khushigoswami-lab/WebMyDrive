@@ -124,7 +124,7 @@ function InvoicePreviewModal({ preview, onSend, onCancel, sending }: {
   );
 }
 
-export default function PaymentAuditPage() {
+export default function PaymentAuditPage({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -298,15 +298,17 @@ export default function PaymentAuditPage() {
         />
       )}
 
-      <div className="p-6 space-y-5">
+      <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Payment Audit</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Order reconciliation pipeline: Order Payment → Zoho Creator → Sales Entries → Tax Invoice
-            </p>
-          </div>
+          {!embedded ? (
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Payment Audit</h1>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Order reconciliation pipeline: Order Payment → Zoho Creator → Sales Entries → Tax Invoice
+              </p>
+            </div>
+          ) : <div />}
           <Button variant="outline" size="sm" onClick={fetchAudit} className="gap-1.5 self-start sm:self-auto">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </Button>
