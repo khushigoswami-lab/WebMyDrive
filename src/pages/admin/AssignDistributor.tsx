@@ -31,7 +31,7 @@ interface Distributor {
 
 // ── Sub-page: Assign User → Distributor ───────────────────────────────────────
 
-function AssignUserTab() {
+function AssignUserTab({ embedded = false }: { embedded?: boolean }) {
   const [users, setUsers] = useState<User[]>([]);
   const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [userSearch, setUserSearch] = useState("");
@@ -116,14 +116,16 @@ function AssignUserTab() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-5" : "p-6 space-y-6"}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Distributor</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">Manually link accounts to a reseller partner for commission tracking</p>
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Assign Distributor</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">Manually link accounts to a reseller partner for commission tracking</p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Selection row */}
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 items-start">
@@ -467,7 +469,7 @@ export default function AssignDistributorPage({ embedded = false }: { embedded?:
         ))}
       </div>
 
-      {tab === "assign" ? <AssignUserTab /> : <PromoteUserTab />}
+      {tab === "assign" ? <AssignUserTab embedded={embedded} /> : <PromoteUserTab />}
     </div>
   );
 }
