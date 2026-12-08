@@ -6,9 +6,9 @@ import {
 } from "recharts";
 import {
   TrendingUp, TrendingDown,
-  Users, ArrowRight, IndianRupee, BarChart3,
-  ShoppingCart, Inbox, CreditCard, Loader2, Briefcase,
-  CalendarClock, Clock, Calendar, AlertTriangle,
+  Users, ArrowRight, BarChart3,
+  Inbox, Loader2,
+  CalendarClock, Clock, Calendar, AlertTriangle, Cloud, UserX,
 } from "lucide-react";
 import {
   Tooltip as UITooltip, TooltipContent, TooltipTrigger,
@@ -272,44 +272,40 @@ export default function Dashboard() {
     padding: "8px 12px",
   };
 
-  // ── Analytics KPI card definitions ────────────────────────────────────────
+  // ── Analytics KPI card definitions (Row 1: Active, Suspended, Google Workspace) ─
+  const gwsActiveCount = kpis?.gwsActiveUsers ?? kpis?.activeWorkspaceUsers ?? 0;
+  const gwsSuspendedCount = kpis?.gwsSuspendedUsers ?? 0;
+  const gwsTotalCount = kpis?.gwsTotalUsers ?? (gwsActiveCount + gwsSuspendedCount);
+
   const analyticsCards: KpiCardProps[] = [
     {
-      label: "Total Users",
+      label: "Total Active Users",
       value: kpis?.totalUsers || 0,
-      deltaLabel: `${kpis?.totalOrders || 0} total orders`,
+      deltaLabel: `${kpis?.otherPortalUsers || 0} admin / non-workspace`,
       deltaUp: (kpis?.totalUsers || 0) > 0,
       icon: <Users className="w-4 h-4 text-primary" />,
-      tooltip: "Total registered customers across all plans.",
+      tooltip: "Total active non-superadmin users in the portal.",
       onClick: () => navigate("/admin/users"),
     },
     {
-      label: "Monthly Revenue",
-      value: kpis?.monthRevenue || 0,
-      prefix: "₹",
-      deltaLabel: `₹${(kpis?.totalRevenue || 0).toLocaleString("en-IN")} all time`,
-      deltaUp: (kpis?.monthRevenue || 0) > 0,
-      icon: <IndianRupee className="w-4 h-4 text-success" />,
-      tooltip: "Total billing collected this month.",
-      onClick: () => navigate("/admin/orders"),
-    },
-    {
-      label: "Active Distributors",
-      value: kpis?.activeDistributors || 0,
-      deltaLabel: "Active & approved",
-      deltaUp: (kpis?.activeDistributors || 0) > 0,
-      icon: <CreditCard className="w-4 h-4 text-indigo-400" />,
-      tooltip: "Number of active distributor accounts.",
-      onClick: () => navigate("/admin/distributors"),
-    },
-    {
-      label: "Pending Payouts",
-      value: kpis?.pendingDistributorPayouts || 0,
-      deltaLabel: (kpis?.pendingDistributorPayouts || 0) > 0 ? "Needs review" : "All clear",
+      label: "Suspended Users",
+      value: gwsSuspendedCount,
+      deltaLabel: gwsSuspendedCount > 0 ? "In Google Workspace (@webmydrive.com)" : "No suspended accounts",
       deltaUp: undefined,
-      icon: <Briefcase className="w-4 h-4 text-amber-500" />,
-      tooltip: "Distributor withdrawal requests awaiting admin approval.",
-      onClick: () => navigate("/admin/distributor-payouts"),
+      icon: <UserX className="w-4 h-4 text-danger" />,
+      tooltip: "Suspended @webmydrive.com accounts in Google Workspace.",
+      onClick: () => navigate("/admin/users"),
+    },
+    {
+      label: "Google Workspace Users",
+      value: gwsActiveCount,
+      deltaLabel: kpis?.gwsTotalUsers != null
+        ? `${gwsActiveCount} active · ${gwsTotalCount} total (@webmydrive.com)`
+        : `${kpis?.activeWorkspaceUsers || 0} active in portal`,
+      deltaUp: gwsActiveCount > 0,
+      icon: <Cloud className="w-4 h-4 text-emerald-500" />,
+      tooltip: "Exact count of active @webmydrive.com users in Google Workspace.",
+      onClick: () => navigate("/admin/users"),
     },
   ];
 
@@ -330,7 +326,7 @@ export default function Dashboard() {
           variants={containerVariants}
           initial="hidden"
           animate="show"
-          className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+          className="grid grid-cols-2 lg:grid-cols-3 gap-4"
         >
           {analyticsCards.map((card) => (
             <KpiCard key={card.label} {...card} />

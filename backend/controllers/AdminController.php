@@ -132,6 +132,8 @@ class AdminController
         $c = Database::queryOne(
             "SELECT 
                 (SELECT COUNT(*) FROM `User` WHERE role != 'SUPERADMIN' AND deletedAt IS NULL) AS userCount,
+                (SELECT COUNT(DISTINCT u.id) FROM `User` u JOIN `Workspace` w ON w.userId = u.id WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND u.isDisabled = 0 AND w.status = 'ACTIVE' AND LOWER(u.email) LIKE '%@webmydrive.com') AS activeWorkspaceUsers,
+                (SELECT COUNT(*) FROM `User` u WHERE u.role != 'SUPERADMIN' AND u.deletedAt IS NULL AND NOT EXISTS (SELECT 1 FROM `Workspace` w WHERE w.userId = u.id AND w.status = 'ACTIVE' AND LOWER(u.email) LIKE '%@webmydrive.com')) AS otherPortalUsers,
                 (SELECT COUNT(*) FROM `Distributor` WHERE status = 'ACTIVE') AS distCount,
                 (SELECT COUNT(*) FROM `Order` WHERE status = 'PENDING') AS pendingOrders,
                 (SELECT COUNT(*) FROM `DistributorWalletTx` WHERE type = 'PAYOUT' AND status = 'PENDING') AS pendingPayouts,
@@ -145,8 +147,59 @@ class AdminController
             [':som' => $som]
         );
 
+        // Live Google Workspace @webmydrive.com counts (cached 5 minutes unless ?refreshGws=1)
+        $gwsActiveUsers = null;
+        $gwsSuspendedUsers = null;
+        $gwsTotalUsers = null;
+        $gwsSyncedAt = null;
+        $cacheFile = BASE_PATH . '/logs/gws_kpis_cache.json';
+        $forceRefresh = !empty($req->query['refreshGws']);
+
+        if (!$forceRefresh && file_exists($cacheFile) && (time() - filemtime($cacheFile)) < 300) {
+            $cached = @json_decode((string) @file_get_contents($cacheFile), true);
+            if (is_array($cached) && isset($cached['active'])) {
+                $gwsActiveUsers = (int) $cached['active'];
+                $gwsSuspendedUsers = (int) ($cached['suspended'] ?? 0);
+                $gwsTotalUsers = (int) ($cached['total'] ?? ($gwsActiveUsers + $gwsSuspendedUsers));
+                $gwsSyncedAt = $cached['syncedAt'] ?? null;
+            }
+        }
+
+        if ($gwsActiveUsers === null) {
+            try {
+                $gwsUsers = GoogleWorkspaceService::listAllDomainUsers();
+                $active = 0;
+                $suspended = 0;
+                foreach ($gwsUsers as $gu) {
+                    if (($gu['status'] ?? '') === 'SUSPENDED') {
+                        $suspended++;
+                    } else {
+                        $active++;
+                    }
+                }
+                $gwsActiveUsers = $active;
+                $gwsSuspendedUsers = $suspended;
+                $gwsTotalUsers = count($gwsUsers);
+                $gwsSyncedAt = date('c');
+                @file_put_contents($cacheFile, json_encode([
+                    'active'    => $gwsActiveUsers,
+                    'suspended' => $gwsSuspendedUsers,
+                    'total'     => $gwsTotalUsers,
+                    'syncedAt'  => $gwsSyncedAt,
+                ]));
+            } catch (\Throwable $e) {
+                Logger::warn('[getKpis] GoogleWorkspaceService::listAllDomainUsers failed: ' . $e->getMessage());
+            }
+        }
+
         Response::json([
             'totalUsers'                => (int) ($c['userCount'] ?? 0),
+            'activeWorkspaceUsers'      => (int) ($c['activeWorkspaceUsers'] ?? 0),
+            'otherPortalUsers'          => (int) ($c['otherPortalUsers'] ?? 0),
+            'gwsActiveUsers'            => $gwsActiveUsers,
+            'gwsSuspendedUsers'         => $gwsSuspendedUsers,
+            'gwsTotalUsers'             => $gwsTotalUsers,
+            'gwsSyncedAt'               => $gwsSyncedAt,
             'activeDistributors'        => (int) ($c['distCount'] ?? 0),
             'totalRevenue'              => (float) ($c['totalRevenue'] ?? 0),
             'totalOrders'               => (int) ($c['totalOrders'] ?? 0),

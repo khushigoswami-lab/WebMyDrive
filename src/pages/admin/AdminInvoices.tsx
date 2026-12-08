@@ -521,7 +521,13 @@ export default function AdminInvoices() {
             if (selectedFilterUser) {
                 // If filtered by specific user
                 const data = await api.get(`/admin/invoices/user/${selectedFilterUser.id}`);
-                const list: Invoice[] = data.invoices || [];
+                const respUser = data.user;
+                const list: Invoice[] = (data.invoices || []).map((inv: Invoice) => ({
+                    ...inv,
+                    userId: inv.userId ?? respUser?.id ?? selectedFilterUser.id,
+                    userName: inv.userName ?? respUser?.name ?? selectedFilterUser.name ?? undefined,
+                    userEmail: inv.userEmail ?? respUser?.email ?? selectedFilterUser.email ?? undefined,
+                }));
                 setInvoices(list);
                 setTotal(list.length);
                 setStats({
@@ -1555,10 +1561,10 @@ export default function AdminInvoices() {
                                                         </div>
                                                         <div className="min-w-0">
                                                             <p className="text-xs font-semibold text-primary group-hover/cust:underline truncate">
-                                                                {inv.userName || "Customer #" + inv.userId}
+                                                                {inv.userName || (inv.userId != null ? `Customer #${inv.userId}` : "Unknown Customer")}
                                                             </p>
                                                             <p className="text-[11px] text-primary/80 group-hover/cust:text-primary group-hover/cust:underline truncate font-mono">
-                                                                {inv.userEmail || "User ID: " + inv.userId}
+                                                                {inv.userEmail || (inv.userId != null ? `User ID: ${inv.userId}` : "—")}
                                                             </p>
                                                         </div>
                                                     </button>
@@ -1569,10 +1575,10 @@ export default function AdminInvoices() {
                                                         </div>
                                                         <div className="min-w-0">
                                                             <p className="text-xs font-medium text-foreground truncate">
-                                                                {inv.userName || "Customer #" + inv.userId}
+                                                                {inv.userName || (inv.userId != null ? `Customer #${inv.userId}` : "Unknown Customer")}
                                                             </p>
                                                             <p className="text-[11px] text-muted-foreground truncate">
-                                                                {inv.userEmail || "User ID: " + inv.userId}
+                                                                {inv.userEmail || (inv.userId != null ? `User ID: ${inv.userId}` : "—")}
                                                             </p>
                                                         </div>
                                                     </div>

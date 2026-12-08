@@ -421,7 +421,7 @@ class InvoiceController
              ) w_agg ON w_agg.userId = u.id
              WHERE u.deletedAt IS NULL
                AND COALESCE(u.isDisabled, 0) = 0
-               AND UPPER(u.role) != 'SUPERADMIN'
+               AND UPPER(u.role) NOT IN ('SUPERADMIN', 'ADMIN')
                AND COALESCE(inv.cnt, 0) = 0
              ORDER BY UPPER(u.role) DESC, COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
         );
@@ -495,7 +495,7 @@ class InvoiceController
              ) w_agg ON w_agg.userId = u.id
              WHERE u.deletedAt IS NULL
                AND COALESCE(u.isDisabled, 0) = 0
-               AND UPPER(u.role) != 'SUPERADMIN'
+               AND UPPER(u.role) NOT IN ('SUPERADMIN', 'ADMIN')
              ORDER BY COALESCE(NULLIF(TRIM(u.companyName), ''), NULLIF(TRIM(u.name), ''), u.email) ASC, u.id ASC"
         );
 
@@ -670,7 +670,7 @@ class InvoiceController
         $targetUserId = (int) ($req->params['userId'] ?? 0);
         if (!$targetUserId) Response::error('userId is required', 400);
 
-        $user = Database::queryOne('SELECT id, name, email FROM `User` WHERE id = :id', [':id' => $targetUserId]);
+        $user = Database::queryOne('SELECT id, name, companyName, email FROM `User` WHERE id = :id', [':id' => $targetUserId]);
         if (!$user) Response::error('User not found', 404);
 
         $parts = explode(' ', trim((string)($user['name'] ?? '')), 2);
@@ -678,13 +678,15 @@ class InvoiceController
         $user['lastName']  = $parts[1] ?? '';
 
         $rows = Database::query(
-            'SELECT i.id, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate, i.paymentDate, i.expiryDate, i.renewalDate,
+            'SELECT i.id, i.userId, i.orderId, i.invoiceNumber, i.invoiceDate, i.dueDate, i.paymentDate, i.expiryDate, i.renewalDate,
                     i.planName, i.itemDetails, i.baseAmount, i.gstAmount, i.totalAmount, i.discountPercent, i.currency,
                     i.status, i.source, i.notes, i.createdAt,
+                    u.name AS userName, u.email AS userEmail,
                     CASE WHEN (i.pdfPath IS NOT NULL AND i.pdfPath != \'\') OR (i.invoiceNumber IS NOT NULL AND i.invoiceNumber != \'\') THEN 1 ELSE 0 END AS hasPdf,
                     CASE WHEN i.pdfPath IS NOT NULL AND i.pdfPath != \'\' THEN 1 ELSE 0 END AS hasAttachment,
                     CASE WHEN (SELECT COUNT(*) FROM `invoices` d WHERE d.userId = i.userId AND d.invoiceNumber = i.invoiceNumber AND COALESCE(d.renewalDate, \'\') = COALESCE(i.renewalDate, \'\')) > 1 THEN 1 ELSE 0 END AS isDuplicate
              FROM `invoices` i
+             LEFT JOIN `User` u ON u.id = i.userId
              WHERE i.userId = :uid
              ORDER BY COALESCE(i.renewalDate, i.invoiceDate) DESC, i.invoiceDate DESC, i.id DESC',
             [':uid' => $targetUserId]
@@ -816,7 +818,17 @@ class InvoiceController
         $userCacheById = [];
         $userCacheByEmail = [];
         $userCacheByName = [];
-        $batchInvoiceKeys = [];
+        $batchInvoiceCounts = [];
+        $pdfRestoreExact = [];
+        $pdfRestoreByNum = [];
+        $pdfRestoreFile = BASE_PATH . '/config/csv_pdf_restore_map.json';
+        if (file_exists($pdfRestoreFile)) {
+            $pdfMap = @json_decode((string) @file_get_contents($pdfRestoreFile), true);
+            if (is_array($pdfMap)) {
+                $pdfRestoreExact = $pdfMap['byExact'] ?? [];
+                $pdfRestoreByNum = $pdfMap['byNum'] ?? [];
+            }
+        }
         $affectedUserIds = [];
         $hasCompanyNameCol = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'companyName'"));
         $hasDeletedAtCol   = !empty(Database::query("SHOW COLUMNS FROM `User` LIKE 'deletedAt'"));
@@ -967,15 +979,14 @@ class InvoiceController
                 $origTot  = self::exactAmount($origTotStr);
                 $taxRate  = self::exactAmount($taxRateStr);
 
-                // Upsert when (userId, invoiceNumber, renewalDate) already exists in DB (first occurrence in batch updates it).
+                // Match N-th occurrence in this CSV batch to N-th existing row in DB (preserves multi-line invoices, prevents duplicates on re-upload).
                 $dupKey = $uid . '|' . strtolower($invNum) . '|' . ($renewalDate ?? '');
-                $existingInv = !isset($batchInvoiceKeys[$dupKey])
-                    ? Database::queryOne(
-                        "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren ORDER BY id ASC LIMIT 1",
-                        [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
-                    )
-                    : null;
-                $isDup = isset($batchInvoiceKeys[$dupKey]);
+                $occIndex = (int) ($batchInvoiceCounts[$dupKey] ?? 0);
+                $batchInvoiceCounts[$dupKey] = $occIndex + 1;
+                $existingInv = Database::queryOne(
+                    "SELECT id FROM `invoices` WHERE userId = :uid AND invoiceNumber = :num AND COALESCE(renewalDate, '') = :ren ORDER BY id ASC LIMIT 1 OFFSET " . $occIndex,
+                    [':uid' => $uid, ':num' => $invNum, ':ren' => $renewalDate ?? '']
+                );
 
                 try {
                     $planSafe = function_exists('mb_substr')
@@ -984,7 +995,6 @@ class InvoiceController
                     if ($dryRun) {
                         if ($existingInv) { $updated++; } else { $imported++; }
                         $affectedUserIds[$uid] = false;
-                        $batchInvoiceKeys[$dupKey] = true;
                     } elseif ($existingInv) {
                         Database::execute(
                             'UPDATE `invoices` SET
@@ -1026,17 +1036,22 @@ class InvoiceController
                         );
                         $updated++;
                         $affectedUserIds[$uid] = true;
-                        $batchInvoiceKeys[$dupKey] = true;
                     } else {
+                        $restoredPdfPath = $pdfRestoreExact[$dupKey]
+                            ?? $pdfRestoreByNum[$uid . '|' . strtolower($invNum)]
+                            ?? null;
+                        if ($restoredPdfPath && !@file_exists($restoredPdfPath)) {
+                            $restoredPdfPath = null;
+                        }
                         Database::insert(
                             'INSERT INTO `invoices`
                              (userId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
                               baseAmount, gstAmount, totalAmount, discountPercent, quantity, rate, discountAmount, originalTotalAmount, taxRate,
-                              currency, status, source, notes, createdBy)
+                              currency, status, pdfPath, source, notes, createdBy)
                              VALUES
                              (:userId, :invoiceNumber, :invoiceDate, :paymentDate, :renewalDate, :planName, :itemDetails,
                               :baseAmount, :gstAmount, :totalAmount, :discountPercent, :quantity, :rate, :discountAmount, :originalTotal, :taxRate,
-                              :currency, :status, \'MANUAL\', :notes, :createdBy)',
+                              :currency, :status, :pdfPath, \'MANUAL\', :notes, :createdBy)',
                             [
                                 ':userId'          => $uid,
                                 ':invoiceNumber'   => $invNum,
@@ -1056,16 +1071,13 @@ class InvoiceController
                                 ':taxRate'         => $taxRate,
                                 ':currency'        => substr($currency, 0, 10),
                                 ':status'          => $status,
+                                ':pdfPath'         => $restoredPdfPath,
                                 ':notes'           => $notes,
                                 ':createdBy'       => $adminId,
                             ]
                         );
                         $imported++;
                         $affectedUserIds[$uid] = true;
-                        if ($isDup) {
-                            $duplicates++;
-                        }
-                        $batchInvoiceKeys[$dupKey] = true;
                     }
                 } catch (Throwable $e) {
                     $skipped++;

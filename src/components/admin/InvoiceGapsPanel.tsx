@@ -1186,11 +1186,11 @@ export default function InvoiceGapsPanel({
               <CardContent className="p-4 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    Active Users Included
+                    Users With Invoices
                   </p>
                   <h3 className="text-2xl font-bold text-foreground mt-1">{summary.totalIncluded}</h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Of {summary.totalAllAccounts} total ({summary.zeroInvoiceCount} with 0 inv)
+                    Of {summary.totalAllAccounts} active ({summary.zeroInvoiceCount} with 0 inv)
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -1224,7 +1224,9 @@ export default function InvoiceGapsPanel({
                   </div>
                   <h3 className="text-2xl font-bold text-destructive mt-1">{summary.usersWithGaps}</h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {viewFilter === "only_gaps" ? "Click to show all users" : "Click to filter gap users"}
+                    {viewFilter === "only_gaps"
+                      ? "Click to show all users"
+                      : `${summary.usersWithGaps} of ${summary.totalIncluded} · ${summary.totalGapYears} gap yrs`}
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-destructive/10 flex items-center justify-center text-destructive shrink-0">
@@ -1260,7 +1262,7 @@ export default function InvoiceGapsPanel({
                     {summary.zeroInvoiceCount}
                   </h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {summary.zeroUserCount} users{summary.zeroAdminCount > 0 ? ` + ${summary.zeroAdminCount} admins` : ""}
+                    {summary.zeroUserCount} GWS users{summary.zeroAdminCount > 0 ? ` + ${summary.zeroAdminCount} admins` : ""} (0 inv)
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
@@ -1274,13 +1276,13 @@ export default function InvoiceGapsPanel({
             <CardContent className="p-4 flex items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Complete / Gap Years
+                  All Years Complete
                 </p>
                 <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
                   {summary.usersComplete}
                 </h3>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {summary.totalGapYears} gap yrs · {years[0]}–{years[years.length - 1]}
+                  0 gaps · {years[0]}–{years[years.length - 1]}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -1321,39 +1323,6 @@ export default function InvoiceGapsPanel({
                       {opt.label}
                     </button>
                   ))}
-                </div>
-
-                <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setViewFilter("with_invoices")}
-                    className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${viewFilter === "with_invoices"
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                      }`}
-                  >
-                    With Invoices ({summary.totalIncluded})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewFilter("only_gaps")}
-                    className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${viewFilter === "only_gaps"
-                        ? "bg-destructive text-destructive-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                      }`}
-                  >
-                    Only Gaps ({summary.usersWithGaps})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewFilter("no_invoices")}
-                    className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${viewFilter === "no_invoices"
-                        ? "bg-amber-600 text-white shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                      }`}
-                  >
-                    Invoices Not Made ({summary.zeroInvoiceCount})
-                  </button>
                 </div>
 
                 <Button
