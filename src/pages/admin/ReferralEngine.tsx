@@ -98,7 +98,7 @@ function NumberField({ value, onChange, suffix = "", min = 0, step = 1, width = 
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
-export default function ReferralEnginePage() {
+export default function ReferralEnginePage({ embedded = false }: { embedded?: boolean }) {
     const { can } = usePermissions();
     const [userConfig, setUserConfig] = useState<typeof DEFAULT_USER_CONFIG>(DEFAULT_USER_CONFIG);
     const [distConfig, setDistConfig] = useState<typeof DEFAULT_DIST_CONFIG>(DEFAULT_DIST_CONFIG);
@@ -189,14 +189,16 @@ export default function ReferralEnginePage() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25 }}
-            className="p-6 max-w-[900px] mx-auto pb-20"
+            className={embedded ? "pb-20" : "p-6 max-w-[900px] mx-auto pb-20"}
         >
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Referral Engine</h1>
-                    <p className="text-xs text-muted-foreground mt-0.5">Manage user referrals and the distributor partner program</p>
-                </div>
+            <div className={embedded ? "flex justify-end mb-6" : "flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6"}>
+                {!embedded && (
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-foreground">Referral Engine</h1>
+                        <p className="text-xs text-muted-foreground mt-0.5">Manage user referrals and the distributor partner program</p>
+                    </div>
+                )}
                 {can("referralEngine", "edit") && (
                   <Button
                       onClick={saveConfigs}

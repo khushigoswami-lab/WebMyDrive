@@ -319,7 +319,7 @@ function EmptyState({ filtered, colSpan = 7 }: { filtered: boolean; colSpan?: nu
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-export default function UsersPage() {
+export default function UsersPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const { uiConfig, hydrateUiConfig } = usePortalUiConfig();
@@ -853,17 +853,17 @@ export default function UsersPage() {
   const cc = confirm ? confirmConfig[confirm.action] : null;
 
   if (loading) return (
-    <div className="p-6 flex items-center justify-center py-24">
+    <div className={embedded ? "flex items-center justify-center py-24" : "p-6 flex items-center justify-center py-24"}>
       <Loader2 className="w-9 h-9 animate-spin text-primary" />
     </div>
   );
 
   return (
-    <div className="p-6 space-y-5">
+    <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
       {/* Legacy import banner */}
       {pendingImports > 0 && (
         <button
-          onClick={() => navigate("/admin/import-users")}
+          onClick={() => navigate("/admin/users?tab=import")}
           className="w-full flex items-center justify-between px-4 py-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 rounded-xl text-left hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
         >
           <div className="flex items-center gap-2.5">
@@ -876,15 +876,17 @@ export default function UsersPage() {
         </button>
       )}
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Accounts
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage domain users, Google Workspace accounts, and access permissions
-          </p>
-        </div>
+      <div className={`flex flex-col sm:flex-row sm:items-center gap-4 ${embedded ? "justify-end" : "justify-between"}`}>
+        {!embedded && (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              Accounts
+            </h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Manage domain users, Google Workspace accounts, and access permissions
+            </p>
+          </div>
+        )}
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="outline"

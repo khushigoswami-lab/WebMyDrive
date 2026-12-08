@@ -386,7 +386,7 @@ function ChangePlanDrawer({
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export default function ChangePlan() {
+export default function ChangePlan({ embedded = false }: { embedded?: boolean }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
@@ -438,16 +438,18 @@ export default function ChangePlan() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className={embedded ? "space-y-6" : "p-6 space-y-6"}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Change Plan</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manually assign or change user subscription plans for offline payments (NEFT, bank transfer, or cash)
-          </p>
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Change Plan</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Manually assign or change user subscription plans for offline payments (NEFT, bank transfer, or cash)
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Search */}
       <div className="relative max-w-sm">
