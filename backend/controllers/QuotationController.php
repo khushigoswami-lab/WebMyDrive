@@ -391,36 +391,24 @@ class QuotationController
 
         $nextRenewalPricing = null;
         try {
-            $storageBytes = (int) ($uRow['storageUsed'] ?? 0);
-            $usedGB = $storageBytes / (1024 * 1024 * 1024);
-            $storageLabel = $usedGB >= 1024
-                ? number_format($usedGB / 1024, 2) . ' TB'
-                : ($usedGB >= 1
-                    ? number_format($usedGB, 2) . ' GB'
-                    : ($storageBytes > 0 ? number_format($storageBytes / (1024 * 1024), 1) . ' MB' : '0 GB'));
-            $plans = Database::query(
-                'SELECT name, storageGB, priceYearlyINR, priceINR, price FROM `Plan` WHERE isActive = 1 AND storageGB > 0 ORDER BY storageGB ASC LIMIT 5'
-            );
-            $matched = null;
-            foreach ($plans as $p) {
-                $matched = $p;
-                if ($usedGB <= (float) $p['storageGB']) {
-                    break;
-                }
-            }
-            if ($matched) {
-                $gb = (int) $matched['storageGB'];
-                $capLabel = $gb >= 1024 ? ($gb / 1024) . ' TB' : $gb . ' GB';
-                $baseAmt = (float) (($matched['priceYearlyINR'] ?? 0) ?: ($matched['priceINR'] ?? 0) ?: ($matched['price'] ?? 0));
-                $nextRenewalPricing = [
-                    'storageUsed'   => $storageBytes,
-                    'storageLabel'  => $storageLabel,
-                    'planName'      => (string) $matched['name'],
-                    'capacityLabel' => $capLabel,
-                    'baseAmount'    => round($baseAmt, 2),
-                    'totalAmount'   => round($baseAmt * 1.18, 2),
-                ];
-            }
+            $wsPlan = Database::queryOne(
+                'SELECT w.planId, p.name AS planName, p.storageGB, p.priceYearlyINR, p.priceINR, p.price
+                   FROM `Workspace` w
+                   LEFT JOIN `Plan` p ON p.id = w.planId
+                  WHERE w.userId = :u
+                  ORDER BY w.createdAt DESC LIMIT 1',
+                [':u' => (int) $q['userId']]
+            ) ?: [];
+            $resolved = RenewalPricingService::resolveForUser(array_merge($uRow, $wsPlan), 'yearly');
+            $nextRenewalPricing = [
+                'storageUsed'   => $resolved['storageUsed'],
+                'storageLabel'  => $resolved['storageLabel'],
+                'planName'      => $resolved['planName'],
+                'capacityLabel' => $resolved['capacityLabel'],
+                'baseAmount'    => $resolved['basePrice'],
+                'totalAmount'   => round($resolved['basePrice'] * 1.18, 2),
+                'isUpgraded'    => $resolved['isUpgraded'],
+            ];
         } catch (Throwable $e) {
             Logger::warn('[QuotationController::publicView] nextRenewalPricing failed: ' . $e->getMessage());
         }

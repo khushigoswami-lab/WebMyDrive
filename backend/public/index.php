@@ -60,6 +60,7 @@ require BASE_PATH . '/services/ZohoCreatorService.php';
 require BASE_PATH . '/services/SalesEntryService.php';
 require BASE_PATH . '/services/ZohoMandateService.php';
 require BASE_PATH . '/services/SubscriptionService.php';
+require BASE_PATH . '/services/RenewalPricingService.php';
 require BASE_PATH . '/services/GoogleWorkspaceService.php';
 require BASE_PATH . '/services/PayoutActionService.php';
 require BASE_PATH . '/services/EmailService.php';

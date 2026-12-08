@@ -1342,10 +1342,10 @@ class PaymentController
 
         $user = Database::queryOne(
             "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
-                    u.storageUsed, u.storageLimit,
+                    u.storageUsed, u.storageLimit, u.sharedDrivesStorage,
                     w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
                     p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
-                    p.priceYearlyINR, p.priceQuarterlyINR, p.priceMonthlyINR
+                    p.priceYearlyINR, p.priceMonthlyINR
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
@@ -1362,17 +1362,11 @@ class PaymentController
             Response::error('Invalid or expired renewal link signature', 403);
         }
 
-        $planName = $user['planName'] ?? '500GB Cloud Storage';
-        $planGb   = (int)($user['storageGB'] ?? 500);
         $billingPeriod = strtolower((string)($user['billingPeriod'] ?: 'yearly'));
-
-        if ($billingPeriod === 'monthly') {
-            $basePrice = (float)($user['priceMonthlyINR'] ?? round((float)($user['priceINR'] ?? $user['price'] ?? 0) / 12, 2));
-        } elseif ($billingPeriod === 'quarterly') {
-            $basePrice = (float)($user['priceQuarterlyINR'] ?? round((float)($user['priceMonthlyINR'] ?? 0) * 3 * 0.9, 2));
-        } else {
-            $basePrice = (float)($user['priceYearlyINR'] ?? $user['priceINR'] ?? $user['price'] ?? 0);
-        }
+        $resolved      = RenewalPricingService::resolveForUser($user, $billingPeriod);
+        $planName      = $resolved['planName'];
+        $planGb        = $resolved['storageGB'];
+        $basePrice     = $resolved['basePrice'];
 
         $discountPercent = 0.0;
         if ($promo !== '') {
@@ -1415,10 +1409,15 @@ class PaymentController
             'name'               => $user['name'] ?: explode('@', $user['email'])[0],
             'email'              => $user['email'],
             'phone'              => $user['phone'] ?? $user['recoveryPhone'] ?? '',
+            'planId'             => $resolved['planId'],
             'planName'           => $planName,
             'storageGB'          => $planGb,
-            'storageUsed'        => (int)($user['storageUsed'] ?? 0),
-            'storageLimit'       => (int)($user['storageLimit'] ?? ($planGb * 1024 * 1024 * 1024)),
+            'storageUsed'        => $resolved['storageUsed'],
+            'storageLabel'       => $resolved['storageLabel'],
+            'storageLimit'       => (int)($user['storageLimit'] ?? $resolved['storageLimitBytes']),
+            'isUpgraded'         => $resolved['isUpgraded'],
+            'previousPlanName'   => $resolved['previousPlanName'],
+            'previousStorageGB'  => $resolved['previousStorageGB'],
             'currentRenewalDate' => $user['renewalDate'],
             'newRenewalDate'     => $newRenewalDate,
             'daysLeft'           => $daysLeft,
@@ -1446,9 +1445,10 @@ class PaymentController
 
         $user = Database::queryOne(
             "SELECT u.id, u.name, u.email, u.phone, u.recoveryEmail, u.recoveryPhone,
+                    u.storageUsed, u.storageLimit, u.sharedDrivesStorage,
                     w.id AS workspaceId, w.renewalDate, w.billingPeriod, w.planId,
                     p.id AS currentPlanId, p.name AS planName, p.storageGB, p.priceINR, p.price,
-                    p.priceYearlyINR, p.priceQuarterlyINR, p.priceMonthlyINR
+                    p.priceYearlyINR, p.priceMonthlyINR
              FROM `User` u
              LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY createdAt DESC LIMIT 1)
              LEFT JOIN `Plan` p ON p.id = w.planId
@@ -1465,17 +1465,11 @@ class PaymentController
             Response::error('Invalid or expired renewal link signature', 403);
         }
 
-        $planId        = (int)($user['planId'] ?? $user['currentPlanId'] ?? 1);
-        $planName      = $user['planName'] ?? '500GB Cloud Storage';
         $billingPeriod = strtolower((string)($user['billingPeriod'] ?: 'yearly'));
-
-        if ($billingPeriod === 'monthly') {
-            $basePrice = (float)($user['priceMonthlyINR'] ?? round((float)($user['priceINR'] ?? $user['price'] ?? 0) / 12, 2));
-        } elseif ($billingPeriod === 'quarterly') {
-            $basePrice = (float)($user['priceQuarterlyINR'] ?? round((float)($user['priceMonthlyINR'] ?? 0) * 3 * 0.9, 2));
-        } else {
-            $basePrice = (float)($user['priceYearlyINR'] ?? $user['priceINR'] ?? $user['price'] ?? 0);
-        }
+        $resolved      = RenewalPricingService::resolveForUser($user, $billingPeriod);
+        $planId        = $resolved['planId'];
+        $planName      = $resolved['planName'];
+        $basePrice     = $resolved['basePrice'];
 
         $discountPercent = 0.0;
         if ($promo !== '') {
@@ -1501,14 +1495,20 @@ class PaymentController
         $customerPhone   = $phone ?: ($user['phone'] ?? $user['recoveryPhone'] ?? '');
 
         $checkoutMeta = json_encode([
-            'type'            => 'RENEWAL',
-            'userId'          => (int)$user['id'],
-            'planId'          => $planId,
-            'planName'        => $planName,
-            'billingPeriod'   => $billingPeriod,
-            'discountPercent' => $discountPercent,
-            'promoCode'       => $promo ?: null,
-            'recoveryEmail'   => $user['recoveryEmail'] ?? '',
+            'type'              => 'RENEWAL',
+            'userId'            => (int)$user['id'],
+            'planId'            => $planId,
+            'planName'          => $planName,
+            'storageGB'         => $resolved['storageGB'],
+            'storageLimitBytes' => $resolved['storageLimitBytes'],
+            'storageUsed'       => $resolved['storageUsed'],
+            'isUpgraded'        => $resolved['isUpgraded'],
+            'previousPlanId'    => $resolved['previousPlanId'],
+            'previousPlanName'  => $resolved['previousPlanName'],
+            'billingPeriod'     => $billingPeriod,
+            'discountPercent'   => $discountPercent,
+            'promoCode'         => $promo ?: null,
+            'recoveryEmail'     => $user['recoveryEmail'] ?? '',
         ]);
 
         Database::insert(
@@ -1605,11 +1605,19 @@ class PaymentController
                 [':zpid' => $zohoPaymentId, ':now' => $now, ':ref' => $referenceNumber]
             );
 
-            // Re-enable user in case account was suspended/disabled
-            Database::execute(
-                'UPDATE `User` SET isDisabled=0, scheduledGwsDeleteAt=NULL, updatedAt=:now WHERE id=:id',
-                [':now' => $now, ':id' => $userId]
-            );
+            // Re-enable user in case account was suspended/disabled, and sync storageLimit when upgraded
+            $newStorageLimit = (int)($meta['storageLimitBytes'] ?? 0);
+            if ($newStorageLimit > 0 && !empty($meta['isUpgraded'])) {
+                Database::execute(
+                    'UPDATE `User` SET isDisabled=0, scheduledGwsDeleteAt=NULL, storageLimit=GREATEST(COALESCE(storageLimit, 0), :slim), updatedAt=:now WHERE id=:id',
+                    [':slim' => $newStorageLimit, ':now' => $now, ':id' => $userId]
+                );
+            } else {
+                Database::execute(
+                    'UPDATE `User` SET isDisabled=0, scheduledGwsDeleteAt=NULL, updatedAt=:now WHERE id=:id',
+                    [':now' => $now, ':id' => $userId]
+                );
+            }
 
             // Update workspace renewal date
             if ($ws) {
@@ -1823,6 +1831,9 @@ class PaymentController
             'referenceNumber' => $referenceNumber,
             'zohoPaymentId'   => $zohoPaymentId,
             'orderId'         => $orderId,
+            'planId'          => $planId,
+            'isUpgraded'      => !empty($meta['isUpgraded']),
+            'previousPlanId'  => $meta['previousPlanId'] ?? null,
             'newRenewalDate'  => $newRenewalDate,
         ]);
         Logger::info("[Renewal] 1-Click Renewal completed for userId={$userId}, newRenewal={$newRenewalDate}");
