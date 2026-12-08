@@ -174,6 +174,7 @@ export default function UserTransactionsModal({
   const canAttachInvoice = canEditInvoice || Boolean(currentUser?.userRights?.canAttachInvoices);
 
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [accountCreatedAt, setAccountCreatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID">("ALL");
@@ -523,6 +524,7 @@ export default function UserTransactionsModal({
       } else {
         setInvoices([]);
       }
+      setAccountCreatedAt(res?.user?.accountCreatedAt ?? null);
     } catch (err: any) {
       toast.error(err.message || "Failed to load user transactions");
       setInvoices([]);
@@ -536,12 +538,14 @@ export default function UserTransactionsModal({
       setSearch("");
       setStatusFilter("ALL");
       setRenewalFilter("ALL");
+      setAccountCreatedAt(null);
       setCsvImportResult(null);
       setPendingCsvFile(null);
       setShowAddModal(false);
       fetchInvoices();
     } else {
       setInvoices([]);
+      setAccountCreatedAt(null);
       setRenewalFilter("ALL");
       setCsvImportResult(null);
       setPendingCsvFile(null);
@@ -808,6 +812,37 @@ export default function UserTransactionsModal({
     });
   }, [filteredInvoices]);
 
+  const createdDateInfo = useMemo(() => {
+    if (!accountCreatedAt) return null;
+    const d = new Date(accountCreatedAt);
+    if (Number.isNaN(d.getTime())) return null;
+    const createdYear = d.getFullYear();
+    const currentYear = Math.max(2026, new Date().getFullYear());
+    const expectedYears: number[] = [];
+    if (createdYear <= currentYear) {
+      for (let yr = createdYear; yr <= currentYear; yr++) {
+        expectedYears.push(yr);
+      }
+    } else {
+      expectedYears.push(createdYear);
+    }
+    const coveredYears = new Set<string>();
+    invoices.forEach((inv) => {
+      const invYr = extractRenewalYear(inv.invoiceDate);
+      const renYr = extractRenewalYear(inv.renewalDate);
+      if (invYr) coveredYears.add(invYr);
+      if (renYr) coveredYears.add(renYr);
+      if (!invYr && !renYr) {
+        const createdYr = extractRenewalYear(inv.createdAt);
+        if (createdYr) coveredYears.add(createdYr);
+      }
+    });
+    const missingYears = expectedYears.filter((yr) => !coveredYears.has(String(yr)));
+    const expectedCount = expectedYears.length;
+    const formatted = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return { formatted, createdYear, currentYear, expectedCount, missingYears };
+  }, [accountCreatedAt, invoices]);
+
   if (!user) return null;
 
   return (
@@ -839,6 +874,15 @@ export default function UserTransactionsModal({
                     </span>
                   </>
                 )}
+                {createdDateInfo && (
+                  <>
+                    <span>•</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                      <Calendar className="w-3 h-3" />
+                      Created: {createdDateInfo.formatted}
+                    </span>
+                  </>
+                )}
               </DialogDescription>
             </div>
 
@@ -865,6 +909,26 @@ export default function UserTransactionsModal({
               <p className="text-lg font-black text-foreground font-display mt-0.5">
                 {stats.totalCount}
               </p>
+              {createdDateInfo && (
+                <div className="mt-0.5 space-y-0.5">
+                  <p className={cn(
+                    "text-[11px] font-medium",
+                    stats.totalCount > createdDateInfo.expectedCount
+                      ? "text-amber-600 dark:text-amber-400"
+                      : createdDateInfo.missingYears.length === 0 && stats.totalCount === createdDateInfo.expectedCount
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-muted-foreground"
+                  )}>
+                    Yearly ({createdDateInfo.createdYear}–{createdDateInfo.currentYear}): {createdDateInfo.expectedCount} expected
+                    {stats.totalCount > createdDateInfo.expectedCount ? ` (+${stats.totalCount - createdDateInfo.expectedCount} extra)` : ""}
+                  </p>
+                  {createdDateInfo.missingYears.length > 0 && (
+                    <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      Missing ({createdDateInfo.missingYears.length}): {createdDateInfo.missingYears.join(", ")}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">

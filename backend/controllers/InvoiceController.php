@@ -670,7 +670,18 @@ class InvoiceController
         $targetUserId = (int) ($req->params['userId'] ?? 0);
         if (!$targetUserId) Response::error('userId is required', 400);
 
-        $user = Database::queryOne('SELECT id, name, companyName, email FROM `User` WHERE id = :id', [':id' => $targetUserId]);
+        $user = Database::queryOne(
+            'SELECT u.id, u.name, u.companyName, u.email,
+                    COALESCE(
+                        (SELECT MIN(eu.googleCreatedAt)
+                           FROM `ExistingUser` eu
+                          WHERE eu.linkedUserId = u.id OR LOWER(eu.username) = LOWER(u.email)),
+                        u.createdAt
+                    ) AS accountCreatedAt
+               FROM `User` u
+              WHERE u.id = :id',
+            [':id' => $targetUserId]
+        );
         if (!$user) Response::error('User not found', 404);
 
         $parts = explode(' ', trim((string)($user['name'] ?? '')), 2);
