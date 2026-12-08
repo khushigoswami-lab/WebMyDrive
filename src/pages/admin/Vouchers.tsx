@@ -266,28 +266,6 @@ export default function AdminVouchers() {
                             )}
                         </div>
                     </div>
-
-                    {/* Filter Tabs */}
-                    <div className="flex items-center gap-1.5 pt-3 overflow-x-auto">
-                        {filterTabs.map(tab => (
-                            <button
-                                key={tab.key}
-                                onClick={() => setStatusFilter(tab.key)}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-                                    statusFilter === tab.key
-                                        ? "bg-primary text-primary-foreground shadow-2xs"
-                                        : "bg-surface-2 text-muted-foreground hover:text-foreground hover:bg-muted"
-                                }`}
-                            >
-                                {tab.label}
-                                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                                    statusFilter === tab.key ? "bg-white/20 text-white" : "bg-muted-foreground/15 text-muted-foreground"
-                                }`}>
-                                    {tab.count}
-                                </span>
-                            </button>
-                        ))}
-                    </div>
                 </CardHeader>
                 <CardContent className="p-0">
                     {loading ? (

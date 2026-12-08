@@ -224,7 +224,7 @@ export default function Referrals() {
                         ))}
                     </div>
 
-                    {/* Filter bar */}
+                    {/* Search bar */}
                     <div className="flex gap-3">
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -234,20 +234,6 @@ export default function Referrals() {
                                 onChange={e => setSearch(e.target.value)}
                                 className="pl-9 bg-surface-1 border-border/50 h-9 text-sm"
                             />
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <Filter className="w-4 h-4 text-muted-foreground" />
-                            <select
-                                value={statusFilter}
-                                onChange={e => setStatusFilter(e.target.value)}
-                                className="px-3 h-9 rounded-md bg-surface-1 border border-border/50 text-sm text-foreground appearance-none min-w-[140px] focus:outline-none"
-                            >
-                                <option value="">All Statuses</option>
-                                <option value="pending">Pending</option>
-                                <option value="vested">Vested</option>
-                                <option value="redeemed">Redeemed</option>
-                                <option value="cancelled">Cancelled</option>
-                            </select>
                         </div>
                     </div>
 

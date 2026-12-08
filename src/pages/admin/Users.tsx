@@ -1112,25 +1112,6 @@ export default function UsersPage() {
               </Button>
             ))}
 
-            {canViewInvoices && acctUi.showNeedsAttachFilter !== false && (effectiveInvoiceStats.usersMissingAttachment > 0 || needsAttachmentFilter) && (
-              <Button
-                type="button"
-                variant={needsAttachmentFilter ? "default" : "outline"}
-                size="sm"
-                aria-pressed={needsAttachmentFilter}
-                onClick={() => { setNeedsAttachmentFilter(prev => !prev); setPage(1); }}
-                className={cn(
-                  "text-xs h-8 font-medium gap-1.5 shrink-0",
-                  needsAttachmentFilter
-                    ? "bg-amber-600 hover:bg-amber-700 text-white border-amber-600"
-                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
-                )}
-              >
-                <Paperclip className="w-3.5 h-3.5" />
-                <span>Needs Attach ({effectiveInvoiceStats.usersMissingAttachment})</span>
-              </Button>
-            )}
-
             {canViewInvoices && (
               <select
                 value={invoiceCoverageFilter}
@@ -1141,9 +1122,6 @@ export default function UsersPage() {
                 <option value="ALL">All Invoice Coverage</option>
                 <option value="HAS_INVOICES">Has Invoices</option>
                 <option value="ZERO_ALL">0 Invoices (All)</option>
-                <option value="ZERO_PRE_2021">0 Inv · Pre-2021 (Legacy)</option>
-                <option value="ZERO_NO_RENEWAL">0 Inv · No Renewal / Admin</option>
-                <option value="ZERO_2021_PLUS">0 Inv · 2021+ Renewal</option>
               </select>
             )}
 

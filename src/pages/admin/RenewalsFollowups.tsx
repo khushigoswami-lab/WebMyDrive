@@ -230,12 +230,11 @@ export default function RenewalsFollowups() {
       {/* KPI Stats Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Card 1: Expiring 7d */}
-        <button
-          onClick={() => { setFilter(filter === "expiring_7" ? "all" : "expiring_7"); setPage(1); }}
-          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
+        <div
+          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden ${
             filter === "expiring_7"
               ? "bg-amber-500/10 border-amber-500 shadow-sm ring-1 ring-amber-500/30"
-              : "bg-card border-border hover:border-amber-500/40 hover:bg-surface-2"
+              : "bg-card border-border"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -244,15 +243,14 @@ export default function RenewalsFollowups() {
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.expiringIn7Days}</p>
           <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">Urgent renewals</p>
-        </button>
+        </div>
 
         {/* Card 2: Expiring 30d */}
-        <button
-          onClick={() => { setFilter(filter === "expiring_30" ? "all" : "expiring_30"); setPage(1); }}
-          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
+        <div
+          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden ${
             filter === "expiring_30"
               ? "bg-blue-500/10 border-blue-500 shadow-sm ring-1 ring-blue-500/30"
-              : "bg-card border-border hover:border-blue-500/40 hover:bg-surface-2"
+              : "bg-card border-border"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -261,15 +259,14 @@ export default function RenewalsFollowups() {
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.expiringIn30Days}</p>
           <p className="text-[10px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">This month pipeline</p>
-        </button>
+        </div>
 
         {/* Card 3: Overdue */}
-        <button
-          onClick={() => { setFilter(filter === "overdue" ? "all" : "overdue"); setPage(1); }}
-          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
+        <div
+          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden ${
             filter === "overdue"
               ? "bg-red-500/10 border-red-500 shadow-sm ring-1 ring-red-500/30"
-              : "bg-card border-border hover:border-red-500/40 hover:bg-surface-2"
+              : "bg-card border-border"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -278,15 +275,14 @@ export default function RenewalsFollowups() {
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.overdue}</p>
           <p className="text-[10px] text-red-600 dark:text-red-400 font-medium mt-0.5">Needs immediate call</p>
-        </button>
+        </div>
 
         {/* Card 4: High Storage */}
-        <button
-          onClick={() => { setFilter(filter === "high_storage" ? "all" : "high_storage"); setPage(1); }}
-          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
+        <div
+          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden ${
             filter === "high_storage"
               ? "bg-purple-500/10 border-purple-500 shadow-sm ring-1 ring-purple-500/30"
-              : "bg-card border-border hover:border-purple-500/40 hover:bg-surface-2"
+              : "bg-card border-border"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -295,15 +291,14 @@ export default function RenewalsFollowups() {
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.highStorage}</p>
           <p className="text-[10px] text-purple-600 dark:text-purple-400 font-medium mt-0.5">Upgrade candidates</p>
-        </button>
+        </div>
 
         {/* Card 5: Pending Follow-up */}
-        <button
-          onClick={() => { setFilter(filter === "pending_followup" ? "all" : "pending_followup"); setPage(1); }}
-          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden group ${
+        <div
+          className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden ${
             filter === "pending_followup"
               ? "bg-primary/10 border-primary shadow-sm ring-1 ring-primary/30"
-              : "bg-card border-border hover:border-primary/40 hover:bg-surface-2"
+              : "bg-card border-border"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -312,7 +307,7 @@ export default function RenewalsFollowups() {
           </div>
           <p className="text-2xl font-bold text-foreground mt-1.5">{summary.pendingFollowups}</p>
           <p className="text-[10px] text-primary font-medium mt-0.5">Pending outreach</p>
-        </button>
+        </div>
 
         {/* Card 6: Total Consumed Storage */}
         <div className="p-3.5 rounded-xl border border-border bg-card">
