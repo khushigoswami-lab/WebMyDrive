@@ -165,7 +165,7 @@ export default function UserTransactionsModal({
   onUpdated,
 }: UserTransactionsModalProps) {
   const { user: currentUser } = useUser();
-  const { can } = usePermissions();
+  const { can } = usePermissions(); wic
   const { uiConfig } = usePortalUiConfig();
   const modalUi = uiConfig.transactionsModal;
   const canCreateInvoice = can("invoices", "create");
@@ -585,10 +585,10 @@ export default function UserTransactionsModal({
       const extFromMime = contentType.includes("image/png")
         ? ".png"
         : contentType.includes("image/jpeg")
-        ? ".jpg"
-        : contentType.includes("image/webp")
-        ? ".webp"
-        : ".pdf";
+          ? ".jpg"
+          : contentType.includes("image/webp")
+            ? ".webp"
+            : ".pdf";
       const cleanInvNum = (inv.invoiceNumber || `invoice_${inv.id}`).replace(/[^A-Za-z0-9_\-]/g, "_");
       a.download = filenameMatch?.[1] || `${cleanInvNum}${extFromMime}`;
       document.body.appendChild(a);
@@ -852,590 +852,640 @@ export default function UserTransactionsModal({
         onOpenChange={(v) => !v && !showAddModal && !pendingCsvFile && !deleteConfirmTarget && onClose()}
       >
         <DialogContent className="max-w-6xl w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden bg-card border-border shadow-2xl">
-        {/* Header */}
-        <DialogHeader className="p-6 pb-4 border-b border-border bg-surface-2/30 shrink-0">
-          <div className="flex items-start justify-between gap-4 pr-8">
-            <div>
-              <DialogTitle className="text-xl font-bold flex items-center gap-2.5 text-foreground font-display">
-                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <ReceiptText className="w-5 h-5" />
-                </div>
-                <span>Transaction & Invoice History</span>
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-foreground">{user.name || "User"}</span>
-                <span>•</span>
-                <span className="font-mono text-primary">{user.email}</span>
-                {user.planName && (
-                  <>
-                    <span>•</span>
-                    <span className="px-2 py-0.5 rounded-full bg-surface-3 text-[11px] font-medium text-foreground">
-                      {user.planName}
-                    </span>
-                  </>
-                )}
-                {createdDateInfo && (
-                  <>
-                    <span>•</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[11px] font-medium text-blue-700 dark:text-blue-300">
-                      <Calendar className="w-3 h-3" />
-                      Created: {createdDateInfo.formatted}
-                    </span>
-                  </>
-                )}
-              </DialogDescription>
+          {/* Header */}
+          <DialogHeader className="p-6 pb-4 border-b border-border bg-surface-2/30 shrink-0">
+            <div className="flex items-start justify-between gap-4 pr-8">
+              <div>
+                <DialogTitle className="text-xl font-bold flex items-center gap-2.5 text-foreground font-display">
+                  <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <ReceiptText className="w-5 h-5" />
+                  </div>
+                  <span>Transaction & Invoice History</span>
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-1 flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-foreground">{user.name || "User"}</span>
+                  <span>•</span>
+                  <span className="font-mono text-primary">{user.email}</span>
+                  {user.planName && (
+                    <>
+                      <span>•</span>
+                      <span className="px-2 py-0.5 rounded-full bg-surface-3 text-[11px] font-medium text-foreground">
+                        {user.planName}
+                      </span>
+                    </>
+                  )}
+                  {createdDateInfo && (
+                    <>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                        <Calendar className="w-3 h-3" />
+                        Created: {createdDateInfo.formatted}
+                      </span>
+                    </>
+                  )}
+                </DialogDescription>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={fetchInvoices}
+                disabled={loading}
+                className="gap-1.5 text-xs h-8 shrink-0"
+                title="Refresh transaction history"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin text-primary")} />
+                <span>Refresh</span>
+              </Button>
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchInvoices}
-              disabled={loading}
-              className="gap-1.5 text-xs h-8 shrink-0"
-              title="Refresh transaction history"
-            >
-              <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin text-primary")} />
-              <span>Refresh</span>
-            </Button>
-          </div>
-
-          {/* Quick KPI Cards */}
-          {modalUi.showKpiCards !== false && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                Total Invoices
-              </span>
-              <p className="text-lg font-black text-foreground font-display mt-0.5">
-                {stats.totalCount}
-              </p>
-              {createdDateInfo && (
-                <div className="mt-0.5 space-y-0.5">
-                  <p className={cn(
-                    "text-[11px] font-medium",
-                    stats.totalCount > createdDateInfo.expectedCount
-                      ? "text-amber-600 dark:text-amber-400"
-                      : createdDateInfo.missingYears.length === 0 && stats.totalCount === createdDateInfo.expectedCount
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground"
-                  )}>
-                    Yearly ({createdDateInfo.createdYear}–{createdDateInfo.currentYear}): {createdDateInfo.expectedCount} expected
-                    {stats.totalCount > createdDateInfo.expectedCount ? ` (+${stats.totalCount - createdDateInfo.expectedCount} extra)` : ""}
+            {/* Quick KPI Cards */}
+            {modalUi.showKpiCards !== false && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+                <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                    Total Invoices
+                  </span>
+                  <p className="text-lg font-black text-foreground font-display mt-0.5">
+                    {stats.totalCount}
                   </p>
-                  {createdDateInfo.missingYears.length > 0 && (
-                    <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                      Missing ({createdDateInfo.missingYears.length}): {createdDateInfo.missingYears.join(", ")}
-                    </p>
+                  {createdDateInfo && (
+                    <div className="mt-0.5 space-y-0.5">
+                      <p className={cn(
+                        "text-[11px] font-medium",
+                        stats.totalCount > createdDateInfo.expectedCount
+                          ? "text-amber-600 dark:text-amber-400"
+                          : createdDateInfo.missingYears.length === 0 && stats.totalCount === createdDateInfo.expectedCount
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-muted-foreground"
+                      )}>
+                        Yearly ({createdDateInfo.createdYear}–{createdDateInfo.currentYear}): {createdDateInfo.expectedCount} expected
+                        {stats.totalCount > createdDateInfo.expectedCount ? ` (+${stats.totalCount - createdDateInfo.expectedCount} extra)` : ""}
+                      </p>
+                      {createdDateInfo.missingYears.length > 0 && (
+                        <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                          Missing ({createdDateInfo.missingYears.length}): {createdDateInfo.missingYears.join(", ")}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                Total Billed
-              </span>
-              <p className="text-lg font-black text-foreground font-display mt-0.5">
-                {formatMoney(stats.totalBilled)}
-              </p>
-            </div>
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 shadow-2xs">
-              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
-                Total Paid
-              </span>
-              <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-display mt-0.5">
-                {formatMoney(stats.totalPaid)}
-              </p>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
-                Attachments
-              </span>
-              <p className="text-lg font-black text-foreground font-display mt-0.5">
-                {stats.attachedCount} Attached
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                {stats.missingAttachCount} missing
-              </p>
-            </div>
-          </div>
-          )}
-        </DialogHeader>
+                <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                    Total Billed
+                  </span>
+                  <p className="text-lg font-black text-foreground font-display mt-0.5">
+                    {formatMoney(stats.totalBilled)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 shadow-2xs">
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
+                    Total Paid
+                  </span>
+                  <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-display mt-0.5">
+                    {formatMoney(stats.totalPaid)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-1 border border-border/70 shadow-2xs">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                    Attachments
+                  </span>
+                  <p className="text-lg font-black text-foreground font-display mt-0.5">
+                    {stats.attachedCount} Attached
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {stats.missingAttachCount} missing
+                  </p>
+                </div>
+              </div>
+            )}
+          </DialogHeader>
 
-        {/* Toolbar: Search + Filter Tabs + Action Buttons */}
-        <div className="p-4 px-6 border-b border-border bg-surface-1/40 flex flex-col gap-3 shrink-0">
-          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-1 min-w-0">
-              <div className="relative w-full sm:max-w-xs">
-                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search invoice #, plan..."
-                  className="h-8 pl-8 text-xs bg-surface-2/60 border-border"
-                />
+          {/* Toolbar: Search + Filter Tabs + Action Buttons */}
+          <div className="p-4 px-6 border-b border-border bg-surface-1/40 flex flex-col gap-3 shrink-0">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search invoice #, plan..."
+                    className="h-8 pl-8 text-xs bg-surface-2/60 border-border"
+                  />
+                </div>
+
+                <div className="hidden sm:flex items-center gap-1 p-0.5 bg-surface-2 rounded-lg border border-border/70 shrink-0">
+                  {(
+                    [
+                      { id: "ALL", label: "All" },
+                      { id: "PAID", label: "Paid" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setStatusFilter(tab.id)}
+                      className={cn(
+                        "px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                        statusFilter === tab.id
+                          ? "bg-card text-foreground shadow-xs border border-border/60"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="hidden sm:flex items-center gap-1 p-0.5 bg-surface-2 rounded-lg border border-border/70 shrink-0">
-                {(
-                  [
-                    { id: "ALL", label: "All" },
-                    { id: "PAID", label: "Paid" },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
+              {/* Action Buttons: Delete All/Filtered + Sample CSV + Upload CSV + Add Invoice */}
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {canAttachInvoice && (
+                  <input
+                    type="file"
+                    ref={attachFileRef}
+                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                    className="hidden"
+                    onChange={handleRowAttachUpload}
+                  />
+                )}
+                {canCreateInvoice && (
+                  <input
+                    type="file"
+                    ref={csvFileRef}
+                    accept=".csv,text/csv,application/vnd.ms-excel"
+                    className="hidden"
+                    onChange={handleCsvFileSelect}
+                  />
+                )}
+
+                {canDeleteInvoice && filteredInvoices.length > 0 && (
+                  <Button
                     type="button"
-                    onClick={() => setStatusFilter(tab.id)}
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkDeleting || loading || deletingId !== null}
+                    onClick={handleDeleteFiltered}
+                    className="h-8 px-2.5 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive cursor-pointer"
+                    title={
+                      filteredInvoices.length === invoices.length
+                        ? `Delete all ${filteredInvoices.length} shown invoice(s)`
+                        : `Delete ${filteredInvoices.length} filtered invoice(s)`
+                    }
+                  >
+                    {bulkDeleting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {filteredInvoices.length === invoices.length
+                        ? `Delete All (${filteredInvoices.length})`
+                        : `Delete Filtered (${filteredInvoices.length})`}
+                    </span>
+                  </Button>
+                )}
+
+                {canCreateInvoice && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={downloadSampleCsv}
+                      className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-muted-foreground hover:text-foreground"
+                      title="Download CSV Template with sample format"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="hidden sm:inline">Sample CSV</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={uploadingCsv}
+                      onClick={() => csvFileRef.current?.click()}
+                      className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-foreground"
+                      title="Upload CSV of invoices for this user"
+                    >
+                      {uploadingCsv ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      )}
+                      <span>Upload CSV</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={openAddModal}
+                      className="h-8 px-3 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 shadow-2xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Invoice</span>
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Renewal Year Categorization Bar */}
+            {invoices.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground inline-flex items-center gap-1 mr-1">
+                    <Calendar className="w-3 h-3" />
+                    Renewal Year:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRenewalFilter("ALL")}
                     className={cn(
-                      "px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
-                      statusFilter === tab.id
-                        ? "bg-card text-foreground shadow-xs border border-border/60"
-                        : "text-muted-foreground hover:text-foreground"
+                      "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
+                      renewalFilter === "ALL"
+                        ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                        : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
                     )}
                   >
-                    {tab.label}
+                    All ({invoices.length})
                   </button>
-                ))}
-              </div>
-            </div>
+                  {renewalYearMeta.years.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setRenewalFilter(yr)}
+                      className={cn(
+                        "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
+                        renewalFilter === yr
+                          ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                          : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
+                      )}
+                    >
+                      {yr} ({renewalYearMeta.counts.get(yr) || 0})
+                    </button>
+                  ))}
+                  {renewalYearMeta.hasNone && (
+                    <button
+                      type="button"
+                      onClick={() => setRenewalFilter("NONE")}
+                      className={cn(
+                        "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
+                        renewalFilter === "NONE"
+                          ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                          : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
+                      )}
+                    >
+                      No Renewal Date ({renewalYearMeta.counts.get("NONE") || 0})
+                    </button>
+                  )}
+                </div>
 
-            {/* Action Buttons: Delete All/Filtered + Sample CSV + Upload CSV + Add Invoice */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {canAttachInvoice && (
-                <input
-                  type="file"
-                  ref={attachFileRef}
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  className="hidden"
-                  onChange={handleRowAttachUpload}
-                />
-              )}
-              {canCreateInvoice && (
-                <input
-                  type="file"
-                  ref={csvFileRef}
-                  accept=".csv,text/csv,application/vnd.ms-excel"
-                  className="hidden"
-                  onChange={handleCsvFileSelect}
-                />
-              )}
-
-              {canDeleteInvoice && filteredInvoices.length > 0 && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={bulkDeleting || loading || deletingId !== null}
-                  onClick={handleDeleteFiltered}
-                  className="h-8 px-2.5 text-xs gap-1.5 border-destructive/40 text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive cursor-pointer"
-                  title={
-                    filteredInvoices.length === invoices.length
-                      ? `Delete all ${filteredInvoices.length} shown invoice(s)`
-                      : `Delete ${filteredInvoices.length} filtered invoice(s)`
-                  }
-                >
-                  {bulkDeleting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="w-3.5 h-3.5" />
+                  onClick={() => setGroupByRenewalYear((prev) => !prev)}
+                  aria-pressed={groupByRenewalYear}
+                  className={cn(
+                    "h-7 px-2.5 text-[11px] gap-1.5 shrink-0 cursor-pointer",
+                    groupByRenewalYear
+                      ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                      : "border-border text-muted-foreground hover:text-foreground"
                   )}
-                  <span>
-                    {filteredInvoices.length === invoices.length
-                      ? `Delete All (${filteredInvoices.length})`
-                      : `Delete Filtered (${filteredInvoices.length})`}
-                  </span>
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Group by Renewal Year</span>
                 </Button>
-              )}
-
-              {canCreateInvoice && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={downloadSampleCsv}
-                    className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-muted-foreground hover:text-foreground"
-                    title="Download CSV Template with sample format"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="hidden sm:inline">Sample CSV</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={uploadingCsv}
-                    onClick={() => csvFileRef.current?.click()}
-                    className="h-8 px-2.5 text-xs gap-1.5 border-border hover:bg-surface-2 text-foreground"
-                    title="Upload CSV of invoices for this user"
-                  >
-                    {uploadingCsv ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    )}
-                    <span>Upload CSV</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={openAddModal}
-                    className="h-8 px-3 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 shadow-2xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Invoice</span>
-                  </Button>
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* Renewal Year Categorization Bar */}
-          {invoices.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-muted-foreground inline-flex items-center gap-1 mr-1">
-                  <Calendar className="w-3 h-3" />
-                  Renewal Year:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setRenewalFilter("ALL")}
-                  className={cn(
-                    "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
-                    renewalFilter === "ALL"
-                      ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                      : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
-                  )}
-                >
-                  All ({invoices.length})
-                </button>
-                {renewalYearMeta.years.map((yr) => (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => setRenewalFilter(yr)}
-                    className={cn(
-                      "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
-                      renewalFilter === yr
-                        ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                        : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
-                    )}
-                  >
-                    {yr} ({renewalYearMeta.counts.get(yr) || 0})
-                  </button>
-                ))}
-                {renewalYearMeta.hasNone && (
-                  <button
-                    type="button"
-                    onClick={() => setRenewalFilter("NONE")}
-                    className={cn(
-                      "px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-all cursor-pointer whitespace-nowrap",
-                      renewalFilter === "NONE"
-                        ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                        : "bg-surface-2/80 text-muted-foreground border-border/70 hover:text-foreground hover:bg-surface-2"
-                    )}
-                  >
-                    No Renewal Date ({renewalYearMeta.counts.get("NONE") || 0})
-                  </button>
-                )}
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setGroupByRenewalYear((prev) => !prev)}
-                aria-pressed={groupByRenewalYear}
+          {/* Table Content */}
+          <div className="flex-1 overflow-y-auto p-6 min-h-[260px] space-y-4">
+            {csvImportResult && (
+              <div
+                role="alert"
                 className={cn(
-                  "h-7 px-2.5 text-[11px] gap-1.5 shrink-0 cursor-pointer",
-                  groupByRenewalYear
-                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                    : "border-border text-muted-foreground hover:text-foreground"
+                  "rounded-xl border p-3.5 text-xs shadow-2xs",
+                  !csvImportResult.success
+                    ? "border-destructive/50 bg-destructive/10 text-destructive"
+                    : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                      : "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
                 )}
               >
-                <Layers className="w-3 h-3" />
-                <span>Group by Renewal Year</span>
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {/* Table Content */}
-        <div className="flex-1 overflow-y-auto p-6 min-h-[260px] space-y-4">
-          {csvImportResult && (
-            <div
-              role="alert"
-              className={cn(
-                "rounded-xl border p-3.5 text-xs shadow-2xs",
-                !csvImportResult.success
-                  ? "border-destructive/50 bg-destructive/10 text-destructive"
-                  : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  {!csvImportResult.success ? (
-                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                  ) : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0 ? (
-                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  )}
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <p className="font-semibold text-xs leading-tight">
-                      {!csvImportResult.success
-                        ? "CSV Import Failed"
-                        : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
-                        ? "CSV Import Completed with Skipped Rows"
-                        : "CSV Import Completed"}
-                    </p>
-                    {csvImportResult.error ? (
-                      <p>{csvImportResult.error}</p>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    {!csvImportResult.success ? (
+                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    ) : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0 ? (
+                      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
                     ) : (
-                      <p>
-                        {csvImportResult.totalRows !== undefined ? (
-                          <>
-                            Detected <span className="font-semibold">{csvImportResult.totalRows}</span> row(s):{" "}
-                            <span className="font-semibold">{csvImportResult.imported}</span> imported
-                            {(csvImportResult.duplicates ?? 0) > 0 && (
-                              <>
-                                {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
-                              </>
-                            )}
-                            ,{" "}
-                            {(csvImportResult.updated ?? 0) > 0 && (
-                              <>
-                                <span className="font-semibold">{csvImportResult.updated}</span> updated,{" "}
-                              </>
-                            )}
-                            <span className="font-semibold">{csvImportResult.skipped}</span> skipped.
-                          </>
-                        ) : (
-                          <>
-                            Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
-                            invoice(s)
-                            {(csvImportResult.duplicates ?? 0) > 0 && (
-                              <>
-                                {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
-                              </>
-                            )}
-                            {(csvImportResult.updated ?? 0) > 0 && (
-                              <>
-                                , updated <span className="font-semibold">{csvImportResult.updated}</span>
-                              </>
-                            )}
-                            , skipped{" "}
-                            <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
-                          </>
-                        )}
+                      <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <p className="font-semibold text-xs leading-tight">
+                        {!csvImportResult.success
+                          ? "CSV Import Failed"
+                          : csvImportResult.skipped > 0 || csvImportResult.errors.length > 0
+                            ? "CSV Import Completed with Skipped Rows"
+                            : "CSV Import Completed"}
                       </p>
-                    )}
-                    {csvImportResult.errors.length > 0 && (
-                      <ul className="mt-2 max-h-36 overflow-y-auto space-y-1 rounded-lg border border-current/15 bg-background/60 p-2 font-mono text-[11px] list-disc list-inside">
-                        {csvImportResult.errors.map((errMsg, idx) => (
-                          <li key={idx} className="break-words">
-                            {errMsg}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                      {csvImportResult.error ? (
+                        <p>{csvImportResult.error}</p>
+                      ) : (
+                        <p>
+                          {csvImportResult.totalRows !== undefined ? (
+                            <>
+                              Detected <span className="font-semibold">{csvImportResult.totalRows}</span> row(s):{" "}
+                              <span className="font-semibold">{csvImportResult.imported}</span> imported
+                              {(csvImportResult.duplicates ?? 0) > 0 && (
+                                <>
+                                  {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
+                                </>
+                              )}
+                              ,{" "}
+                              {(csvImportResult.updated ?? 0) > 0 && (
+                                <>
+                                  <span className="font-semibold">{csvImportResult.updated}</span> updated,{" "}
+                                </>
+                              )}
+                              <span className="font-semibold">{csvImportResult.skipped}</span> skipped.
+                            </>
+                          ) : (
+                            <>
+                              Imported <span className="font-semibold">{csvImportResult.imported}</span>{" "}
+                              invoice(s)
+                              {(csvImportResult.duplicates ?? 0) > 0 && (
+                                <>
+                                  {" "}(<span className="font-semibold">{csvImportResult.duplicates}</span> duplicate(s) marked [D])
+                                </>
+                              )}
+                              {(csvImportResult.updated ?? 0) > 0 && (
+                                <>
+                                  , updated <span className="font-semibold">{csvImportResult.updated}</span>
+                                </>
+                              )}
+                              , skipped{" "}
+                              <span className="font-semibold">{csvImportResult.skipped}</span> row(s).
+                            </>
+                          )}
+                        </p>
+                      )}
+                      {csvImportResult.errors.length > 0 && (
+                        <ul className="mt-2 max-h-36 overflow-y-auto space-y-1 rounded-lg border border-current/15 bg-background/60 p-2 font-mono text-[11px] list-disc list-inside">
+                          {csvImportResult.errors.map((errMsg, idx) => (
+                            <li key={idx} className="break-words">
+                              {errMsg}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCsvImportResult(null)}
+                    aria-label="Dismiss CSV import summary"
+                    className="h-6 w-6 p-0 shrink-0 hover:bg-background/50"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setCsvImportResult(null)}
-                  aria-label="Dismiss CSV import summary"
-                  className="h-6 w-6 p-0 shrink-0 hover:bg-background/50"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </Button>
               </div>
-            </div>
-          )}
-          {loading ? (
-            <div className="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground">
-              <Loader2 className="w-6 h-6 animate-spin text-primary" />
-              <p className="text-xs font-medium">Fetching transaction ledger & invoices…</p>
-            </div>
-          ) : filteredInvoices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-48 text-center p-6 rounded-2xl border border-dashed border-border bg-surface-2/30">
-              <div className="w-12 h-12 rounded-2xl bg-surface-3 flex items-center justify-center text-muted-foreground mb-3">
-                <FileText className="w-6 h-6" />
+            )}
+            {loading ? (
+              <div className="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground">
+                <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                <p className="text-xs font-medium">Fetching transaction ledger & invoices…</p>
               </div>
-              <h4 className="text-sm font-bold text-foreground">No Transactions Found</h4>
-              <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                {search || statusFilter !== "ALL" || renewalFilter !== "ALL"
-                  ? "No invoices match your current search or filters."
-                  : "No billing transactions or invoices have been recorded for this user yet."}
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-border overflow-x-auto bg-surface-1 shadow-2xs">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border bg-surface-2/70 text-muted-foreground font-semibold">
-                    <th className="py-2.5 px-3 whitespace-nowrap">Invoice #</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Renewal Date</th>
-                    <th className="py-2.5 px-3">Plan / Description</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Taxable</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">GST (18%)</th>
-                    <th className="py-2.5 px-3 text-right font-bold text-foreground whitespace-nowrap">Total Paid</th>
-                    <th className="py-2.5 px-3 text-center whitespace-nowrap">Status</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {(() => {
-                    const renderInvoiceRow = (inv: InvoiceRecord) => {
-                      const st = (inv.status || "").toUpperCase();
-                      const isPaid = isPaidStatus(st);
-                      const isPending = st === "PENDING" || st === "UNPAID";
-                      const isVoid = st === "CANCELLED" || st === "VOID";
-                      const invNumNorm = (inv.invoiceNumber || "").trim().toLowerCase();
-                      const invDupKey = `${invNumNorm}::${getRenewalDateKey(inv.renewalDate)}`;
-                      const showDuplicateBadge =
-                        Boolean(inv.isDuplicate) ||
-                        (Boolean(invNumNorm) && duplicateInvoiceKeys.has(invDupKey));
+            ) : filteredInvoices.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-48 text-center p-6 rounded-2xl border border-dashed border-border bg-surface-2/30">
+                <div className="w-12 h-12 rounded-2xl bg-surface-3 flex items-center justify-center text-muted-foreground mb-3">
+                  <FileText className="w-6 h-6" />
+                </div>
+                <h4 className="text-sm font-bold text-foreground">No Transactions Found</h4>
+                <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                  {search || statusFilter !== "ALL" || renewalFilter !== "ALL"
+                    ? "No invoices match your current search or filters."
+                    : "No billing transactions or invoices have been recorded for this user yet."}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-border overflow-x-auto bg-surface-1 shadow-2xs">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-surface-2/70 text-muted-foreground font-semibold">
+                      <th className="py-2.5 px-3 whitespace-nowrap">Invoice #</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Renewal Date</th>
+                      <th className="py-2.5 px-3">Plan / Description</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Taxable</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">GST (18%)</th>
+                      <th className="py-2.5 px-3 text-right font-bold text-foreground whitespace-nowrap">Total Paid</th>
+                      <th className="py-2.5 px-3 text-center whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {(() => {
+                      const renderInvoiceRow = (inv: InvoiceRecord) => {
+                        const st = (inv.status || "").toUpperCase();
+                        const isPaid = isPaidStatus(st);
+                        const isPending = st === "PENDING" || st === "UNPAID";
+                        const isVoid = st === "CANCELLED" || st === "VOID";
+                        const invNumNorm = (inv.invoiceNumber || "").trim().toLowerCase();
+                        const invDupKey = `${invNumNorm}::${getRenewalDateKey(inv.renewalDate)}`;
+                        const showDuplicateBadge =
+                          Boolean(inv.isDuplicate) ||
+                          (Boolean(invNumNorm) && duplicateInvoiceKeys.has(invDupKey));
 
-                      return (
-                        <tr
-                          key={inv.id}
-                          className="hover:bg-surface-2/40 transition-colors group"
-                        >
-                          {/* Invoice # */}
-                          <td className="py-2.5 px-3 font-mono font-bold text-foreground whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <span>{inv.invoiceNumber || `#${inv.id}`}</span>
-                              {showDuplicateBadge && (
-                                <span
-                                  title="Duplicate entry (shared Invoice Number & Renewal Date)"
-                                  className="inline-flex items-center justify-center shrink-0 rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                        return (
+                          <tr
+                            key={inv.id}
+                            className="hover:bg-surface-2/40 transition-colors group"
+                          >
+                            {/* Invoice # */}
+                            <td className="py-2.5 px-3 font-mono font-bold text-foreground whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <span>{inv.invoiceNumber || `#${inv.id}`}</span>
+                                {showDuplicateBadge && (
+                                  <span
+                                    title="Duplicate entry (shared Invoice Number & Renewal Date)"
+                                    className="inline-flex items-center justify-center shrink-0 rounded px-1 py-0 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                                  >
+                                    D
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(inv.invoiceNumber || String(inv.id))}
+                                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
+                                  title="Copy Invoice Number"
                                 >
-                                  D
+                                  {copiedNumber === (inv.invoiceNumber || String(inv.id)) ? (
+                                    <Check className="w-3 h-3 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                  )}
+                                </button>
+                              </div>
+                              {inv.source && (
+                                <span className="text-[10px] uppercase font-mono font-normal text-muted-foreground">
+                                  {inv.source}
                                 </span>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(inv.invoiceNumber || String(inv.id))}
-                                className="text-muted-foreground hover:text-foreground transition-colors p-1"
-                                title="Copy Invoice Number"
-                              >
-                                {copiedNumber === (inv.invoiceNumber || String(inv.id)) ? (
-                                  <Check className="w-3 h-3 text-emerald-500" />
-                                ) : (
-                                  <Copy className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                )}
-                              </button>
-                            </div>
-                            {inv.source && (
-                              <span className="text-[10px] uppercase font-mono font-normal text-muted-foreground">
-                                {inv.source}
-                              </span>
-                            )}
-                          </td>
+                            </td>
 
-                          {/* Date */}
-                          <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
-                            <div>{formatDate(inv.invoiceDate || inv.createdAt)}</div>
-                            {inv.paymentDate && inv.paymentDate !== inv.invoiceDate && (
-                              <span className="text-[10px] text-muted-foreground/80 block">
-                                Paid {formatDate(inv.paymentDate)}
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Renewal Date */}
-                          <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
-                            {formatDate(inv.renewalDate)}
-                          </td>
-
-                          {/* Plan Name */}
-                          <td className="py-2.5 px-3 max-w-[200px]">
-                            <p className="font-semibold text-foreground truncate">
-                              {inv.planName || "Cloud Storage"}
-                            </p>
-                            {inv.itemDetails && inv.itemDetails !== inv.planName && (
-                              <p className="text-[11px] text-muted-foreground truncate" title={inv.itemDetails}>
-                                {inv.itemDetails}
-                              </p>
-                            )}
-                          </td>
-
-                          {/* Base Amount */}
-                          <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
-                            {inv.baseAmount ? formatMoney(inv.baseAmount) : "—"}
-                          </td>
-
-                          {/* GST Amount */}
-                          <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
-                            {inv.gstAmount ? formatMoney(inv.gstAmount) : "—"}
-                          </td>
-
-                          {/* Total Amount */}
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground text-sm whitespace-nowrap">
-                            <div>{formatMoney(inv.totalAmount)}</div>
-                            {inv.discountPercent != null && Number(inv.discountPercent) > 0 && (
-                              <div className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                                Disc: {Number(inv.discountPercent)}%
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Status Badge */}
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            <span
-                              className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider border",
-                                isPaid
-                                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
-                                  : isPending
-                                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
-                                  : isVoid
-                                  ? "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25"
-                                  : "bg-surface-3 text-muted-foreground border-border"
+                            {/* Date */}
+                            <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                              <div>{formatDate(inv.invoiceDate || inv.createdAt)}</div>
+                              {inv.paymentDate && inv.paymentDate !== inv.invoiceDate && (
+                                <span className="text-[10px] text-muted-foreground/80 block">
+                                  Paid {formatDate(inv.paymentDate)}
+                                </span>
                               )}
-                            >
-                              {inv.status || "UNKNOWN"}
-                            </span>
-                          </td>
+                            </td>
 
-                          {/* Actions */}
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            {(() => {
-                              const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
-                              const hasAttachment = Boolean(inv.hasAttachment);
-                              const isRowDownloading = downloadingId === inv.id;
-                              const isRowAttaching = attachingId === inv.id;
-                              const isRowDeleting = deletingId === inv.id;
-                              const rowBusy = isRowDownloading || isRowAttaching || isRowDeleting || bulkDeleting;
+                            {/* Renewal Date */}
+                            <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                              {formatDate(inv.renewalDate)}
+                            </td>
 
-                              const deleteBtn = canDeleteInvoice ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleDeleteInvoice(inv)}
-                                  disabled={rowBusy}
-                                  className="h-7 w-7 p-0 border-border text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all cursor-pointer"
-                                  title={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
-                                  aria-label={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
-                                >
-                                  {isRowDeleting ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="w-3 h-3" />
-                                  )}
-                                </Button>
-                              ) : null;
+                            {/* Plan Name */}
+                            <td className="py-2.5 px-3 max-w-[200px]">
+                              <p className="font-semibold text-foreground truncate">
+                                {inv.planName || "Cloud Storage"}
+                              </p>
+                              {inv.itemDetails && inv.itemDetails !== inv.planName && (
+                                <p className="text-[11px] text-muted-foreground truncate" title={inv.itemDetails}>
+                                  {inv.itemDetails}
+                                </p>
+                              )}
+                            </td>
 
-                              if (!isManual) {
+                            {/* Base Amount */}
+                            <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
+                              {inv.baseAmount ? formatMoney(inv.baseAmount) : "—"}
+                            </td>
+
+                            {/* GST Amount */}
+                            <td className="py-2.5 px-3 text-right font-mono text-muted-foreground whitespace-nowrap">
+                              {inv.gstAmount ? formatMoney(inv.gstAmount) : "—"}
+                            </td>
+
+                            {/* Total Amount */}
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground text-sm whitespace-nowrap">
+                              <div>{formatMoney(inv.totalAmount)}</div>
+                              {inv.discountPercent != null && Number(inv.discountPercent) > 0 && (
+                                <div className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                  Disc: {Number(inv.discountPercent)}%
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Status Badge */}
+                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider border",
+                                  isPaid
+                                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                                    : isPending
+                                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25"
+                                      : isVoid
+                                        ? "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25"
+                                        : "bg-surface-3 text-muted-foreground border-border"
+                                )}
+                              >
+                                {inv.status || "UNKNOWN"}
+                              </span>
+                            </td>
+
+                            {/* Actions */}
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              {(() => {
+                                const isManual = (inv.source || "").toUpperCase() !== "SYSTEM";
+                                const hasAttachment = Boolean(inv.hasAttachment);
+                                const isRowDownloading = downloadingId === inv.id;
+                                const isRowAttaching = attachingId === inv.id;
+                                const isRowDeleting = deletingId === inv.id;
+                                const rowBusy = isRowDownloading || isRowAttaching || isRowDeleting || bulkDeleting;
+
+                                const deleteBtn = canDeleteInvoice ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleDeleteInvoice(inv)}
+                                    disabled={rowBusy}
+                                    className="h-7 w-7 p-0 border-border text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all cursor-pointer"
+                                    title={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
+                                    aria-label={`Delete invoice ${inv.invoiceNumber || `#${inv.id}`}`}
+                                  >
+                                    {isRowDeleting ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3 h-3" />
+                                    )}
+                                  </Button>
+                                ) : null;
+
+                                if (!isManual) {
+                                  return (
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => handleDownloadPdf(inv)}
+                                        disabled={rowBusy}
+                                        className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                        title="Download official GST tax invoice PDF"
+                                      >
+                                        {isRowDownloading ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Download className="w-3 h-3" />
+                                        )}
+                                        <span>PDF</span>
+                                      </Button>
+                                      {deleteBtn}
+                                    </div>
+                                  );
+                                }
+
+                                if (!hasAttachment) {
+                                  if (!canAttachInvoice && !deleteBtn) {
+                                    return <span className="text-[11px] text-muted-foreground/50">—</span>;
+                                  }
+                                  return (
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      {canAttachInvoice && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => triggerAttachFile(inv.id)}
+                                          disabled={rowBusy}
+                                          className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
+                                          title="Attach PDF or receipt image"
+                                        >
+                                          {isRowAttaching ? (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          ) : (
+                                            <Paperclip className="w-3 h-3" />
+                                          )}
+                                          <span>Attach</span>
+                                        </Button>
+                                      )}
+                                      {deleteBtn}
+                                    </div>
+                                  );
+                                }
+
                                 return (
                                   <div className="inline-flex items-center justify-end gap-1.5">
                                     <Button
@@ -1444,135 +1494,85 @@ export default function UserTransactionsModal({
                                       onClick={() => handleDownloadPdf(inv)}
                                       disabled={rowBusy}
                                       className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                      title="Download official GST tax invoice PDF"
+                                      title="Download invoice attachment"
                                     >
                                       {isRowDownloading ? (
                                         <Loader2 className="w-3 h-3 animate-spin" />
                                       ) : (
                                         <Download className="w-3 h-3" />
                                       )}
-                                      <span>PDF</span>
+                                      <span>Attachment</span>
                                     </Button>
-                                    {deleteBtn}
-                                  </div>
-                                );
-                              }
-
-                              if (!hasAttachment) {
-                                if (!canAttachInvoice && !deleteBtn) {
-                                  return <span className="text-[11px] text-muted-foreground/50">—</span>;
-                                }
-                                return (
-                                  <div className="inline-flex items-center justify-end gap-1.5">
                                     {canAttachInvoice && (
                                       <Button
                                         size="sm"
                                         variant="outline"
                                         onClick={() => triggerAttachFile(inv.id)}
                                         disabled={rowBusy}
-                                        className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                        title="Attach PDF or receipt image"
+                                        className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
+                                        title="Replace attachment"
+                                        aria-label="Replace attachment"
                                       >
                                         {isRowAttaching ? (
                                           <Loader2 className="w-3 h-3 animate-spin" />
                                         ) : (
                                           <Paperclip className="w-3 h-3" />
                                         )}
-                                        <span>Attach</span>
                                       </Button>
                                     )}
                                     {deleteBtn}
                                   </div>
                                 );
-                              }
+                              })()}
+                            </td>
+                          </tr>
+                        );
+                      };
 
-                              return (
-                                <div className="inline-flex items-center justify-end gap-1.5">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => handleDownloadPdf(inv)}
-                                    disabled={rowBusy}
-                                    className="h-7 px-2.5 text-xs gap-1.5 border-border hover:bg-primary hover:text-white transition-all cursor-pointer"
-                                    title="Download invoice attachment"
-                                  >
-                                    {isRowDownloading ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : (
-                                      <Download className="w-3 h-3" />
-                                    )}
-                                    <span>Attachment</span>
-                                  </Button>
-                                  {canAttachInvoice && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => triggerAttachFile(inv.id)}
-                                      disabled={rowBusy}
-                                      className="h-7 w-7 p-0 border-border hover:bg-surface-2 transition-all cursor-pointer"
-                                      title="Replace attachment"
-                                      aria-label="Replace attachment"
-                                    >
-                                      {isRowAttaching ? (
-                                        <Loader2 className="w-3 h-3 animate-spin" />
-                                      ) : (
-                                        <Paperclip className="w-3 h-3" />
-                                      )}
-                                    </Button>
-                                  )}
-                                  {deleteBtn}
+                      if (!groupByRenewalYear) {
+                        return filteredInvoices.map(renderInvoiceRow);
+                      }
+
+                      return groupedInvoices.map((group) => (
+                        <React.Fragment key={group.yearKey}>
+                          <tr className="bg-surface-2/85 border-y border-border/80">
+                            <td colSpan={9} className="py-2 px-3 whitespace-nowrap">
+                              <div className="flex items-center justify-between gap-4">
+                                <div className="inline-flex items-center gap-2">
+                                  <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
+                                  <span className="text-xs font-bold text-foreground">
+                                    {group.label}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10.5px] font-semibold">
+                                    {group.items.length} {group.items.length === 1 ? "invoice" : "invoices"}
+                                  </span>
                                 </div>
-                              );
-                            })()}
-                          </td>
-                        </tr>
-                      );
-                    };
-
-                    if (!groupByRenewalYear) {
-                      return filteredInvoices.map(renderInvoiceRow);
-                    }
-
-                    return groupedInvoices.map((group) => (
-                      <React.Fragment key={group.yearKey}>
-                        <tr className="bg-surface-2/85 border-y border-border/80">
-                          <td colSpan={9} className="py-2 px-3 whitespace-nowrap">
-                            <div className="flex items-center justify-between gap-4">
-                              <div className="inline-flex items-center gap-2">
-                                <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-                                <span className="text-xs font-bold text-foreground">
-                                  {group.label}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10.5px] font-semibold">
-                                  {group.items.length} {group.items.length === 1 ? "invoice" : "invoices"}
+                                <span className="text-xs font-mono font-bold text-foreground">
+                                  Subtotal: {formatMoney(group.subtotal)}
                                 </span>
                               </div>
-                              <span className="text-xs font-mono font-bold text-foreground">
-                                Subtotal: {formatMoney(group.subtotal)}
-                              </span>
-                            </div>
-                          </td>
-                        </tr>
-                        {group.items.map(renderInvoiceRow)}
-                      </React.Fragment>
-                    ));
-                  })()}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                            </td>
+                          </tr>
+                          {group.items.map(renderInvoiceRow)}
+                        </React.Fragment>
+                      ));
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
-        {/* Footer */}
-        <div className="p-4 px-6 border-t border-border bg-surface-2/40 flex items-center justify-between shrink-0">
-          <p className="text-xs text-muted-foreground">
-            Official GST tax invoices aligned with Zoho Books.
-          </p>
-          <Button variant="default" size="sm" onClick={onClose} className="px-5 text-xs h-8">
-            Close
-          </Button>
-        </div>
-      </DialogContent>
+          {/* Footer */}
+          <div className="p-4 px-6 border-t border-border bg-surface-2/40 flex items-center justify-between shrink-0">
+            <p className="text-xs text-muted-foreground">
+              Official GST tax invoices aligned with Zoho Books.
+            </p>
+            <Button variant="default" size="sm" onClick={onClose} className="px-5 text-xs h-8">
+              Close
+            </Button>
+          </div>
+        </DialogContent>
       </Dialog>
 
       {/* Manual Add Invoice Dialog */}
