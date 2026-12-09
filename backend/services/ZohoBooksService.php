@@ -969,10 +969,11 @@ class ZohoBooksService
         $date = $paymentDate !== '' ? date('Y-m-d', strtotime($paymentDate)) : date('Y-m-d');
         $rounded = round($amount, 2);
         $body = [
-            'customer_id' => $customerId,
-            'amount'      => $rounded,
-            'date'        => $date,
-            'invoices'    => [
+            'customer_id'  => $customerId,
+            'payment_mode' => 'others',
+            'amount'       => $rounded,
+            'date'         => $date,
+            'invoices'     => [
                 [
                     'invoice_id'     => $invoiceId,
                     'amount_applied' => $rounded,
