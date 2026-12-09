@@ -1427,6 +1427,7 @@ class QuotationService
                                 'planRate' => $itemRate, 'baseAmount' => (float) $it['totalAmount'],
                                 'items' => [$booksItems[$idx]],
                                 'invoiceNumber' => $itemInvNo, 'referenceNumber' => $reference . '-' . ($idx + 1), 'orderId' => $orderId,
+                                'dueDate' => date('Y-m-d'), 'markPaid' => true, 'paymentId' => $paymentId,
                             ]);
                             if (!empty($res['invoice_number'])) {
                                 $itemInvNo = (string) $res['invoice_number'];
@@ -1480,6 +1481,7 @@ class QuotationService
                             'billingPeriod' => 'yearly', 'activationDate' => $now, 'renewalDate' => $lastRenewal,
                             'planRate' => $rate0, 'baseAmount' => $total, 'items' => $booksItems,
                             'invoiceNumber' => $invoiceNo, 'referenceNumber' => $reference, 'orderId' => $orderId,
+                            'dueDate' => date('Y-m-d'), 'markPaid' => true, 'paymentId' => $paymentId,
                         ]);
                         if (!empty($res['invoice_number'])) {
                             $invoiceNo = (string) $res['invoice_number'];

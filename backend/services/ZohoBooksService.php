@@ -279,7 +279,9 @@ class ZohoBooksService
         // Books normalizes invoice_date to today — always issue as of today; keep
         // real activation/renewal in the line-item description.
         $invoiceDate = date('Y-m-d');
-        $dueDate     = date('Y-m-d', strtotime($invoiceDate . ' +7 days'));
+        $dueDate     = !empty($data['dueDate'])
+            ? date('Y-m-d', strtotime((string) $data['dueDate']))
+            : date('Y-m-d', strtotime($invoiceDate . ' +7 days'));
 
         $description = sprintf(
             "Username: %s\nActivation Date: %s\nRenewal Type: %s\nNext Renewal Date: %s",
@@ -838,6 +840,8 @@ class ZohoBooksService
         return [
             'invoice_id'     => $invoiceId,
             'invoice_number' => $created['invoice']['invoice_number'] ?? '',
+            'customer_id'    => (string) ($created['invoice']['customer_id'] ?? ''),
+            'total'          => (float) ($created['invoice']['total'] ?? 0),
             'pdf_base64'     => $pdfBase64,
         ];
     }
@@ -950,6 +954,46 @@ class ZohoBooksService
         }
     }
 
+    // ── Public: record full customer payment so Zoho Books marks invoice PAID ──
+
+    public static function recordInvoicePayment(
+        string $invoiceId,
+        string $customerId,
+        float $amount,
+        string $referenceNumber = '',
+        string $paymentDate = ''
+    ): ?array {
+        if ($invoiceId === '' || $customerId === '' || $amount <= 0) {
+            return null;
+        }
+        $date = $paymentDate !== '' ? date('Y-m-d', strtotime($paymentDate)) : date('Y-m-d');
+        $rounded = round($amount, 2);
+        $body = [
+            'customer_id' => $customerId,
+            'amount'      => $rounded,
+            'date'        => $date,
+            'invoices'    => [
+                [
+                    'invoice_id'     => $invoiceId,
+                    'amount_applied' => $rounded,
+                ],
+            ],
+        ];
+        if ($referenceNumber !== '') {
+            $body['reference_number'] = substr($referenceNumber, 0, 100);
+        }
+
+        try {
+            $res = self::call('POST', '/customerpayments', $body);
+            $paymentId = $res['payment']['payment_id'] ?? '';
+            Logger::info("[ZohoBooks] Recorded payment {$paymentId} (amount={$rounded}) on invoice {$invoiceId}");
+            return $res;
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Could not record payment on invoice {$invoiceId}: " . $e->getMessage());
+            return null;
+        }
+    }
+
     // ── Public: create invoice in Zoho Books (email only if ZOHO_BOOKS_EMAIL_ENABLED=true) ──
 
     public static function createAndSendInvoice(array $data): array
@@ -967,6 +1011,15 @@ class ZohoBooksService
         } else {
             self::markInvoiceSent($draft['invoice_id']);
             Logger::info("[ZohoBooks] Invoice {$draft['invoice_id']} created and marked sent without email");
+        }
+
+        if (!empty($data['markPaid']) && !empty($draft['invoice_id']) && !empty($draft['customer_id']) && ($draft['total'] ?? 0) > 0) {
+            self::recordInvoicePayment(
+                $draft['invoice_id'],
+                $draft['customer_id'],
+                (float) $draft['total'],
+                (string) ($data['paymentId'] ?? $data['referenceNumber'] ?? '')
+            );
         }
 
         return [
