@@ -165,7 +165,7 @@ export default function UserTransactionsModal({
   onUpdated,
 }: UserTransactionsModalProps) {
   const { user: currentUser } = useUser();
-  const { can } = usePermissions(); wic
+  const { can } = usePermissions();
   const { uiConfig } = usePortalUiConfig();
   const modalUi = uiConfig.transactionsModal;
   const canCreateInvoice = can("invoices", "create");
@@ -220,10 +220,14 @@ export default function UserTransactionsModal({
 
   const addTaxable = parseFloat(newInvoice.taxableAmount);
   const addGstPct = parseFloat(newInvoice.gstPercent);
+  const addDiscPctRaw = parseFloat(newInvoice.discountPercent);
+  const addDiscPct = !isNaN(addDiscPctRaw) ? Math.min(100, Math.max(0, addDiscPctRaw)) : 0;
   const addTaxableValid = !isNaN(addTaxable) && addTaxable > 0;
   const addGstPctValid = !isNaN(addGstPct) && addGstPct >= 0 && addGstPct <= 100;
-  const addGstAmount = addTaxableValid && addGstPctValid ? Math.round(addTaxable * addGstPct) / 100 : 0;
-  const addTotal = addTaxableValid ? Math.round((addTaxable + addGstAmount) * 100) / 100 : 0;
+  const addDiscAmount = addTaxableValid ? Math.round(addTaxable * (addDiscPct / 100) * 100) / 100 : 0;
+  const addNetTaxable = addTaxableValid ? Math.max(0, Math.round((addTaxable - addDiscAmount) * 100) / 100) : 0;
+  const addGstAmount = addTaxableValid && addGstPctValid ? Math.round(addNetTaxable * addGstPct) / 100 : 0;
+  const addTotal = addTaxableValid ? Math.round((addNetTaxable + addGstAmount) * 100) / 100 : 0;
 
   // CSV Import State
   const csvFileRef = useRef<HTMLInputElement | null>(null);
@@ -287,7 +291,7 @@ export default function UserTransactionsModal({
         formData.append("renewalDate", newInvoice.renewalDate);
       }
       formData.append("planName", newInvoice.planName.trim() || "Cloud Storage");
-      formData.append("baseAmount", String(addTaxable));
+      formData.append("baseAmount", String(addNetTaxable));
       formData.append("gstPercent", String(addGstPct));
       formData.append("gstAmount", String(addGstAmount));
       formData.append("totalAmount", String(addTotal));
@@ -1695,10 +1699,22 @@ export default function UserTransactionsModal({
             {/* GST Auto Split Preview */}
             {addTaxableValid && (
               <div className="p-2.5 rounded-lg bg-surface-2 border border-border/80 text-[11px] space-y-1">
+                {addDiscPct > 0 && (
+                  <>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Gross Amount:</span>
+                      <span className="font-mono">₹{addTaxable.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                      <span>Discount ({addDiscPct}%):</span>
+                      <span className="font-mono">-₹{addDiscAmount.toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span>Taxable Base:</span>
                   <span className="font-mono">
-                    ₹{addTaxable.toFixed(2)}
+                    ₹{addNetTaxable.toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-muted-foreground">

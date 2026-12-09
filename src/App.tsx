@@ -152,6 +152,7 @@ const App = () => (
                 <Route path="/reactivate" element={<ReactivateAccount />} />
                 <Route path="/quote/:token" element={<QuotePublic />} />
                 <Route path="/pay/:token" element={<QuotePublic />} />
+                <Route path="/payment/:token" element={<QuotePublic />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />

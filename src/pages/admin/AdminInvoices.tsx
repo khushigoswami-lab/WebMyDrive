@@ -284,6 +284,7 @@ export default function AdminInvoices() {
     const [modalUserSearching, setModalUserSearching] = useState(false);
     const [modalUserResults, setModalUserResults] = useState<UserResult[]>([]);
     const [modalSelectedUser, setModalSelectedUser] = useState<UserResult | null>(null);
+    const [amountsDirty, setAmountsDirty] = useState(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const rowAttachInputRef = useRef<HTMLInputElement>(null);
@@ -682,20 +683,45 @@ export default function AdminInvoices() {
         }
     };
 
-    // Calculate amounts on base amount change
+    const computeDiscountedAmounts = (baseVal: string, discountVal: string) => {
+        const base = parseFloat(baseVal);
+        if (isNaN(base) || base < 0) return null;
+        const discRaw = parseFloat(discountVal);
+        const disc = !isNaN(discRaw) ? Math.min(100, Math.max(0, discRaw)) : 0;
+        const netTaxable = Math.round(base * (1 - disc / 100) * 100) / 100;
+        const gst = Math.round(netTaxable * 0.18 * 100) / 100;
+        const total = Math.round((netTaxable + gst) * 100) / 100;
+        return { base, disc, netTaxable, gst, total };
+    };
+
+    // Calculate amounts on base amount or discount change
     const handleBaseAmountChange = (val: string) => {
-        const base = parseFloat(val);
-        if (!isNaN(base) && base >= 0) {
-            const gst = Math.round(base * 0.18 * 100) / 100;
-            const total = Math.round((base + gst) * 100) / 100;
+        setAmountsDirty(true);
+        const calc = computeDiscountedAmounts(val, form.discountPercent);
+        if (calc) {
             setForm(prev => ({
                 ...prev,
                 baseAmount: val,
-                gstAmount: String(gst),
-                totalAmount: String(total),
+                gstAmount: String(calc.gst),
+                totalAmount: String(calc.total),
             }));
         } else {
             setForm(prev => ({ ...prev, baseAmount: val }));
+        }
+    };
+
+    const handleDiscountChange = (val: string) => {
+        setAmountsDirty(true);
+        const calc = computeDiscountedAmounts(form.baseAmount, val);
+        if (calc) {
+            setForm(prev => ({
+                ...prev,
+                discountPercent: val,
+                gstAmount: String(calc.gst),
+                totalAmount: String(calc.total),
+            }));
+        } else {
+            setForm(prev => ({ ...prev, discountPercent: val }));
         }
     };
 
@@ -711,6 +737,7 @@ export default function AdminInvoices() {
             notes: prefill?.notes ?? emptyForm.notes,
         });
         setPdfFile(null);
+        setAmountsDirty(false);
         const userToSelect = preselectedUser || selectedFilterUser;
         setModalSelectedUser(userToSelect || null);
         setModalUserQuery("");
@@ -759,6 +786,7 @@ export default function AdminInvoices() {
             notes: inv.notes || "",
         });
         setPdfFile(null);
+        setAmountsDirty(false);
         setModalOpen(true);
     };
 
@@ -786,7 +814,14 @@ export default function AdminInvoices() {
             if (form.renewalDate) fd.append("renewalDate", form.renewalDate);
             if (form.planName) fd.append("planName", form.planName);
             if (form.itemDetails) fd.append("itemDetails", form.itemDetails);
-            if (form.baseAmount) fd.append("baseAmount", form.baseAmount);
+            const calcOnSave = amountsDirty
+                ? computeDiscountedAmounts(form.baseAmount, form.discountPercent)
+                : null;
+            const effectiveBaseAmount =
+                calcOnSave && calcOnSave.disc > 0
+                    ? String(calcOnSave.netTaxable)
+                    : form.baseAmount;
+            if (effectiveBaseAmount) fd.append("baseAmount", effectiveBaseAmount);
             if (form.gstAmount) fd.append("gstAmount", form.gstAmount);
             if (form.totalAmount) fd.append("totalAmount", form.totalAmount);
             if (form.discountPercent !== "") fd.append("discountPercent", form.discountPercent);
@@ -2033,56 +2068,74 @@ export default function AdminInvoices() {
                         </div>
 
                         {/* Financial Amounts with Auto GST & Discount */}
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/20 border border-border/40">
-                            <div className="space-y-1">
-                                <Label className="text-xs">Base Amount (₹)</Label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="0.00"
-                                    value={form.baseAmount}
-                                    onChange={e => handleBaseAmountChange(e.target.value)}
-                                    className="h-8 text-xs"
-                                />
-                            </div>
+                        <div className="space-y-2 p-3 rounded-lg bg-muted/20 border border-border/40">
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                                <div className="space-y-1">
+                                    <Label className="text-xs">Base Amount (₹)</Label>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={form.baseAmount}
+                                        onChange={e => handleBaseAmountChange(e.target.value)}
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
 
-                            <div className="space-y-1">
-                                <Label className="text-xs">GST Amount 18% (₹)</Label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="0.00"
-                                    value={form.gstAmount}
-                                    onChange={f("gstAmount")}
-                                    className="h-8 text-xs"
-                                />
-                            </div>
+                                <div className="space-y-1">
+                                    <Label className="text-xs">GST Amount 18% (₹)</Label>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={form.gstAmount}
+                                        onChange={e => {
+                                            setAmountsDirty(false);
+                                            f("gstAmount")(e);
+                                        }}
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
 
-                            <div className="space-y-1">
-                                <Label className="text-xs font-semibold">Total Amount (₹)</Label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="0.00"
-                                    value={form.totalAmount}
-                                    onChange={f("totalAmount")}
-                                    className="h-8 text-xs font-semibold"
-                                />
-                            </div>
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Total Amount (₹)</Label>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={form.totalAmount}
+                                        onChange={e => {
+                                            setAmountsDirty(false);
+                                            f("totalAmount")(e);
+                                        }}
+                                        className="h-8 text-xs font-semibold"
+                                    />
+                                </div>
 
-                            <div className="space-y-1">
-                                <Label className="text-xs">Discount (%)</Label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    max="100"
-                                    placeholder="0"
-                                    value={form.discountPercent}
-                                    onChange={f("discountPercent")}
-                                    className="h-8 text-xs"
-                                />
+                                <div className="space-y-1">
+                                    <Label className="text-xs">Discount (%)</Label>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        max="100"
+                                        placeholder="0"
+                                        value={form.discountPercent}
+                                        onChange={e => handleDiscountChange(e.target.value)}
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
                             </div>
+                            {(() => {
+                                if (!amountsDirty) return null;
+                                const preview = computeDiscountedAmounts(form.baseAmount, form.discountPercent);
+                                if (!preview || preview.disc <= 0) return null;
+                                return (
+                                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                                        After {preview.disc}% discount: Taxable ₹{preview.netTaxable.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} + 18% GST ₹{preview.gst.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} = Total ₹{preview.total.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </p>
+                                );
+                            })()}
                         </div>
 
                         {/* Dates */}

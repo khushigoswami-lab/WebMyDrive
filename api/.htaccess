@@ -1,5 +1,6 @@
 # Block direct access to sensitive files
-<FilesMatch "^\.env|^\.env\.|secure_config|\.log$">
-    Order allow,deny
-    Deny from all
+Options -Indexes
+
+<FilesMatch "(^\.env|^\.env\.|secure_config|\.log$|\.sql$)">
+    Require all denied
 </FilesMatch>

@@ -12,15 +12,27 @@ import { Loader2, CheckCircle2, AlertTriangle, Wallet, Download } from "lucide-r
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 
-async function pub(method: "GET" | "POST", path: string) {
-  const res = await fetch(`${BASE_URL}api/public/quotations${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: method === "POST" ? "{}" : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Request failed");
-  return data;
+async function pub(method: "GET" | "POST", path: string, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE_URL}api/public/quotations${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: method === "POST" ? "{}" : undefined,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    return data;
+  } catch (e: any) {
+    if (e?.name === "AbortError") {
+      throw new Error("Loading timed out. Please refresh and try again.");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 interface QuoteItem {
@@ -247,12 +259,15 @@ export default function QuotePublic() {
 
   if (error || !q) {
     return shell(
-      <div className="py-8 text-center space-y-2">
+      <div className="py-8 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 mx-auto text-amber-500" />
         <p className="font-medium">{error || "This link is invalid or has expired."}</p>
         <p className="text-sm text-muted-foreground">
           Please contact support@webmydrive.com to request a fresh payment link.
         </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => { setLoading(true); setError(""); load(); }}>
+          Retry
+        </Button>
       </div>
     );
   }

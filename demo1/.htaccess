@@ -16,6 +16,10 @@
 
 Options -Indexes
 
+<FilesMatch "^(tail_.*|diag_.*|_run_migrate)\.php$">
+  Require all denied
+</FilesMatch>
+
 # Prevent index.html from being cached — ensures deploys take effect immediately
 <Files "index.html">
   <IfModule mod_headers.c>

@@ -368,13 +368,13 @@ class QuotationController
             $localName  = trim((string) (($q['companyName'] ?? '') ?: ($q['userName'] ?? '') ?: ($coMeta['companyName'] ?? '') ?: $billingEmail));
 
             $zohoDetails = null;
-            if (class_exists('ZohoBooksService')) {
+            if (
+                class_exists('ZohoBooksService')
+                && $booksCustomerId !== ''
+                && ($localAddrStr === '' || $localGst === '')
+            ) {
                 $zohoDetails = ZohoBooksService::findContactDetails([
                     'booksCustomerId' => $booksCustomerId,
-                    'gstNumber'       => $localGst,
-                    'customerEmail'   => $billingEmail,
-                    'customerPhone'   => $localPhone,
-                    'customerName'    => $localName,
                 ]);
             }
             $customerDetails = [

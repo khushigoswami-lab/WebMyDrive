@@ -1,4 +1,11 @@
 <IfModule mod_headers.c>
+  # Security headers
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+
   # HTML files should not be aggressively cached so updates appear immediately
   <FilesMatch "(index\.html|index\.htm)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate, max-age=0"
@@ -52,15 +59,25 @@
   AddOutputFilterByType DEFLATE text/xml
 </IfModule>
 
-# Block access to archive, backup and hidden sensitive files
-<FilesMatch "\.(zip|protected|tar|gz|sql|bak|env|log)$">
-  Order allow,deny
-  Deny from all
+# Block access to hidden dotfiles (except .well-known), backups, env files, CSVs, logs, and configs
+<FilesMatch "(^\.(?!well-known)|^error_log$|^composer\.(json|lock)$|^package(-lock)?\.json$|\.(zip|protected|tar|gz|sql|bak|env|log|csv|md|lock|sh|yml|yaml|ini|conf)$)">
+  Require all denied
+</FilesMatch>
+
+# Block legacy root diagnostic/audit scripts
+<FilesMatch "^(_(audit|check|errlog|fullaudit|inspect|livelog|log|pwcheck|restore|simple|todaylog|zipme|apitest|dbcheck).*|check_config|diag_order_users)\.php$">
+  Require all denied
 </FilesMatch>
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
+
+  # Block hidden directories (such as .git, .vscode, .images_backup) except .well-known
+  RewriteRule (^|/)\.(?!well-known) - [F,L]
+
+  # Block direct web access to internal directories
+  RewriteRule ^(includes|config|Docs|api/(config|controllers|database|services))(/|$) - [F,L]
 
   # If the requested file or directory exists, serve it directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -79,6 +96,7 @@
 </IfModule>
 
 Options -Indexes
+ErrorDocument 404 "Not Found"
 
 # php -- BEGIN cPanel-generated handler, do not edit
 # This domain inherits the "PHP" package.
