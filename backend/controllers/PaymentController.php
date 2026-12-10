@@ -331,8 +331,9 @@ class PaymentController
             $sessionId = $meta['paymentsSessionId'] ?? '';
             if ($sessionId) {
                 try {
-                    $zohoStatus = ZohoPaymentService::getSessionStatus($sessionId);
-                    Logger::info("[PaymentStatus] Zoho session {$sessionId} status={$zohoStatus} ref={$ref}");
+                    $sessionDetails = ZohoPaymentService::getSessionDetails($sessionId);
+                    $zohoStatus = $sessionDetails['status'];
+                    Logger::info("[PaymentStatus] Zoho session {$sessionId} status={$zohoStatus} paymentId={$sessionDetails['payment_id']} ref={$ref}");
                     if (in_array($zohoStatus, ['paid', 'succeeded', 'success', 'completed'], true)) {
                         // Webhook hasn't fired yet — trigger processing now
                         Logger::info("[PaymentStatus] Zoho paid but webhook pending — triggering processing for ref={$ref}");
@@ -342,7 +343,7 @@ class PaymentController
                             'event_object' => [
                                 'payment' => [
                                     'reference_number' => $ref,
-                                    'payment_id'       => 'ZOHO-DIRECT-' . time(),
+                                    'payment_id'       => $sessionDetails['payment_id'] !== '' ? $sessionDetails['payment_id'] : ('ZOHO-DIRECT-' . time()),
                                     'amount'           => 0, // will use checkout amount
                                 ]
                             ]

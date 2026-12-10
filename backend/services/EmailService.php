@@ -702,8 +702,29 @@ HTML;
                 $leadText = "Your WebMyDrive subscription ({$planName}) was due on {$dueFmt} and is currently pending renewal. Please complete your payment at your earliest convenience to avoid service interruption.";
             } else {
                 $tone = 'upcoming';
-                $subject = "WebMyDrive Renewal Reminder - {$planName}";
-                $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal on {$dueFmt}. Complete your payment below to keep your cloud storage active without interruption.";
+                $daysLeft = isset($params['daysLeft']) ? (int) $params['daysLeft'] : null;
+                if ($daysLeft === 60) {
+                    $subject = "WebMyDrive Renewal Reminder (60 Days Left) - {$planName}";
+                    $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal in 60 days on {$dueFmt}. You can renew early using the button below to ensure uninterrupted cloud storage.";
+                } elseif ($daysLeft === 15) {
+                    $subject = "WebMyDrive Renewal Reminder (15 Days Left) - {$planName}";
+                    $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal in 15 days on {$dueFmt}. Complete your payment below to keep your cloud storage active without interruption.";
+                } elseif ($daysLeft === 10) {
+                    $subject = "WebMyDrive Renewal Reminder (10 Days Left) - {$planName}";
+                    $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal in 10 days on {$dueFmt}. Please complete your payment below to avoid any service disruption.";
+                } elseif ($daysLeft === 6) {
+                    $subject = "Action Soon: WebMyDrive Renewal in 6 Days - {$planName}";
+                    $leadText = "Only 6 days left! Your WebMyDrive subscription ({$planName}) is due for renewal on {$dueFmt}. Complete your payment now to keep your cloud storage active.";
+                } elseif ($daysLeft === 1) {
+                    $subject = "Urgent: WebMyDrive Renewal Due Tomorrow - {$planName}";
+                    $leadText = "Final reminder: Your WebMyDrive subscription ({$planName}) expires tomorrow ({$dueFmt}). Please complete your payment immediately using the button below to avoid service interruption.";
+                } elseif ($daysLeft === 0) {
+                    $subject = "Urgent: WebMyDrive Renewal Due Today - {$planName}";
+                    $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal today ({$dueFmt}). Please complete your payment immediately to avoid service interruption.";
+                } else {
+                    $subject = "WebMyDrive Renewal Reminder - {$planName}";
+                    $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal on {$dueFmt}. Complete your payment below to keep your cloud storage active without interruption.";
+                }
             }
         } else {
             $tone = 'neutral';

@@ -372,6 +372,28 @@ class ZohoBooksService
         $gstNumber     = ZohoFlowHelper::extractValidGstin((string)($data['gstNumber'] ?? ''));
 
         $contactId = trim((string)($data['booksCustomerId'] ?? ''));
+        $billingAddrArr = is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : [];
+        if (!empty($data['customBilling']) && $customerName !== '') {
+            try {
+                $byName = self::call('GET', '/contacts?contact_name=' . urlencode($customerName));
+                $matchedContact = $byName['contacts'][0] ?? null;
+                $matchedId = (string) ($matchedContact['contact_id'] ?? '');
+                if ($matchedId !== '') {
+                    $contactId = $matchedId;
+                    if (($matchedContact['status'] ?? '') === 'inactive') {
+                        try {
+                            self::call('POST', "/contacts/{$contactId}/active");
+                            Logger::info("[ZohoBooks] Activated inactive contact '{$customerName}' ({$contactId})");
+                        } catch (Throwable $actErr) {
+                            Logger::warn("[ZohoBooks] Failed to activate contact {$contactId}: " . $actErr->getMessage());
+                        }
+                    }
+                    Logger::info("[ZohoBooks] Matched customBilling contact '{$customerName}' ({$contactId})");
+                }
+            } catch (Throwable $e) {
+                Logger::warn("[ZohoBooks] customBilling contact lookup failed for '{$customerName}': " . $e->getMessage());
+            }
+        }
         if ($contactId === '') {
             $contactId = self::findOrCreateContact(
                 $customerName,
@@ -379,17 +401,64 @@ class ZohoBooksService
                 (string)($data['customerPhone'] ?? ''),
                 $companyName,
                 $gstNumber,
-                is_array($data['billingAddress'] ?? null) ? $data['billingAddress'] : []
+                $billingAddrArr
             );
+        }
+        if ($contactId !== '' && $customerName !== '') {
+            $contactPut = [
+                'contact_name' => $customerName,
+                'company_name' => $companyName !== '' ? $companyName : $customerName,
+            ];
+            if (!empty($data['customBilling']) && !empty($billingAddrArr['address'])) {
+                $contactPut['billing_address'] = [
+                    'address' => $billingAddrArr['address'] ?? '',
+                    'city'    => $billingAddrArr['city']    ?? '',
+                    'state'   => $billingAddrArr['state']   ?? '',
+                    'zip'     => $billingAddrArr['zipCode'] ?? '',
+                    'country' => $billingAddrArr['country'] ?? 'India',
+                ];
+            }
+            try {
+                self::call('PUT', "/contacts/{$contactId}", $contactPut);
+            } catch (Throwable $e) {
+                Logger::warn("[ZohoBooks] Could not update contact {$contactId} name: " . $e->getMessage());
+                if (str_contains(strtolower($e->getMessage()), 'already exists')) {
+                    try {
+                        $existing = self::call('GET', '/contacts?contact_name=' . urlencode($customerName));
+                        $matchedContact = $existing['contacts'][0] ?? null;
+                        $matchedId = (string) ($matchedContact['contact_id'] ?? '');
+                        if ($matchedId !== '') {
+                            $contactId = $matchedId;
+                            if (($matchedContact['status'] ?? '') === 'inactive') {
+                                try {
+                                    self::call('POST', "/contacts/{$contactId}/active");
+                                    Logger::info("[ZohoBooks] Activated inactive contact '{$customerName}' ({$contactId})");
+                                } catch (Throwable $actErr) {
+                                    Logger::warn("[ZohoBooks] Failed to activate contact {$contactId}: " . $actErr->getMessage());
+                                }
+                            }
+                            Logger::info("[ZohoBooks] Switched contact_id to existing '{$customerName}' ({$contactId})");
+                        }
+                    } catch (Throwable $lookupErr) {
+                        Logger::warn("[ZohoBooks] Contact lookup for '{$customerName}' failed: " . $lookupErr->getMessage());
+                    }
+                }
+            }
         }
 
         $wmdRef = 'WMD-' . str_pad((string)(int)($data['orderId'] ?? 0), 4, '0', STR_PAD_LEFT);
+        $explicitInvoiceNo = trim((string)($data['invoiceNumber'] ?? ''));
 
-        $notes = 'Thank you for subscribing to WebMyDrive.';
+        $notesParts = ['Thank you for subscribing to WebMyDrive.'];
+        $refNote = trim(implode(' | ', array_filter([$explicitInvoiceNo, (string) ($data['referenceNumber'] ?? $wmdRef)])));
+        if ($refNote !== '') {
+            $notesParts[] = 'Ref: ' . $refNote;
+        }
         $notePaymentId = trim((string) ($data['paymentId'] ?? $data['referenceNumber'] ?? ''));
         if ($notePaymentId !== '') {
-            $notes .= "\nPayment ID: " . $notePaymentId;
+            $notesParts[] = 'Payment ID: ' . $notePaymentId;
         }
+        $notes = implode("\n", $notesParts);
 
         $payload = [
             'customer_id'      => $contactId,
@@ -406,7 +475,6 @@ class ZohoBooksService
             $payload['is_discount_before_tax'] = true;
         }
 
-        $explicitInvoiceNo = trim((string)($data['invoiceNumber'] ?? ''));
         if (
             defined('ZOHO_CREATOR_SYNC_ENABLED') && ZOHO_CREATOR_SYNC_ENABLED
             && empty($data['allowAutoNumber'])
@@ -972,19 +1040,20 @@ class ZohoBooksService
 
     // ── Private: look up Chart of Accounts ID by name (e.g. "Zoho Payments Clearing") ──
 
-    private static function findAccountIdByName(string $accountName): string
+    private static function findAccountIdByName(string $accountName, bool $exactOnly = false): string
     {
         $key = strtolower(trim($accountName));
         if ($key === '') {
             return '';
         }
-        if (isset(self::$accountIdCache[$key])) {
-            return self::$accountIdCache[$key];
+        $cacheKey = $key . ($exactOnly ? ':exact' : '');
+        if (isset(self::$accountIdCache[$cacheKey])) {
+            return self::$accountIdCache[$cacheKey];
         }
 
         if ($key === 'zoho payments clearing' && defined('ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID') && ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID !== '') {
-            self::$accountIdCache[$key] = (string) ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID;
-            return self::$accountIdCache[$key];
+            self::$accountIdCache[$cacheKey] = (string) ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID;
+            return self::$accountIdCache[$cacheKey];
         }
 
         try {
@@ -993,15 +1062,17 @@ class ZohoBooksService
             foreach ($accounts as $acc) {
                 $name = strtolower(trim((string) ($acc['account_name'] ?? '')));
                 if ($name === $key && !empty($acc['account_id'])) {
-                    self::$accountIdCache[$key] = (string) $acc['account_id'];
-                    return self::$accountIdCache[$key];
+                    self::$accountIdCache[$cacheKey] = (string) $acc['account_id'];
+                    return self::$accountIdCache[$cacheKey];
                 }
             }
-            foreach ($accounts as $acc) {
-                $name = strtolower(trim((string) ($acc['account_name'] ?? '')));
-                if ($name !== '' && str_contains($name, $key) && !empty($acc['account_id'])) {
-                    self::$accountIdCache[$key] = (string) $acc['account_id'];
-                    return self::$accountIdCache[$key];
+            if (!$exactOnly) {
+                foreach ($accounts as $acc) {
+                    $name = strtolower(trim((string) ($acc['account_name'] ?? '')));
+                    if ($name !== '' && str_contains($name, $key) && !empty($acc['account_id'])) {
+                        self::$accountIdCache[$cacheKey] = (string) $acc['account_id'];
+                        return self::$accountIdCache[$cacheKey];
+                    }
                 }
             }
             Logger::warn("[ZohoBooks] Chart of accounts entry '{$accountName}' not found.");
@@ -1009,7 +1080,7 @@ class ZohoBooksService
             Logger::warn("[ZohoBooks] Failed to look up account '{$accountName}': " . $e->getMessage());
         }
 
-        self::$accountIdCache[$key] = '';
+        self::$accountIdCache[$cacheKey] = '';
         return '';
     }
 
@@ -1028,11 +1099,15 @@ class ZohoBooksService
         if ($userRef !== '' && !in_array($userRef, $parts, true)) {
             $parts[] = $userRef;
         }
+        $combined = implode(' | ', $parts);
         if ($payId !== '' && !in_array($payId, $parts, true)) {
-            $parts[] = $payId;
+            $withPay = $combined !== '' ? ($combined . ' | ' . $payId) : $payId;
+            if (strlen($withPay) <= 49) {
+                $combined = $withPay;
+            }
         }
 
-        return substr(implode(' | ', $parts), 0, 100);
+        return substr($combined, 0, 49);
     }
 
     // ── Public: record full customer payment so Zoho Books marks invoice PAID ──
@@ -1042,7 +1117,8 @@ class ZohoBooksService
         string $customerId,
         float $amount,
         string $referenceNumber = '',
-        string $paymentDate = ''
+        string $paymentDate = '',
+        string $notes = ''
     ): ?array {
         if ($invoiceId === '' || $customerId === '' || $amount <= 0) {
             return null;
@@ -1066,7 +1142,10 @@ class ZohoBooksService
             $body['account_id'] = $depositAccountId;
         }
         if ($referenceNumber !== '') {
-            $body['reference_number'] = substr($referenceNumber, 0, 100);
+            $body['reference_number'] = substr($referenceNumber, 0, 49);
+        }
+        if ($notes !== '') {
+            $body['description'] = $notes;
         }
 
         try {
@@ -1100,12 +1179,15 @@ class ZohoBooksService
         }
 
         if (!empty($data['markPaid']) && !empty($draft['invoice_id']) && !empty($draft['customer_id']) && ($draft['total'] ?? 0) > 0) {
-            $paymentRef = self::buildPaymentReference($data, (string) ($draft['invoice_number'] ?? ''));
+            $paymentRef = trim((string) ($data['paymentId'] ?? $data['referenceNumber'] ?? ''));
+            $paymentNotes = self::buildPaymentReference($data, (string) ($draft['invoice_number'] ?? ''));
             self::recordInvoicePayment(
                 $draft['invoice_id'],
                 $draft['customer_id'],
                 (float) $draft['total'],
-                $paymentRef
+                $paymentRef,
+                '',
+                $paymentNotes
             );
         }
 
@@ -1221,5 +1303,131 @@ class ZohoBooksService
     private static function isValidPdf(string $bytes): bool
     {
         return str_starts_with($bytes, '%PDF');
+    }
+
+    /**
+     * Post a daily published Zoho Books manual journal for website receipts in Zoho Payments Clearing
+     * (payment_mode = "Zoho Payments"):
+     *   Dr Zoho Payments Sales - Unapplied
+     *   Cr Zoho Payments Clearing
+     *
+     * @return array<string, mixed>
+     */
+    public static function postDailyWebsiteSalesJournal(string $saleDate = ''): array
+    {
+        if (trim($saleDate) === '') {
+            $saleDate = (new DateTimeImmutable('yesterday', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+        } else {
+            $ts = strtotime($saleDate);
+            if ($ts === false) {
+                Logger::error("[ZohoJournal] Invalid sale date '{$saleDate}'");
+                return ['status' => 'error', 'reason' => 'invalid_date'];
+            }
+            $saleDate = date('Y-m-d', $ts);
+        }
+
+        $referenceNumber = 'Website sales ' . date('d-m-Y', strtotime($saleDate));
+
+        $unappliedAccountId = self::findAccountIdByName('Zoho Payments Sales - Unapplied', true);
+        $clearingAccountId  = self::findAccountIdByName('Zoho Payments Clearing', true);
+        if ($unappliedAccountId === '' || $clearingAccountId === '') {
+            $missing = [];
+            if ($unappliedAccountId === '') {
+                $missing[] = 'Zoho Payments Sales - Unapplied';
+            }
+            if ($clearingAccountId === '') {
+                $missing[] = 'Zoho Payments Clearing';
+            }
+            $msg = 'Missing required Zoho Books Chart of Accounts: ' . implode(', ', $missing);
+            Logger::error("[ZohoJournal] {$msg} — aborting journal for {$saleDate}");
+            return ['status' => 'error', 'reason' => 'missing_accounts', 'message' => $msg];
+        }
+
+        try {
+            $existing = self::call('GET', '/journals?reference_number=' . urlencode($referenceNumber));
+            foreach (($existing['journals'] ?? []) as $j) {
+                $jRef = trim((string) ($j['reference_number'] ?? ''));
+                $jStatus = strtolower(trim((string) ($j['status'] ?? '')));
+                if (strcasecmp($jRef, $referenceNumber) === 0 && $jStatus !== 'void') {
+                    $jid = (string) ($j['journal_id'] ?? '');
+                    Logger::info("[ZohoJournal] Journal '{$referenceNumber}' already exists (journal_id={$jid}); skipping.");
+                    return ['status' => 'skipped', 'reason' => 'already_exists', 'journal_id' => $jid, 'reference' => $referenceNumber];
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoJournal] Failed checking existing journals for '{$referenceNumber}': " . $e->getMessage());
+        }
+
+        $totalAmount = 0.0;
+        $noteLines   = [];
+        $page        = 1;
+        do {
+            $res = self::call('GET', '/customerpayments?date=' . urlencode($saleDate) . '&per_page=200&page=' . $page);
+            $payments = $res['customerpayments'] ?? [];
+            foreach ($payments as $p) {
+                $mode = trim((string) ($p['payment_mode'] ?? ''));
+                if (strcasecmp($mode, 'Zoho Payments') !== 0) {
+                    continue;
+                }
+                $accId   = (string) ($p['account_id'] ?? '');
+                $accName = trim((string) ($p['account_name'] ?? ''));
+                if ($accId !== $clearingAccountId && strcasecmp($accName, 'Zoho Payments Clearing') !== 0) {
+                    continue;
+                }
+                $amt = round((float) ($p['amount'] ?? 0), 2);
+                if ($amt <= 0) {
+                    continue;
+                }
+                $totalAmount += $amt;
+                $zBooksPayId = (string) ($p['payment_id'] ?? '');
+                $gatewayRef  = trim((string) ($p['reference_number'] ?? ''));
+                $noteLines[] = "Payment ID: {$zBooksPayId}"
+                    . ($gatewayRef !== '' ? " | Ref: {$gatewayRef}" : '')
+                    . " | INR " . number_format($amt, 2, '.', '');
+            }
+            $hasMore = !empty($res['page_context']['has_more_page']);
+            $page++;
+        } while ($hasMore && $page <= 20);
+
+        $totalAmount = round($totalAmount, 2);
+        if ($totalAmount <= 0 || empty($noteLines)) {
+            Logger::info("[ZohoJournal] No Zoho Payments Clearing receipts on {$saleDate}; skipping journal.");
+            return ['status' => 'skipped', 'reason' => 'zero_total', 'date' => $saleDate, 'total' => 0.0];
+        }
+
+        $notes = "Daily website sales ({$saleDate})\n" . implode("\n", $noteLines);
+        $payload = [
+            'journal_date'     => $saleDate,
+            'reference_number' => $referenceNumber,
+            'status'           => 'published',
+            'notes'            => substr($notes, 0, 5000),
+            'line_items'       => [
+                [
+                    'account_id'      => $unappliedAccountId,
+                    'debit_or_credit' => 'debit',
+                    'amount'          => $totalAmount,
+                    'description'     => $referenceNumber,
+                ],
+                [
+                    'account_id'      => $clearingAccountId,
+                    'debit_or_credit' => 'credit',
+                    'amount'          => $totalAmount,
+                    'description'     => $referenceNumber,
+                ],
+            ],
+        ];
+
+        $created = self::call('POST', '/journals', $payload);
+        $journalId = (string) ($created['journal']['journal_id'] ?? '');
+        Logger::info("[ZohoJournal] Posted published journal {$journalId} ('{$referenceNumber}') amount={$totalAmount} payments=" . count($noteLines));
+
+        return [
+            'status'     => 'created',
+            'journal_id' => $journalId,
+            'reference'  => $referenceNumber,
+            'date'       => $saleDate,
+            'total'      => $totalAmount,
+            'count'      => count($noteLines),
+        ];
     }
 }

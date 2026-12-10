@@ -12,14 +12,14 @@ import { Loader2, CheckCircle2, AlertTriangle, Wallet, Download } from "lucide-r
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 
-async function pub(method: "GET" | "POST", path: string, timeoutMs = 15000) {
+async function pub(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 25000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${BASE_URL}api/public/quotations${path}`, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: method === "POST" ? "{}" : undefined,
+      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
       signal: controller.signal,
     });
     const data = await res.json().catch(() => ({}));
@@ -67,6 +67,18 @@ interface QuoteView {
     gstNumber?: string;
     email?: string;
     phone?: string;
+    fields?: {
+      name?: string;
+      companyName?: string;
+      email?: string;
+      phone?: string;
+      gstNumber?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      zipCode?: string;
+      country?: string;
+    };
   } | null;
   nextRenewalPricing?: {
     storageUsed: number;
@@ -128,6 +140,20 @@ export default function QuotePublic() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [editingBilling, setEditingBilling] = useState(false);
+  const [savingBilling, setSavingBilling] = useState(false);
+  const [billingForm, setBillingForm] = useState({
+    name: "",
+    companyName: "",
+    email: "",
+    phone: "",
+    gstNumber: "",
+    address: "",
+    city: "",
+    state: "",
+    zipCode: "",
+    country: "India",
+  });
 
   const load = useCallback(async () => {
     try {
@@ -143,6 +169,42 @@ export default function QuotePublic() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const openBillingEditor = () => {
+    const f = q?.customerDetails?.fields;
+    setBillingForm({
+      name: f?.name || q?.customerDetails?.name || q?.customer || "",
+      companyName: f?.companyName || "",
+      email: f?.email || q?.customerDetails?.email || q?.email || "",
+      phone: f?.phone || q?.customerDetails?.phone || "",
+      gstNumber: f?.gstNumber || q?.customerDetails?.gstNumber || "",
+      address: f?.address || "",
+      city: f?.city || "",
+      state: f?.state || "",
+      zipCode: f?.zipCode || "",
+      country: f?.country || "India",
+    });
+    setEditingBilling(true);
+  };
+
+  const saveBillingDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!billingForm.name.trim() && !billingForm.companyName.trim()) {
+      toast.error("Please enter a billing name.");
+      return;
+    }
+    setSavingBilling(true);
+    try {
+      const updated = await pub("POST", `/${token}/billing-details`, billingForm);
+      setQ(updated);
+      setEditingBilling(false);
+      toast.success("Billing details saved.");
+    } catch (err: any) {
+      toast.error(err?.message || "Could not save billing details.");
+    } finally {
+      setSavingBilling(false);
+    }
+  };
 
   const pay = async () => {
     setBusy(true);
@@ -330,8 +392,139 @@ export default function QuotePublic() {
             {q.customerDetails?.email || q.email}
             {q.customerDetails?.phone ? ` · ${q.customerDetails.phone}` : ""}
           </div>
+          {q.status !== "PAID" && !editingBilling && (
+            <button
+              type="button"
+              onClick={openBillingEditor}
+              className="mt-1.5 inline-flex items-center text-xs font-medium text-primary hover:underline"
+            >
+              Edit Billing Details
+            </button>
+          )}
         </div>
       </div>
+
+      {q.status !== "PAID" && editingBilling && (
+        <form
+          onSubmit={saveBillingDetails}
+          className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-2.5 text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sm">Update Billing Details</span>
+            <button
+              type="button"
+              onClick={() => setEditingBilling(false)}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Cancel
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-muted-foreground mb-1">Customer / Billing Name *</label>
+              <input
+                type="text"
+                required
+                value={billingForm.name}
+                onChange={(e) => setBillingForm((p) => ({ ...p, name: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+                placeholder="e.g. Viral Shah"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">Company Name (optional)</label>
+              <input
+                type="text"
+                value={billingForm.companyName}
+                onChange={(e) => setBillingForm((p) => ({ ...p, companyName: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+                placeholder="Optional"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">Billing Email</label>
+              <input
+                type="email"
+                value={billingForm.email}
+                onChange={(e) => setBillingForm((p) => ({ ...p, email: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">Phone</label>
+              <input
+                type="text"
+                value={billingForm.phone}
+                onChange={(e) => setBillingForm((p) => ({ ...p, phone: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">GSTIN (optional)</label>
+              <input
+                type="text"
+                value={billingForm.gstNumber}
+                onChange={(e) => setBillingForm((p) => ({ ...p, gstNumber: e.target.value.toUpperCase() }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+                placeholder="15-digit GSTIN"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">Street Address</label>
+              <input
+                type="text"
+                value={billingForm.address}
+                onChange={(e) => setBillingForm((p) => ({ ...p, address: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">City</label>
+              <input
+                type="text"
+                value={billingForm.city}
+                onChange={(e) => setBillingForm((p) => ({ ...p, city: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">State</label>
+              <input
+                type="text"
+                value={billingForm.state}
+                onChange={(e) => setBillingForm((p) => ({ ...p, state: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">PIN / Zip Code</label>
+              <input
+                type="text"
+                value={billingForm.zipCode}
+                onChange={(e) => setBillingForm((p) => ({ ...p, zipCode: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-muted-foreground mb-1">Country</label>
+              <input
+                type="text"
+                value={billingForm.country}
+                onChange={(e) => setBillingForm((p) => ({ ...p, country: e.target.value }))}
+                className="w-full rounded border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditingBilling(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={savingBilling}>
+              {savingBilling ? "Saving..." : "Save Billing Details"}
+            </Button>
+          </div>
+        </form>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-4 py-2 text-sm">
         {q.invoiceNumber ? (

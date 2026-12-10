@@ -306,15 +306,24 @@ class InternalController
         $now      = date('Y-m-d H:i:s');
         $today    = date('Y-m-d');
         $in7days  = date('Y-m-d H:i:s', strtotime('+7 days'));
-        $in30days = date('Y-m-d H:i:s', strtotime('+30 days'));
+        $in60days = date('Y-m-d H:i:s', strtotime('+60 days'));
 
-        $stats = ['charged' => 0, 'failed' => 0, 'suspended' => 0, 'reminders_30' => 0, 'reminders_7' => 0];
+        $stats = [
+            'charged'      => 0,
+            'failed'       => 0,
+            'suspended'    => 0,
+            'reminders_60' => 0,
+            'reminders_15' => 0,
+            'reminders_10' => 0,
+            'reminders_6'  => 0,
+            'reminders_1'  => 0,
+        ];
 
         Logger::info('[Internal/Renewals] Started at ' . $now);
 
-        if ($today <= '2026-12-30') {
+        if ($today <= '2026-12-31') {
             $stats['paused'] = true;
-            Logger::info('[Internal/Renewals] Automated renewals and reminder emails are paused until after 2026-12-30.');
+            Logger::info('[Internal/Renewals] Automated renewals and reminder emails are paused until after 2026-12-31.');
         } else {
 
         // ── 1. Auto-renew: charge mandates due within 7 days ─────────────────
@@ -328,7 +337,7 @@ class InternalController
                 AND w.mandateId   IS NOT NULL
                 AND w.mandateId   NOT LIKE \'SESSION:%\'
                 AND w.status      = \'ACTIVE\'
-                AND w.renewalDate > \'2026-12-30 23:59:59\'
+                AND w.renewalDate > \'2026-12-31 23:59:59\'
                 AND w.renewalDate <= :in7
                 AND (w.graceExpiry IS NULL OR w.graceExpiry > :now)
                 AND u.deletedAt IS NULL
@@ -501,7 +510,7 @@ class InternalController
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.status = \'ACTIVE\'
-                AND w.renewalDate > \'2026-12-30 23:59:59\'
+                AND w.renewalDate > \'2026-12-31 23:59:59\'
                 AND w.renewalDate <= :now
                 AND u.deletedAt IS NULL
                 AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
@@ -536,61 +545,25 @@ class InternalController
         // All suspensions must be manually reviewed and initiated by an administrator.
         Logger::info('[Internal/Renewals] Automatic suspension in renewal automation is permanently disabled.');
 
-        // ── 3. Reminder emails for manual-renew users ─────────────────────────
-        $manual30 = Database::query(
+        // ── 3. Reminder emails for manual-renew users (60, 15, 10, 6, 1 days) ──
+        $manualReminders = Database::query(
             'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
                FROM `Workspace` w
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.autoRenew = 0
                 AND w.status    = \'ACTIVE\'
-                AND w.renewalDate > \'2026-12-30 23:59:59\'
-                AND w.renewalDate BETWEEN :now AND :in30
+                AND w.renewalDate > \'2026-12-31 23:59:59\'
+                AND w.renewalDate BETWEEN :now AND :in60
                 AND u.deletedAt IS NULL
                 AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
-            [':now' => $now, ':in30' => $in30days]
+            [':now' => $now, ':in60' => $in60days]
         );
 
-        foreach ($manual30 as $ws) {
+        $reminderMilestones = [60, 15, 10, 6, 1];
+        foreach ($manualReminders as $ws) {
             $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-            if ($daysLeft === 30) {
-                $toEmail = SalesEntryService::resolveBillingEmail([
-                    $ws['recoveryEmail'] ?? '',
-                    $ws['email'] ?? '',
-                ]);
-                $renewLink = SITE_URL . '/user/plans';
-                $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
-                if ($toEmail !== '' && class_exists('EmailService')) {
-                    EmailService::sendRenewalPaymentEmail($toEmail, [
-                        'customerName'  => $ws['name'] ?: 'Customer',
-                        'planName'      => $ws['planName'] ?: 'Cloud Storage',
-                        'amount'        => $amount,
-                        'paymentLink'   => $renewLink,
-                        'paymentStatus' => 'PENDING',
-                        'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
-                    ]);
-                    $stats['reminders_30']++;
-                }
-            }
-        }
-
-        $manual7 = Database::query(
-            'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
-               FROM `Workspace` w
-               JOIN `User` u ON u.id = w.userId
-               JOIN `Plan` p ON p.id = w.planId
-              WHERE w.autoRenew = 0
-                AND w.status    = \'ACTIVE\'
-                AND w.renewalDate > \'2026-12-30 23:59:59\'
-                AND w.renewalDate BETWEEN :now AND :in7
-                AND u.deletedAt IS NULL
-                AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
-            [':now' => $now, ':in7' => $in7days]
-        );
-
-        foreach ($manual7 as $ws) {
-            $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-            if ($daysLeft !== 7 && $daysLeft !== 1) {
+            if (!in_array($daysLeft, $reminderMilestones, true)) {
                 continue;
             }
             $toEmail = SalesEntryService::resolveBillingEmail([
@@ -607,12 +580,13 @@ class InternalController
                     'paymentLink'   => $renewLink,
                     'paymentStatus' => 'PENDING',
                     'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+                    'daysLeft'      => $daysLeft,
                 ]);
-                $stats['reminders_7']++;
+                $stats["reminders_{$daysLeft}"]++;
             }
         }
 
-        } // end if ($today > '2026-12-30')
+        } // end if ($today > '2026-12-31')
 
         // ── Phase 4: Hard-delete GWS accounts past their scheduled date ─────
         $pendingGwsDelete = Database::query(
@@ -639,5 +613,32 @@ class InternalController
         header('Content-Type: application/json');
         echo json_encode(['success' => true, 'stats' => $stats, 'ran_at' => $now]);
         exit;
+    }
+
+    /**
+     * GET /api/cron/run-daily-journal
+     * Runs after midnight (IST) for the previous day: posts a Zoho Books journal
+     * if any Zoho Payments Clearing sales occurred, otherwise skips cleanly.
+     */
+    public function runDailyJournal(Request $req): void
+    {
+        $this->authenticate();
+
+        $date = trim((string) ($req->query['date'] ?? ''));
+
+        try {
+            $res = ZohoBooksService::postDailyWebsiteSalesJournal($date);
+            $status = (string) ($res['status'] ?? '');
+            http_response_code($status === 'error' ? 400 : 200);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => $status !== 'error'] + $res, JSON_UNESCAPED_UNICODE);
+            exit;
+        } catch (Throwable $e) {
+            Logger::error('[Internal/DailyJournal] Failed: ' . $e->getMessage());
+            http_response_code(500);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'status' => 'error', 'message' => $e->getMessage()]);
+            exit;
+        }
     }
 }

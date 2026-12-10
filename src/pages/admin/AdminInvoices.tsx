@@ -213,6 +213,7 @@ export default function AdminInvoices() {
     const canEditInvoice = can("invoices", "edit");
     const canDeleteInvoice = can("invoices", "delete");
     const canAttachInvoice = canEditInvoice || Boolean(user?.userRights?.canAttachInvoices);
+    const isSuperOrWebAdmin = ["SUPERADMIN", "ADMIN"].includes(String(user?.role || "").toUpperCase());
     const showActionsCol = canEditInvoice || canDeleteInvoice;
 
     // Master data
@@ -243,6 +244,28 @@ export default function AdminInvoices() {
     });
     const [availableRenewalYears, setAvailableRenewalYears] = useState<string[]>([]);
     const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(Boolean(invUi.defaultGroupByRenewal));
+    const [journalDate, setJournalDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+    const [postingJournal, setPostingJournal] = useState(false);
+
+    const handlePostDailyJournal = async () => {
+        setPostingJournal(true);
+        try {
+            const res = await api.post("/admin/zoho/daily-journal", { date: journalDate });
+            if (res?.status === "created") {
+                toast.success(`Posted Zoho Journal "${res.reference}" (₹${Number(res.total || 0).toFixed(2)}, ${res.count || 0} payments)`);
+            } else if (res?.reason === "already_exists") {
+                toast.info(`Journal "${res.reference}" already exists in Zoho Books.`);
+            } else if (res?.reason === "zero_total") {
+                toast.info(`No Zoho Payments Clearing receipts found for ${journalDate}.`);
+            } else {
+                toast.success("Daily journal check completed.");
+            }
+        } catch (e: any) {
+            toast.error(e?.message || "Failed to post daily journal");
+        } finally {
+            setPostingJournal(false);
+        }
+    };
     const [selectedFilterUser, setSelectedFilterUser] = useState<UserResult | null>(null);
 
     useEffect(() => {
@@ -1059,6 +1082,32 @@ export default function AdminInvoices() {
                         )}
                         Export CSV
                     </Button>
+                    {isSuperOrWebAdmin && (
+                        <div className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5">
+                            <input
+                                type="date"
+                                value={journalDate}
+                                onChange={(e) => setJournalDate(e.target.value)}
+                                className="bg-transparent text-xs outline-none"
+                                title="Sale date for Zoho Books daily journal"
+                            />
+                            <Button
+                                onClick={handlePostDailyJournal}
+                                disabled={postingJournal || !journalDate}
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs gap-1 text-primary hover:bg-primary/10"
+                                title="Post daily Zoho Books journal (Dr Zoho Payments Sales - Unapplied, Cr Zoho Payments Clearing)"
+                            >
+                                {postingJournal ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                )}
+                                Post Journal
+                            </Button>
+                        </div>
+                    )}
                     {canCreateInvoice && (
                         <>
                             <Button

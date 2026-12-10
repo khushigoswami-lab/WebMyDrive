@@ -8,7 +8,7 @@
  * What it does:
  *  1. Charge mandates for workspaces renewing within 7 days (auto-renew users)
  *  2. Suspend workspaces whose grace period has expired
- *  3. Send reminder emails to manual-renew users expiring in 30 and 7 days
+ *  3. Send reminder emails to manual-renew users expiring in 60, 15, 10, 6, and 1 days
  */
 
 declare(strict_types=1);
@@ -33,12 +33,12 @@ require BASE_PATH . '/services/QuotationService.php';
 $now      = date('Y-m-d H:i:s');
 $today    = date('Y-m-d');
 $in7days  = date('Y-m-d H:i:s', strtotime('+7 days'));
-$in30days = date('Y-m-d H:i:s', strtotime('+30 days'));
+$in60days = date('Y-m-d H:i:s', strtotime('+60 days'));
 
 Logger::info('[Cron] process-renewals started at ' . $now);
 
-if ($today <= '2026-12-30') {
-    Logger::info('[Cron] Automated renewals and reminder emails are paused until after 2026-12-30.');
+if ($today <= '2026-12-31') {
+    Logger::info('[Cron] Automated renewals and reminder emails are paused until after 2026-12-31.');
     exit(0);
 }
 
@@ -53,7 +53,7 @@ $autoRenewDue = Database::query(
         AND w.mandateId   IS NOT NULL
         AND w.mandateId   NOT LIKE \'SESSION:%\'
         AND w.status      = \'ACTIVE\'
-        AND w.renewalDate > \'2026-12-30 23:59:59\'
+        AND w.renewalDate > \'2026-12-31 23:59:59\'
         AND w.renewalDate <= :in7
         AND (w.graceExpiry IS NULL OR w.graceExpiry > :now)
         AND u.deletedAt IS NULL
@@ -192,61 +192,25 @@ Logger::info('[Cron] Automatic suspension in renewal automation is permanently d
 
 // ── 3. Reminder emails for manual-renew users ─────────────────────────────────
 // 30-day reminder
-$manual30 = Database::query(
+// ── 3. Send reminder emails for manual-renew users (60, 15, 10, 6, 1 days) ─
+$manualReminders = Database::query(
     'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
        FROM "Workspace" w
        JOIN "User" u ON u.id = w.userId
        JOIN "Plan" p ON p.id = w.planId
       WHERE w.autoRenew = 0
         AND w.status    = \'ACTIVE\'
-        AND w.renewalDate > \'2026-12-30 23:59:59\'
-        AND w.renewalDate BETWEEN :now AND :in30
+        AND w.renewalDate > \'2026-12-31 23:59:59\'
+        AND w.renewalDate BETWEEN :now AND :in60
         AND u.deletedAt IS NULL
         AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
-    [':now' => $now, ':in30' => $in30days]
+    [':now' => $now, ':in60' => $in60days]
 );
 
-foreach ($manual30 as $ws) {
+$reminderMilestones = [60, 15, 10, 6, 1];
+foreach ($manualReminders as $ws) {
     $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-    if ($daysLeft === 30) {
-        $toEmail = SalesEntryService::resolveBillingEmail([
-            $ws['recoveryEmail'] ?? '',
-            $ws['email'] ?? '',
-        ]);
-        $renewLink = (defined('SITE_URL') && SITE_URL !== '' ? rtrim(SITE_URL, '/') : 'https://webmydrive.com') . '/user/plans';
-        $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
-        if ($toEmail !== '') {
-            EmailService::sendRenewalPaymentEmail($toEmail, [
-                'customerName'  => $ws['name'] ?: 'Customer',
-                'planName'      => $ws['planName'] ?: 'Cloud Storage',
-                'amount'        => $amount,
-                'paymentLink'   => $renewLink,
-                'paymentStatus' => 'PENDING',
-                'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
-            ]);
-            Logger::info("[Cron] Sent 30-day renewal reminder to {$toEmail} for workspace={$ws['id']}");
-        }
-    }
-}
-
-// 7-day & 1-day reminders
-$manual7 = Database::query(
-    'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
-       FROM "Workspace" w
-       JOIN "User" u ON u.id = w.userId
-       JOIN "Plan" p ON p.id = w.planId
-      WHERE w.autoRenew = 0
-        AND w.status    = \'ACTIVE\'
-        AND w.renewalDate > \'2026-12-30 23:59:59\'
-        AND w.renewalDate BETWEEN :now AND :in7
-        AND u.deletedAt IS NULL
-        AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
-    [':now' => $now, ':in7' => $in7days]
-);
-
-foreach ($manual7 as $ws) {
-    $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-    if ($daysLeft !== 7 && $daysLeft !== 1) {
+    if (!in_array($daysLeft, $reminderMilestones, true)) {
         continue;
     }
     $toEmail = SalesEntryService::resolveBillingEmail([
@@ -263,6 +227,7 @@ foreach ($manual7 as $ws) {
             'paymentLink'   => $renewLink,
             'paymentStatus' => 'PENDING',
             'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+            'daysLeft'      => $daysLeft,
         ]);
         Logger::info("[Cron] Sent {$daysLeft}-day renewal reminder to {$toEmail} for workspace={$ws['id']}");
     }
@@ -276,7 +241,7 @@ $manualOverdue = Database::query(
        JOIN "Plan" p ON p.id = w.planId
       WHERE w.autoRenew = 0
         AND w.status    = \'ACTIVE\'
-        AND w.renewalDate > \'2026-12-30 23:59:59\'
+        AND w.renewalDate > \'2026-12-31 23:59:59\'
         AND w.renewalDate < :now
         AND u.deletedAt IS NULL
         AND (u.isDisabled IS NULL OR u.isDisabled = 0)',

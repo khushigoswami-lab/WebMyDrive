@@ -8939,5 +8939,36 @@ class AdminController
             Response::error($e->getMessage(), 500);
         }
     }
+
+    /**
+     * POST /api/admin/zoho/daily-journal { date?: "YYYY-MM-DD" }
+     * Manually triggers ZohoBooksService::postDailyWebsiteSalesJournal() for the given date (or yesterday).
+     */
+    public function postDailyZohoJournal(Request $req): void
+    {
+        $body = is_array($req->body) ? $req->body : [];
+        $date = trim((string) ($body['date'] ?? ''));
+
+        try {
+            $res = ZohoBooksService::postDailyWebsiteSalesJournal($date);
+            $status = (string) ($res['status'] ?? '');
+            if ($status === 'error') {
+                Response::error((string) ($res['message'] ?? $res['reason'] ?? 'Failed to post Zoho Books journal'), 400);
+                return;
+            }
+            if ($status === 'created') {
+                AuditService::log(
+                    'ZOHO_DAILY_JOURNAL_POSTED',
+                    (int) ($req->user['userId'] ?? 0),
+                    $req->ip ?? null,
+                    $res
+                );
+            }
+            Response::json(['success' => true] + $res);
+        } catch (Throwable $e) {
+            Logger::error('[AdminController] postDailyZohoJournal failed: ' . $e->getMessage());
+            Response::error($e->getMessage() ?: 'Failed to post daily journal', 500);
+        }
+    }
 }
 

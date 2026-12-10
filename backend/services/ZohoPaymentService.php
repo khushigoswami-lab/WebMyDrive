@@ -134,10 +134,11 @@ class ZohoPaymentService
     }
 
     /**
-     * Fetch a payment session from Zoho and return its status string.
-     * Returns 'paid', 'pending', 'failed', etc. (lowercase Zoho values).
+     * Fetch a payment session from Zoho and return its status + payment_id (if paid).
+     *
+     * @return array{status: string, payment_id: string}
      */
-    public static function getSessionStatus(string $sessionId): string
+    public static function getSessionDetails(string $sessionId): array
     {
         $accountId   = ZOHO_PAYMENTS_ACCOUNT_ID;
         $accessToken = self::getAccessToken();
@@ -159,13 +160,26 @@ class ZohoPaymentService
         curl_close($ch);
 
         if ($curlErr || $httpCode < 200 || $httpCode >= 300) {
-            Logger::warn('[ZohoPayments] getSessionStatus failed HTTP=' . $httpCode . ' err=' . $curlErr);
-            return 'unknown';
+            Logger::warn('[ZohoPayments] getSessionDetails failed HTTP=' . $httpCode . ' err=' . $curlErr);
+            return ['status' => 'unknown', 'payment_id' => ''];
         }
 
         $data = json_decode($response, true);
         $session = $data['payments_session'] ?? $data;
-        return strtolower($session['status'] ?? 'unknown');
+        $paymentId = (string) ($session['payment_id'] ?? ($session['payments'][0]['payment_id'] ?? ''));
+        return [
+            'status'     => strtolower((string) ($session['status'] ?? 'unknown')),
+            'payment_id' => $paymentId,
+        ];
+    }
+
+    /**
+     * Fetch a payment session from Zoho and return its status string.
+     * Returns 'paid', 'pending', 'failed', etc. (lowercase Zoho values).
+     */
+    public static function getSessionStatus(string $sessionId): string
+    {
+        return self::getSessionDetails($sessionId)['status'];
     }
 
     /**

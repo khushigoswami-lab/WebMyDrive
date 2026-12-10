@@ -113,6 +113,7 @@ class QuotationService
             'payRef' => 'VARCHAR(64) NULL',
             'followupCount' => 'INT NOT NULL DEFAULT 0',
             'lastFollowedUpAt' => 'DATETIME NULL',
+            'billingDetails' => 'TEXT NULL',
         ] as $n => $def) {
             if (!Database::queryOne("SHOW COLUMNS FROM `quotations` LIKE '{$n}'")) {
                 Database::execute("ALTER TABLE `quotations` ADD COLUMN `{$n}` {$def}");
@@ -688,6 +689,7 @@ class QuotationService
             $sumTot = 0.0;
             $sumDisc = 0.0;
             $email = self::canonicalBillingEmail($u);
+            $wsAccountEmail = trim((string) ($u['email'] ?? '')) ?: $email;
             $anchorMd = self::resolveAnchorMonthDay($userId);
 
             foreach ($items as $it) {
@@ -722,7 +724,7 @@ class QuotationService
 
                 $desc = trim((string) ($it['description'] ?? ''));
                 if ($desc === '') {
-                    $desc = self::formatGapDescription($email, $py, $anchorMd, $itemPlan);
+                    $desc = self::formatGapDescription($wsAccountEmail, $py, $anchorMd, $itemPlan);
                 }
                 $qty = (isset($it['quantity']) && $it['quantity'] !== '' && $it['quantity'] !== null)
                     ? max(0.01, (float) $it['quantity'])
@@ -1310,9 +1312,22 @@ class QuotationService
             throw new RuntimeException('Could not record the order: ' . $e->getMessage());
         }
 
-        $email = self::canonicalBillingEmail($user);
+        $savedBd = !empty($q['billingDetails']) ? (json_decode((string) $q['billingDetails'], true) ?: []) : [];
+        if (!is_array($savedBd)) {
+            $savedBd = [];
+        }
+        $hasCustomBilling = !empty($savedBd['name']) || !empty($savedBd['companyName']) || !empty($savedBd['gstNumber']);
+
+        $email = (!empty($savedBd['email']) && filter_var((string) $savedBd['email'], FILTER_VALIDATE_EMAIL))
+            ? trim((string) $savedBd['email'])
+            : self::canonicalBillingEmail($user);
         $custName = ZohoFlowHelper::resolveCustomerName(
-            [(string) ($user['companyName'] ?? ''), (string) ($user['name'] ?? '')],
+            [
+                (string) ($savedBd['name'] ?? ''),
+                (string) ($savedBd['companyName'] ?? ''),
+                (string) ($user['name'] ?? ''),
+                (string) ($user['companyName'] ?? ''),
+            ],
             $email
         );
         // Pull company/GST/billing address from latest completed checkout if available (same as onboarding)
@@ -1321,10 +1336,21 @@ class QuotationService
             [':u' => $userId]
         );
         $coMeta = !empty($lastCheckout['checkoutMeta']) ? (json_decode((string) $lastCheckout['checkoutMeta'], true) ?: []) : [];
-        $companyName = (string) (($user['companyName'] ?? '') ?: ($coMeta['companyName'] ?? ''));
-        $gstNumber   = (string) ($coMeta['gstNumber'] ?? '');
-        $billingAddr = is_array($coMeta['billingAddress'] ?? null) ? $coMeta['billingAddress'] : [];
-        $custPhone   = (string) (($user['phone'] ?? '') ?: ($lastCheckout['customerPhone'] ?? ''));
+        $companyName = $hasCustomBilling
+            ? trim((string) ($savedBd['companyName'] ?? ''))
+            : (string) (($user['companyName'] ?? '') ?: ($coMeta['companyName'] ?? ''));
+        $gstNumber = trim((string) (($savedBd['gstNumber'] ?? '') ?: ($coMeta['gstNumber'] ?? '')));
+        $savedAddrHasAny = !empty($savedBd['address']) || !empty($savedBd['city']) || !empty($savedBd['state']) || !empty($savedBd['zipCode']);
+        $billingAddr = $savedAddrHasAny
+            ? [
+                'address' => trim((string) ($savedBd['address'] ?? '')),
+                'city'    => trim((string) ($savedBd['city'] ?? '')),
+                'state'   => trim((string) ($savedBd['state'] ?? '')),
+                'zipCode' => trim((string) ($savedBd['zipCode'] ?? '')),
+                'country' => trim((string) ($savedBd['country'] ?? 'India')) ?: 'India',
+            ]
+            : (is_array($coMeta['billingAddress'] ?? null) ? $coMeta['billingAddress'] : []);
+        $custPhone   = trim((string) (($savedBd['phone'] ?? '') ?: ($user['phone'] ?? '') ?: ($lastCheckout['customerPhone'] ?? '')));
 
         $first = $items[0];
         $rate0 = (float) ($first['rate'] ?? 0) ?: (float) $first['baseAmount'];
@@ -1399,7 +1425,7 @@ class QuotationService
                     && (!$creatorRequired || !SalesEntryService::isSimulatedCreatorId($salesEntry['creatorRecordId'] ?? null));
                 if ($booksReady) {
                     $seDetails = !empty($salesEntry['details']) ? (json_decode((string) $salesEntry['details'], true) ?: []) : [];
-                    $booksCustomerId = (string) ($seDetails['booksCustomerId'] ?? '');
+                    $booksCustomerId = $hasCustomBilling ? '' : (string) ($seDetails['booksCustomerId'] ?? '');
                 } else {
                     Logger::error("[Quotation] Zoho Books skipped for order {$orderId}: SalesEntry not ready");
                 }
@@ -1428,6 +1454,7 @@ class QuotationService
                                 'items' => [$booksItems[$idx]],
                                 'invoiceNumber' => $itemInvNo, 'referenceNumber' => $reference . '-' . ($idx + 1), 'orderId' => $orderId,
                                 'dueDate' => date('Y-m-d'), 'markPaid' => true, 'paymentId' => $paymentId,
+                                'customBilling' => $hasCustomBilling,
                             ]);
                             if (!empty($res['invoice_number'])) {
                                 $itemInvNo = (string) $res['invoice_number'];
@@ -1490,6 +1517,7 @@ class QuotationService
                             'planRate' => $rate0, 'baseAmount' => $total, 'items' => $booksItems,
                             'invoiceNumber' => $invoiceNo, 'referenceNumber' => $reference, 'orderId' => $orderId,
                             'dueDate' => date('Y-m-d'), 'markPaid' => true, 'paymentId' => $paymentId,
+                            'customBilling' => $hasCustomBilling,
                         ]);
                         if (!empty($res['invoice_number'])) {
                             $invoiceNo = (string) $res['invoice_number'];
@@ -1582,6 +1610,13 @@ class QuotationService
         } catch (Throwable $e) {
             Logger::warn('[Quotation] Zoho PDF fetch failed, using local fallback: ' . $e->getMessage());
         }
+        if (!$pdf && defined('ZOHO_BOOKS_SYNC_ENABLED') && ZOHO_BOOKS_SYNC_ENABLED) {
+            try {
+                $pdf = self::syncMissingPaidZohoInvoice($q, $inv);
+            } catch (Throwable $e) {
+                Logger::warn('[Quotation] Zoho invoice auto-sync failed: ' . $e->getMessage());
+            }
+        }
         if (!$pdf) {
             $pdf = InvoicePdfGenerator::generate([
                 'invoiceNumber' => $invNo,
@@ -1601,6 +1636,117 @@ class QuotationService
             ]);
         }
         return ['invoiceNumber' => $invNo, 'pdf' => $pdf];
+    }
+
+    /**
+     * Create & mark-paid a missing Zoho Books invoice for an already-PAID quotation (e.g. after a transient Zoho Books error).
+     */
+    private static function syncMissingPaidZohoInvoice(array $q, array $inv): ?string
+    {
+        $quoteId = (int) ($q['id'] ?? 0);
+        $userId  = (int) ($q['userId'] ?? 0);
+        $orderId = (int) ($inv['orderId'] ?? 0);
+        $invNo   = (string) ($inv['invoiceNumber'] ?? '');
+        if ($quoteId <= 0 || $userId <= 0 || $orderId <= 0 || $invNo === '' || !str_starts_with($invNo, 'INV-')) {
+            return null;
+        }
+        $items = self::items($quoteId);
+        if (empty($items)) {
+            return null;
+        }
+        $user = Database::queryOne('SELECT * FROM `User` WHERE id = :id', [':id' => $userId]) ?: [];
+        $order = Database::queryOne('SELECT paymentId, gatewayTxId FROM `Order` WHERE id = :id', [':id' => $orderId]) ?: [];
+        $paymentId = (string) ($order['paymentId'] ?? '');
+        $reference = (string) (($order['gatewayTxId'] ?? '') ?: ('WMD-QPAY-' . $quoteId));
+
+        $savedBd = !empty($q['billingDetails']) ? (json_decode((string) $q['billingDetails'], true) ?: []) : [];
+        if (!is_array($savedBd)) {
+            $savedBd = [];
+        }
+        $hasCustomBilling = !empty($savedBd['name']) || !empty($savedBd['companyName']) || !empty($savedBd['gstNumber']);
+        $email = (!empty($savedBd['email']) && filter_var((string) $savedBd['email'], FILTER_VALIDATE_EMAIL))
+            ? trim((string) $savedBd['email'])
+            : self::canonicalBillingEmail($user);
+        $custName = ZohoFlowHelper::resolveCustomerName(
+            [
+                (string) ($savedBd['name'] ?? ''),
+                (string) ($savedBd['companyName'] ?? ''),
+                (string) ($user['name'] ?? ''),
+                (string) ($user['companyName'] ?? ''),
+            ],
+            $email
+        );
+        $companyName = $hasCustomBilling
+            ? trim((string) ($savedBd['companyName'] ?? ''))
+            : (string) ($user['companyName'] ?? '');
+        $gstNumber = trim((string) ($savedBd['gstNumber'] ?? ''));
+        $savedAddrHasAny = !empty($savedBd['address']) || !empty($savedBd['city']) || !empty($savedBd['state']) || !empty($savedBd['zipCode']);
+        $billingAddr = $savedAddrHasAny ? [
+            'address' => trim((string) ($savedBd['address'] ?? '')),
+            'city'    => trim((string) ($savedBd['city'] ?? '')),
+            'state'   => trim((string) ($savedBd['state'] ?? '')),
+            'zipCode' => trim((string) ($savedBd['zipCode'] ?? '')),
+            'country' => trim((string) ($savedBd['country'] ?? 'India')) ?: 'India',
+        ] : [];
+        $custPhone = trim((string) (($savedBd['phone'] ?? '') ?: ($user['phone'] ?? '')));
+
+        $anchorMd = self::resolveAnchorMonthDay($userId);
+        $wsUsername = (string) (($user['email'] ?? '') ?: $email);
+        $booksItems = [];
+        $lastRenewal = null;
+        foreach ($items as $it) {
+            $r = (float) ($it['rate'] ?? 0) ?: (float) $it['baseAmount'];
+            $dp = (float) ($it['discountPercent'] ?? 0);
+            $da = ($it['discountAmount'] !== null && $it['discountAmount'] !== '') ? (float) $it['discountAmount'] : round($r * $dp / 100, 2);
+            $rDate = ($q['kind'] === self::KIND_RENEWAL && !empty($q['renewalDate']))
+                ? date('Y-m-d', strtotime('+1 year', strtotime((string) $q['renewalDate'])))
+                : (($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['renewalDate'] : null);
+            if ($rDate !== null) {
+                $lastRenewal = $rDate;
+            }
+            $startStr = ($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['startDate'] : date('Y-m-d');
+            $endStr   = $rDate ?: date('Y-m-d', strtotime('+1 year'));
+            $booksItems[] = [
+                'planName' => trim((string) ($it['planName'] ?? '')) ?: (string) ($q['planName'] ?? 'Cloud Storage'),
+                'description' => "Username: {$wsUsername}\nActivation Date: " . date('d-M-Y', strtotime($startStr))
+                    . "\nRenewal Type: Yearly\nNext Renewal Date: " . date('d-M-Y', strtotime($endStr)),
+                'planRate' => $r,
+                'quantity' => (float) ($it['quantity'] ?? 1) ?: 1,
+                'discountPercent' => $dp / 100,
+                'discountAmount' => $da,
+            ];
+        }
+
+        $res = ZohoBooksService::createAndSendInvoice([
+            'planName' => (string) ($q['planName'] ?? 'Cloud Storage'),
+            'username' => $wsUsername,
+            'customerName' => $custName,
+            'customerEmail' => $email,
+            'customerPhone' => $custPhone,
+            'companyName' => $companyName,
+            'gstNumber' => $gstNumber,
+            'billingAddress' => $billingAddr,
+            'booksCustomerId' => '',
+            'billingPeriod' => 'yearly',
+            'activationDate' => (string) ($inv['invoiceDate'] ?? date('Y-m-d')),
+            'renewalDate' => $lastRenewal,
+            'planRate' => (float) ($items[0]['rate'] ?? 0) ?: (float) ($items[0]['baseAmount'] ?? 0),
+            'baseAmount' => (float) $q['totalAmount'],
+            'items' => $booksItems,
+            'invoiceNumber' => $invNo,
+            'referenceNumber' => $reference,
+            'orderId' => $orderId,
+            'dueDate' => (string) ($inv['invoiceDate'] ?? date('Y-m-d')),
+            'markPaid' => true,
+            'paymentId' => $paymentId,
+            'customBilling' => true,
+        ]);
+        $booksInvId = (string) ($res['invoice_id'] ?? '');
+        if ($booksInvId !== '') {
+            SalesEntryService::linkBooksInvoice($orderId, $invNo, $booksInvId);
+            return ZohoBooksService::getPdfByInvoiceId($booksInvId);
+        }
+        return null;
     }
 
     /** After payment the customer is told their invoice is ready (also downloadable in the portal). */

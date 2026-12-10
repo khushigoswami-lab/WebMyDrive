@@ -365,11 +365,18 @@ class QuotationController
             ], static fn($v) => $v !== '')));
             $localPhone = trim((string) (($uRow['recoveryPhone'] ?? '') ?: ($uRow['phone'] ?? '') ?: ($lastCheckout['customerPhone'] ?? '')));
             $localGst   = trim((string) ($coMeta['gstNumber'] ?? ''));
-            $localName  = trim((string) (($q['companyName'] ?? '') ?: ($q['userName'] ?? '') ?: ($coMeta['companyName'] ?? '') ?: $billingEmail));
+            $localName  = trim((string) (($q['userName'] ?? '') ?: ($uRow['name'] ?? '') ?: ($q['companyName'] ?? '') ?: ($coMeta['companyName'] ?? '') ?: $billingEmail));
+
+            $savedBd = !empty($q['billingDetails']) ? (json_decode((string) $q['billingDetails'], true) ?: []) : [];
+            if (!is_array($savedBd)) {
+                $savedBd = [];
+            }
+            $hasSavedBd = !empty($savedBd['name']) || !empty($savedBd['companyName']) || !empty($savedBd['address']);
 
             $zohoDetails = null;
             if (
-                class_exists('ZohoBooksService')
+                !$hasSavedBd
+                && class_exists('ZohoBooksService')
                 && $booksCustomerId !== ''
                 && ($localAddrStr === '' || $localGst === '')
             ) {
@@ -378,12 +385,51 @@ class QuotationController
                 ]);
             }
             $customerDetails = [
-                'name'        => ($zohoDetails['name'] ?? '') ?: $localName,
+                'name'        => $localName ?: ($zohoDetails['name'] ?? ''),
                 'contactName' => trim((string) ($q['userName'] ?? '')),
                 'address'     => ($zohoDetails['address'] ?? '') ?: $localAddrStr,
                 'gstNumber'   => ($zohoDetails['gstNumber'] ?? '') ?: $localGst,
                 'email'       => ($zohoDetails['email'] ?? '') ?: $billingEmail,
                 'phone'       => ($zohoDetails['phone'] ?? '') ?: $localPhone,
+            ];
+            if (!empty($savedBd)) {
+                $savedName = trim((string) ($savedBd['name'] ?? ''));
+                $savedComp = trim((string) ($savedBd['companyName'] ?? ''));
+                if ($savedName !== '' || $savedComp !== '') {
+                    $customerDetails['name']        = $savedName !== '' ? $savedName : $savedComp;
+                    $customerDetails['contactName'] = $savedName !== '' ? $savedName : $savedComp;
+                }
+                if (!empty($savedBd['email'])) {
+                    $customerDetails['email'] = trim((string) $savedBd['email']);
+                }
+                if (!empty($savedBd['phone'])) {
+                    $customerDetails['phone'] = trim((string) $savedBd['phone']);
+                }
+                if (array_key_exists('gstNumber', $savedBd)) {
+                    $customerDetails['gstNumber'] = trim((string) $savedBd['gstNumber']);
+                }
+                $savedAddrStr = implode(', ', array_values(array_filter([
+                    trim((string) ($savedBd['address'] ?? '')),
+                    trim((string) ($savedBd['city'] ?? '')),
+                    trim((string) ($savedBd['state'] ?? '')),
+                    trim((string) ($savedBd['zipCode'] ?? '')),
+                    trim((string) ($savedBd['country'] ?? '')),
+                ], static fn($v) => $v !== '')));
+                if ($savedAddrStr !== '') {
+                    $customerDetails['address'] = $savedAddrStr;
+                }
+            }
+            $customerDetails['fields'] = [
+                'name'        => trim((string) ($savedBd['name'] ?? $customerDetails['name'] ?? '')),
+                'companyName' => trim((string) ($savedBd['companyName'] ?? '')),
+                'email'       => trim((string) ($savedBd['email'] ?? $customerDetails['email'] ?? '')),
+                'phone'       => trim((string) ($savedBd['phone'] ?? $customerDetails['phone'] ?? '')),
+                'gstNumber'   => trim((string) ($savedBd['gstNumber'] ?? $customerDetails['gstNumber'] ?? '')),
+                'address'     => trim((string) ($savedBd['address'] ?? (($localAddr['address'] ?? '') ?: ($customerDetails['address'] ?? '')))),
+                'city'        => trim((string) ($savedBd['city'] ?? ($localAddr['city'] ?? ''))),
+                'state'       => trim((string) ($savedBd['state'] ?? ($localAddr['state'] ?? ''))),
+                'zipCode'     => trim((string) ($savedBd['zipCode'] ?? ($localAddr['zipCode'] ?? ($localAddr['zip'] ?? '')))),
+                'country'     => trim((string) ($savedBd['country'] ?? ($localAddr['country'] ?? 'India'))) ?: 'India',
             ];
         } catch (Throwable $e) {
             Logger::warn('[QuotationController::publicView] customerDetails lookup failed: ' . $e->getMessage());
@@ -438,13 +484,18 @@ class QuotationController
                 : null,
             'createdAt'   => $q['createdAt'],
             'expiresAt'   => $q['expiresAt'] ?? null,
-            'items'       => array_map(static function ($i) use ($q, $anchorMd, $nextRenewalDate) {
+            'items'       => array_map(static function ($i) use ($q, $anchorMd, $nextRenewalDate, $billingEmail) {
                 $itemNextRenewal = ($i['periodYear'] !== null && $i['periodYear'] !== '')
                     ? (((int) $i['periodYear'] + 1) . '-' . $anchorMd)
                     : $nextRenewalDate;
+                $desc = (string) ($i['description'] ?? '');
+                $wsEmail = trim((string) ($q['userEmail'] ?? ''));
+                if ($wsEmail !== '' && $billingEmail !== '' && strcasecmp($wsEmail, $billingEmail) !== 0) {
+                    $desc = str_ireplace($billingEmail, $wsEmail, $desc);
+                }
                 return [
                     'planName' => $i['planName'] ?? $q['planName'],
-                    'description' => $i['description'], 'periodYear' => $i['periodYear'],
+                    'description' => $desc, 'periodYear' => $i['periodYear'],
                     'nextRenewalDate' => $itemNextRenewal,
                     'quantity' => $i['quantity'], 'rate' => $i['rate'],
                     'discountPercent' => $i['discountPercent'], 'discountAmount' => $i['discountAmount'], 'baseAmount' => $i['baseAmount'],
@@ -459,6 +510,43 @@ class QuotationController
     {
         $q = self::loadByToken((string) ($req->params['token'] ?? ''));
         Response::json(self::publicView($q));
+    }
+
+    /** POST /api/public/quotations/:token/billing-details — customer edits billing details before paying. */
+    public function publicSaveBillingDetails(Request $req): void
+    {
+        $q = self::loadByToken((string) ($req->params['token'] ?? ''));
+        if ($q['status'] === 'PAID') {
+            Response::error('This quotation is already paid.', 409);
+        }
+        $body = is_array($req->body) ? $req->body : [];
+        $name = trim((string) ($body['name'] ?? ''));
+        $companyName = trim((string) ($body['companyName'] ?? ''));
+        if ($name === '' && $companyName === '') {
+            Response::error('Billing name is required.', 400);
+        }
+        $email = trim((string) ($body['email'] ?? ''));
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Please enter a valid email address.', 400);
+        }
+        $payload = [
+            'name'        => substr($name, 0, 150),
+            'companyName' => substr($companyName, 0, 150),
+            'email'       => substr($email, 0, 150),
+            'phone'       => substr(trim((string) ($body['phone'] ?? '')), 0, 30),
+            'gstNumber'   => substr(strtoupper(trim((string) ($body['gstNumber'] ?? ''))), 0, 20),
+            'address'     => substr(trim((string) ($body['address'] ?? '')), 0, 255),
+            'city'        => substr(trim((string) ($body['city'] ?? '')), 0, 100),
+            'state'       => substr(trim((string) ($body['state'] ?? '')), 0, 100),
+            'zipCode'     => substr(trim((string) ($body['zipCode'] ?? '')), 0, 20),
+            'country'     => substr(trim((string) ($body['country'] ?? 'India')) ?: 'India', 0, 80),
+        ];
+        Database::execute(
+            'UPDATE `quotations` SET billingDetails = :bd WHERE id = :id',
+            [':bd' => json_encode($payload, JSON_UNESCAPED_UNICODE), ':id' => (int) $q['id']]
+        );
+        $fresh = self::loadByToken((string) $q['token']);
+        Response::json(['success' => true] + self::publicView($fresh));
     }
 
     /** POST /api/public/quotations/:token/accept */
@@ -550,10 +638,12 @@ class QuotationController
 
         if ($status !== 'PAID' && !empty($q['paymentsSessionId'])) {
             try {
-                $zohoStatus = ZohoPaymentService::getSessionStatus((string) $q['paymentsSessionId']);
-                Logger::info("[Quotation] Zoho session {$q['paymentsSessionId']} status={$zohoStatus} quoteId={$q['id']}");
+                $details = ZohoPaymentService::getSessionDetails((string) $q['paymentsSessionId']);
+                $zohoStatus = $details['status'];
+                Logger::info("[Quotation] Zoho session {$q['paymentsSessionId']} status={$zohoStatus} paymentId={$details['payment_id']} quoteId={$q['id']}");
                 if (in_array($zohoStatus, ['paid', 'succeeded', 'success', 'completed'], true)) {
-                    QuotationService::finalizePaid((int) $q['id'], 'ZOHO-DIRECT-' . time());
+                    $resolvedPayId = $details['payment_id'] !== '' ? $details['payment_id'] : ('ZOHO-DIRECT-' . time());
+                    QuotationService::finalizePaid((int) $q['id'], $resolvedPayId);
                     $fresh = Database::queryOne('SELECT status FROM `quotations` WHERE id = :id', [':id' => (int) $q['id']]);
                     $status = (string) ($fresh['status'] ?? $status);
                 }

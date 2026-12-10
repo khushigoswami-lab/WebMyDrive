@@ -219,6 +219,7 @@ $router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, '
 $router->post('/api/admin/fix-wealthone-separation',  [AdminController::class, 'fixWealthoneSeparation'], $adminOnly);
 $router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
 $router->post('/api/admin/invoices/:id/void-draft',   [AdminController::class, 'voidInvoice'],     $adminOnly);
+$router->post('/api/admin/zoho/daily-journal',        [AdminController::class, 'postDailyZohoJournal'], $adminOnly);
 $router->post('/api/admin/users/:id/backup-codes',    [AdminController::class, 'generateUserBackupCodes'], $adminOnly);
 $router->get('/api/admin/users/:id/backup-codes',     [AdminController::class, 'getUserBackupCodes'],      $adminOnly);
 $router->get('/api/admin/users/:id/drive-trash',      [AdminController::class, 'getUserDriveTrash'],       $adminOnly);
@@ -367,12 +368,14 @@ $router->patch('/api/admin/distributor-payouts/:id', [DistributorController::cla
 $router->get('/api/admin/distributor-payouts/:id/invoice', [DistributorController::class, 'adminDownloadInvoice'], $adminOnly);
 
 // ── Internal (called by GitHub Actions cron — token-authenticated, no JWT) ────
-$router->get('/api/cron/run-migration', [InternalController::class, 'runMigration']);
-$router->get('/api/cron/run-renewals',  [InternalController::class, 'runRenewals']);
+$router->get('/api/cron/run-migration',     [InternalController::class, 'runMigration']);
+$router->get('/api/cron/run-renewals',      [InternalController::class, 'runRenewals']);
+$router->get('/api/cron/run-daily-journal', [InternalController::class, 'runDailyJournal']);
 
 // ── Invoices ──────────────────────────────────────────────────────────────────
 $router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);
 $router->get('/api/public/quotations/:token',              [QuotationController::class, 'publicShow'],     [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->post('/api/public/quotations/:token/billing-details', [QuotationController::class, 'publicSaveBillingDetails'], [RateLimiter::limit('QUOTE_PUBLIC', 60, 300)]);
 $router->post('/api/public/quotations/:token/accept',      [QuotationController::class, 'publicAccept'],   [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
 $router->post('/api/public/quotations/:token/pay-session', [QuotationController::class, 'publicPaySession'], [RateLimiter::limit('QUOTE_PAY', 30, 300)]);
 $router->get('/api/public/quotations/:token/pay-status',   [QuotationController::class, 'publicPayStatus'], [RateLimiter::limit('QUOTE_PUBLIC', 240, 300)]);
