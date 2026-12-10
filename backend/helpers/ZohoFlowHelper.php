@@ -144,4 +144,60 @@ class ZohoFlowHelper
 
         return 0.0;
     }
+
+    /**
+     * Default yearly renewal/subscription discount rate by plan name.
+     * Enterprise Plus has no discount (0%).
+     */
+    public static function defaultYearlyPlanDiscountPercent(string $planName): float
+    {
+        $p = strtolower(trim($planName));
+        if ($p === '' || str_contains($p, 'enterprise plus')) {
+            return 0.0;
+        }
+        if (str_contains($p, 'enterprise') || str_contains($p, 'premium')) {
+            return 40.0;
+        }
+        if (str_contains($p, 'pro')) {
+            return 20.0;
+        }
+        if (str_contains($p, 'basic')) {
+            return 10.0;
+        }
+        return 0.0;
+    }
+
+    /**
+     * Resolve actual discountPercent, discountAmount, and pre-discount rate.
+     * Never fabricates a discount when planRate <= netBase and no explicit discount was given.
+     *
+     * @return array{discountPercent: float, discountAmount: float, rate: float}
+     */
+    public static function resolveInvoiceDiscountFields(
+        string $planName,
+        float $netBase,
+        mixed $rawDiscountPercent = null,
+        float $discountAmount = 0.0,
+        float $planRate = 0.0,
+        string $billingPeriod = 'yearly'
+    ): array {
+        $rate = $planRate > 0 ? $planRate : $netBase;
+        $dp = self::normalizeDiscountPercent($rawDiscountPercent, $discountAmount, $rate);
+        $da = $discountAmount;
+
+        if ($dp <= 0 && $da <= 0 && $rate > $netBase + 0.05 && $netBase > 0) {
+            $da = round($rate - $netBase, 2);
+            $dp = round(($da / $rate) * 100, 2);
+        } elseif ($dp > 0 && $da <= 0 && $rate > 0) {
+            $da = round($rate * ($dp / 100), 2);
+        } elseif ($da > 0 && $dp <= 0 && $rate > 0) {
+            $dp = round(($da / $rate) * 100, 2);
+        }
+
+        return [
+            'discountPercent' => round($dp, 2),
+            'discountAmount'  => round($da, 2),
+            'rate'            => round($rate, 2),
+        ];
+    }
 }

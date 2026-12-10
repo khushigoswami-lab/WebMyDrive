@@ -236,7 +236,7 @@ export default function QuotePublic() {
               alt="WebMyDrive"
               className="h-11 w-11 object-contain rounded-lg bg-white p-1 shadow-sm shrink-0"
             />
-            <div className="font-semibold text-base sm:text-lg">WebMyDrive — Renewal Payment</div>
+            <div className="font-semibold text-base sm:text-lg">WebMyDrive - Renewal Payment</div>
           </div>
           {q?.status === "PAID" && (
             <span className="text-xs font-semibold bg-emerald-500 text-white px-2.5 py-0.5 rounded-full">
@@ -449,20 +449,37 @@ export default function QuotePublic() {
         </div>
       </div>
 
-      {q.nextRenewalPricing && q.nextRenewalPricing.baseAmount > 0 && (
-        <div className="text-xs text-slate-700 dark:text-slate-200 bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-md px-3.5 py-2.5">
-          <span className="font-semibold text-blue-900 dark:text-blue-200">Next Renewal Pricing:</span>{" "}
-          Based on your current storage usage (<strong>{q.nextRenewalPricing.storageLabel}</strong>), you fall under{" "}
-          <strong>
-            {q.nextRenewalPricing.planName} ({q.nextRenewalPricing.capacityLabel})
-          </strong>{" "}
-          — your next renewal payable will be{" "}
-          <strong>
-            ₹{Number(q.nextRenewalPricing.baseAmount).toLocaleString("en-IN", { maximumFractionDigits: 0 })} + GST/yr
-          </strong>{" "}
-          ({inr(q.nextRenewalPricing.totalAmount)} incl. GST) as per current website pricing.
-        </div>
-      )}
+      {q.nextRenewalPricing && q.nextRenewalPricing.baseAmount > 0 && (() => {
+        const pName = (q.nextRenewalPricing.planName || "").toLowerCase();
+        const cap = (q.nextRenewalPricing.capacityLabel || "").toLowerCase();
+        let discountPct: number | null = null;
+        if (!pName.includes("enterprise plus")) {
+          if (pName.includes("enterprise") || cap.includes("100 tb")) {
+            discountPct = 40;
+          } else if (pName.includes("premium") || cap.includes("50 tb")) {
+            discountPct = 40;
+          } else if (pName.includes("pro") || cap.includes("5 tb")) {
+            discountPct = 20;
+          } else if (pName.includes("basic") || cap.includes("500 gb")) {
+            discountPct = 10;
+          }
+        }
+        return (
+          <div className="text-xs text-slate-700 dark:text-slate-200 bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-md px-3.5 py-2.5">
+            <span className="font-semibold text-blue-900 dark:text-blue-200">Next Renewal Pricing:</span>{" "}
+            Based on your current storage usage (<strong>{q.nextRenewalPricing.storageLabel}</strong>), you fall under{" "}
+            <strong>
+              {q.nextRenewalPricing.planName} ({q.nextRenewalPricing.capacityLabel})
+              {discountPct !== null ? ` (${discountPct}% Discount)` : ""}
+            </strong>{" "}
+            - your next renewal payable will be{" "}
+            <strong>
+              ₹{Number(q.nextRenewalPricing.baseAmount).toLocaleString("en-IN", { maximumFractionDigits: 0 })} + GST/yr
+            </strong>{" "}
+            ({inr(q.nextRenewalPricing.totalAmount)} incl. GST) as per current website pricing.
+          </div>
+        );
+      })()}
 
       {expires && (
         <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-md px-3 py-2">

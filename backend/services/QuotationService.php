@@ -1437,6 +1437,14 @@ class QuotationService
                             Logger::error("[Quotation] Zoho Books separate invoice failed for order {$orderId} item {$idx}: " . $e->getMessage());
                         }
                     }
+                    $discFields = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                        $itemPlan,
+                        (float) $it['baseAmount'],
+                        $it['discountPercent'] ?? null,
+                        (float) ($it['discountAmount'] ?? 0),
+                        (float) ($it['rate'] ?? 0),
+                        'yearly'
+                    );
                     $rid = Database::insert(
                         "INSERT INTO `invoices`
                            (userId, orderId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
@@ -1450,8 +1458,8 @@ class QuotationService
                             ':idate' => date('Y-m-d'), ':pdate' => date('Y-m-d'), ':rdate' => $itemRenewal,
                             ':plan' => $itemPlan, ':it' => (string) $it['description'],
                             ':b' => $it['baseAmount'], ':g' => $it['gstAmount'], ':t' => $it['totalAmount'],
-                            ':dp' => $it['discountPercent'] ?? 0, ':qty' => $it['quantity'] ?? null, ':rate' => $it['rate'] ?? null,
-                            ':da' => $it['discountAmount'] ?? null, ':tr' => $it['gstPercent'] ?? null,
+                            ':dp' => $discFields['discountPercent'], ':qty' => $it['quantity'] ?? null, ':rate' => $discFields['rate'],
+                            ':da' => $discFields['discountAmount'], ':tr' => $it['gstPercent'] ?? null,
                             ':notes' => 'Quotation ' . $q['quoteNumber'] . ($paymentId !== '' ? ' | Payment ' . $paymentId : ''),
                             ':qid' => $quoteId, ':n1' => $now, ':n2' => $now,
                         ]
@@ -1496,6 +1504,14 @@ class QuotationService
                 // SAME invoice number and told apart by renewalDate — the same convention the CSV import already uses.
                 foreach ($items as $it) {
                     $itemPlan = trim((string) ($it['planName'] ?? '')) ?: $planName;
+                    $discFields = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                        $itemPlan,
+                        (float) $it['baseAmount'],
+                        $it['discountPercent'] ?? null,
+                        (float) ($it['discountAmount'] ?? 0),
+                        (float) ($it['rate'] ?? 0),
+                        'yearly'
+                    );
                     $rid = Database::insert(
                         "INSERT INTO `invoices`
                            (userId, orderId, invoiceNumber, invoiceDate, paymentDate, renewalDate, planName, itemDetails,
@@ -1509,8 +1525,8 @@ class QuotationService
                             ':idate' => date('Y-m-d'), ':pdate' => date('Y-m-d'), ':rdate' => $renewalFor($it),
                             ':plan' => $itemPlan, ':it' => (string) $it['description'],
                             ':b' => $it['baseAmount'], ':g' => $it['gstAmount'], ':t' => $it['totalAmount'],
-                            ':dp' => $it['discountPercent'] ?? 0, ':qty' => $it['quantity'] ?? null, ':rate' => $it['rate'] ?? null,
-                            ':da' => $it['discountAmount'] ?? null, ':tr' => $it['gstPercent'] ?? null,
+                            ':dp' => $discFields['discountPercent'], ':qty' => $it['quantity'] ?? null, ':rate' => $discFields['rate'],
+                            ':da' => $discFields['discountAmount'], ':tr' => $it['gstPercent'] ?? null,
                             ':notes' => 'Quotation ' . $q['quoteNumber'] . ($paymentId !== '' ? ' | Payment ' . $paymentId : ''),
                             ':qid' => $quoteId, ':n1' => $now, ':n2' => $now,
                         ]

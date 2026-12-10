@@ -312,9 +312,14 @@ class InternalController
 
         Logger::info('[Internal/Renewals] Started at ' . $now);
 
+        if ($today <= '2026-12-30') {
+            $stats['paused'] = true;
+            Logger::info('[Internal/Renewals] Automated renewals and reminder emails are paused until after 2026-12-30.');
+        } else {
+
         // ── 1. Auto-renew: charge mandates due within 7 days ─────────────────
         $autoRenewDue = Database::query(
-            'SELECT w.*, u.email, u.name, p.name AS planName, p.price AS planPrice,
+            'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice,
                     p.monthlyPrice, p.priceQuarterlyINR, p.id AS planId
                FROM `Workspace` w
                JOIN `User`      u ON u.id = w.userId
@@ -323,8 +328,11 @@ class InternalController
                 AND w.mandateId   IS NOT NULL
                 AND w.mandateId   NOT LIKE \'SESSION:%\'
                 AND w.status      = \'ACTIVE\'
+                AND w.renewalDate > \'2026-12-30 23:59:59\'
                 AND w.renewalDate <= :in7
-                AND (w.graceExpiry IS NULL OR w.graceExpiry > :now)',
+                AND (w.graceExpiry IS NULL OR w.graceExpiry > :now)
+                AND u.deletedAt IS NULL
+                AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
             [':in7' => $in7days, ':now' => $now]
         );
 
@@ -402,21 +410,34 @@ class InternalController
                         'invoiceNumber'   => ZohoBooksService::allocateNextInvNumber(),
                         'allowAutoNumber' => true,
                         'referenceNumber' => $referenceNumber,
+                        'paymentId'       => $result['payment_id'] ?? $referenceNumber,
+                        'markPaid'        => true,
                         'orderId'         => $orderId,
                     ]);
                     $rnwInvNumber = $rnwInvoiceResult['invoice_number'] ?? '';
                     if ($rnwInvNumber) {
                         $rnwBaseNet = round($amount / 1.18, 2);
                         $rnwGst     = round($amount - $rnwBaseNet, 2);
+                        $rnwDisc    = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                            (string) $ws['planName'],
+                            $rnwBaseNet,
+                            null,
+                            0.0,
+                            0.0,
+                            $billingPeriod
+                        );
+                        $rnwPayNote = 'Payment ID: ' . ($result['payment_id'] ?? $referenceNumber);
                         Database::insert(
                             "INSERT INTO `invoices`
                              (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                              planName, baseAmount, gstAmount, totalAmount, currency,
-                              status, source, createdAt, updatedAt)
+                              planName, baseAmount, gstAmount, totalAmount,
+                              discountPercent, rate, discountAmount, taxRate,
+                              currency, status, source, notes, createdAt, updatedAt)
                              VALUES
                              (:uid, :oid, :num, :idate, :rdate,
-                              :plan, :base, :gst, :total, 'INR',
-                              'PAID', 'SYSTEM', :now1, :now2)",
+                              :plan, :base, :gst, :total,
+                              :dp, :rate, :da, 18.0,
+                              'INR', 'PAID', 'SYSTEM', :notes, :now1, :now2)",
                             [
                                 ':uid'   => (int) $ws['userId'],
                                 ':oid'   => $orderId,
@@ -427,6 +448,10 @@ class InternalController
                                 ':base'  => $rnwBaseNet,
                                 ':gst'   => $rnwGst,
                                 ':total' => $amount,
+                                ':dp'    => $rnwDisc['discountPercent'],
+                                ':rate'  => $rnwDisc['rate'],
+                                ':da'    => $rnwDisc['discountAmount'],
+                                ':notes' => $rnwPayNote,
                                 ':now1'  => $now,
                                 ':now2'  => $now,
                             ]
@@ -467,25 +492,42 @@ class InternalController
             }
         }
 
-        // ── 1b. Expired manual/active accounts reminder ───────────────────────
+        // ── 1b. Expired manual/active accounts reminder (day 1 overdue) ──────
         // NOTE: Automatic suspension is permanently disabled in renewal automation.
         // Accounts are notified but NEVER automatically suspended.
         $expiredAccounts = Database::query(
-            'SELECT w.*, u.email, u.name, p.name AS planName
+            'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
                FROM `Workspace` w
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.status = \'ACTIVE\'
-                AND w.renewalDate <= :now',
+                AND w.renewalDate > \'2026-12-30 23:59:59\'
+                AND w.renewalDate <= :now
+                AND u.deletedAt IS NULL
+                AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
             [':now' => $now]
         );
         foreach ($expiredAccounts as $ewg) {
+            $daysOverdue = (int) floor((time() - strtotime($ewg['renewalDate'])) / 86400);
+            if ($daysOverdue !== 1) {
+                continue;
+            }
+            $toEmail = SalesEntryService::resolveBillingEmail([
+                $ewg['recoveryEmail'] ?? '',
+                $ewg['email'] ?? '',
+            ]);
             $manualLink = SITE_URL . '/user/renew';
-            $subject    = "Urgent: Action Required — Your WebMyDrive Subscription Has Expired";
-            $body       = "Hi {$ewg['name']},\n\nYour WebMyDrive subscription ({$ewg['planName']}) has expired. Please renew your subscription to keep your account current.\n\n"
-                        . "Renew your plan now (instant renewal):\n{$manualLink}\n\n"
-                        . "If you have already renewed or need assistance, please contact our support team at support@edgecom.co.in.\n\nThank you,\nWebMyDrive Support Team";
-            @mail($ewg['email'], $subject, $body, "From: noreply@webmydrive.com");
+            $amount = (float) (($ewg['priceYearlyINR'] ?? 0) ?: ($ewg['priceINR'] ?? 0) ?: ($ewg['planPrice'] ?? 0));
+            if ($toEmail !== '' && class_exists('EmailService')) {
+                EmailService::sendRenewalPaymentEmail($toEmail, [
+                    'customerName'  => $ewg['name'] ?: 'Customer',
+                    'planName'      => $ewg['planName'] ?: 'Cloud Storage',
+                    'amount'        => $amount,
+                    'paymentLink'   => $manualLink,
+                    'paymentStatus' => 'PENDING',
+                    'dueDate'       => substr((string) $ewg['renewalDate'], 0, 10),
+                ]);
+            }
             Logger::info("[Internal/Renewals] Sent urgent renewal reminder for workspace={$ewg['id']}");
         }
 
@@ -496,49 +538,81 @@ class InternalController
 
         // ── 3. Reminder emails for manual-renew users ─────────────────────────
         $manual30 = Database::query(
-            'SELECT w.*, u.email, u.name, p.name AS planName
+            'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
                FROM `Workspace` w
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.autoRenew = 0
                 AND w.status    = \'ACTIVE\'
-                AND w.renewalDate BETWEEN :now AND :in30',
+                AND w.renewalDate > \'2026-12-30 23:59:59\'
+                AND w.renewalDate BETWEEN :now AND :in30
+                AND u.deletedAt IS NULL
+                AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
             [':now' => $now, ':in30' => $in30days]
         );
 
         foreach ($manual30 as $ws) {
             $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
-            if ($daysLeft > 28) {
-                $subject = "Your WebMyDrive plan renews in 30 days";
-                $body    = "Hi {$ws['name']},\n\nYour {$ws['planName']} subscription expires on "
-                         . date('d M Y', strtotime($ws['renewalDate'])) . ".\n\n"
-                         . "Renew now to avoid interruption: " . SITE_URL . "/user/renew\n\n"
-                         . "Want peace of mind? Enable auto-renewal from your dashboard settings.\n\nWebMyDrive Team";
-                @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
-                $stats['reminders_30']++;
+            if ($daysLeft === 30) {
+                $toEmail = SalesEntryService::resolveBillingEmail([
+                    $ws['recoveryEmail'] ?? '',
+                    $ws['email'] ?? '',
+                ]);
+                $renewLink = SITE_URL . '/user/plans';
+                $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
+                if ($toEmail !== '' && class_exists('EmailService')) {
+                    EmailService::sendRenewalPaymentEmail($toEmail, [
+                        'customerName'  => $ws['name'] ?: 'Customer',
+                        'planName'      => $ws['planName'] ?: 'Cloud Storage',
+                        'amount'        => $amount,
+                        'paymentLink'   => $renewLink,
+                        'paymentStatus' => 'PENDING',
+                        'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+                    ]);
+                    $stats['reminders_30']++;
+                }
             }
         }
 
         $manual7 = Database::query(
-            'SELECT w.*, u.email, u.name, p.name AS planName
+            'SELECT w.*, u.email, u.recoveryEmail, u.name, p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
                FROM `Workspace` w
                JOIN `User` u ON u.id = w.userId
                JOIN `Plan` p ON p.id = w.planId
               WHERE w.autoRenew = 0
                 AND w.status    = \'ACTIVE\'
-                AND w.renewalDate BETWEEN :now AND :in7',
+                AND w.renewalDate > \'2026-12-30 23:59:59\'
+                AND w.renewalDate BETWEEN :now AND :in7
+                AND u.deletedAt IS NULL
+                AND (u.isDisabled IS NULL OR u.isDisabled = 0)',
             [':now' => $now, ':in7' => $in7days]
         );
 
         foreach ($manual7 as $ws) {
-            $subject = "Urgent: Your WebMyDrive plan expires in 7 days";
-            $body    = "Hi {$ws['name']},\n\nYour {$ws['planName']} subscription expires on "
-                     . date('d M Y', strtotime($ws['renewalDate'])) . ".\n\n"
-                     . "Renew immediately to avoid losing access: " . SITE_URL . "/user/renew\n\n"
-                     . "WebMyDrive Team";
-            @mail($ws['email'], $subject, $body, "From: noreply@webmydrive.com");
-            $stats['reminders_7']++;
+            $daysLeft = (int) ceil((strtotime($ws['renewalDate']) - time()) / 86400);
+            if ($daysLeft !== 7 && $daysLeft !== 1) {
+                continue;
+            }
+            $toEmail = SalesEntryService::resolveBillingEmail([
+                $ws['recoveryEmail'] ?? '',
+                $ws['email'] ?? '',
+            ]);
+            $renewLink = SITE_URL . '/user/plans';
+            $amount = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
+            if ($toEmail !== '' && class_exists('EmailService')) {
+                EmailService::sendRenewalPaymentEmail($toEmail, [
+                    'customerName'  => $ws['name'] ?: 'Customer',
+                    'planName'      => $ws['planName'] ?: 'Cloud Storage',
+                    'amount'        => $amount,
+                    'paymentLink'   => $renewLink,
+                    'paymentStatus' => 'PENDING',
+                    'dueDate'       => substr((string) $ws['renewalDate'], 0, 10),
+                ]);
+                $stats['reminders_7']++;
+            }
         }
+
+        } // end if ($today > '2026-12-30')
 
         // ── Phase 4: Hard-delete GWS accounts past their scheduled date ─────
         $pendingGwsDelete = Database::query(

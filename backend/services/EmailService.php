@@ -41,6 +41,8 @@ class EmailService
 
                 try {
                     $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    $mail->CharSet  = 'UTF-8';
+                    $mail->Encoding = 'base64';
                     $mail->isSMTP();
                     $mail->Host       = SMTP_HOST;
                     $mail->SMTPAuth   = true;
@@ -141,6 +143,7 @@ HTML;
     {
         $domain = htmlspecialchars(APP_DOMAIN);
         $siteUrl = htmlspecialchars(SITE_URL);
+        $logoUrl = htmlspecialchars(rtrim(SITE_URL ?: 'https://webmydrive.com', '/') . '/Logo-2.png');
         $year = date('Y');
 
         return <<<HTML
@@ -158,7 +161,8 @@ HTML;
         <table width="100%" style="max-width: 580px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;" cellpadding="0" cellspacing="0">
           <!-- Header -->
           <tr>
-            <td style="background: linear-gradient(135deg, #2563eb, #1d4ed8); padding: 28px 32px; text-align: center;">
+            <td style="background: linear-gradient(135deg, #2563eb, #1d4ed8); padding: 26px 32px; text-align: center;">
+              <img src="{$logoUrl}" alt="WebMyDrive" style="max-height: 44px; width: auto; display: inline-block; margin-bottom: 8px; background: #ffffff; padding: 6px 12px; border-radius: 8px;" />
               <h1 style="margin: 0; color: #ffffff; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">WebMyDrive</h1>
               <p style="margin: 4px 0 0; color: #bfdbfe; font-size: 13px;">Cloud Storage Portal &bull; @{$domain}</p>
             </td>
@@ -682,33 +686,41 @@ HTML;
 
         $dueRaw = trim((string) ($params['dueDate'] ?? ''));
         $dueTs  = $dueRaw !== '' ? strtotime($dueRaw) : false;
+        $dueFmt = $dueTs !== false ? date('d M Y', $dueTs) : '';
         $isPreviouslyGenerated = !empty($params['isPreviouslyGenerated']);
 
         if ($isPreviouslyGenerated) {
             $tone = 'neutral';
-            $leadText = 'Your renewal payment link is ready. You can complete your payment using the link below.';
+            $subject = "WebMyDrive Renewal Payment - {$planName}";
+            $leadText = "Your renewal payment link for {$planName} is ready. You can complete your payment securely using the button below.";
         } elseif ($status !== '' && $dueTs !== false) {
             $dueYmd   = date('Y-m-d', $dueTs);
             $todayYmd = date('Y-m-d');
             if ($dueYmd < $todayYmd) {
                 $tone = 'overdue';
-                $leadText = 'This is a reminder that your renewal payment is pending. Please complete your payment at your earliest convenience.';
+                $subject = "Action Required: WebMyDrive Renewal Overdue - {$planName}";
+                $leadText = "Your WebMyDrive subscription ({$planName}) was due on {$dueFmt} and is currently pending renewal. Please complete your payment at your earliest convenience to avoid service interruption.";
             } else {
                 $tone = 'upcoming';
-                $leadText = 'Your renewal payment is due. You can complete your payment using the link below.';
+                $subject = "WebMyDrive Renewal Reminder - {$planName}";
+                $leadText = "Your WebMyDrive subscription ({$planName}) is due for renewal on {$dueFmt}. Complete your payment below to keep your cloud storage active without interruption.";
             }
         } else {
             $tone = 'neutral';
-            $leadText = 'Your renewal payment link is ready. You can complete your payment using the link below.';
+            $subject = "WebMyDrive Renewal Payment - {$planName}";
+            $leadText = "Your renewal payment link for {$planName} is ready. You can complete your payment securely using the button below.";
         }
-
-        $subject = "WebMyDrive Renewal Payment – {$planName}";
 
         $safeName = htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8');
         $safePlan = htmlspecialchars($planName, ENT_QUOTES, 'UTF-8');
         $safeAmt  = htmlspecialchars($amountFmt, ENT_QUOTES, 'UTF-8');
+        $safeDue  = htmlspecialchars($dueFmt, ENT_QUOTES, 'UTF-8');
         $safeLink = htmlspecialchars($paymentLink, ENT_QUOTES, 'UTF-8');
         $safeLead = htmlspecialchars($leadText, ENT_QUOTES, 'UTF-8');
+
+        $dueRowHtml = $dueFmt !== ''
+            ? "<tr>\n      <td style=\"padding: 6px 0; border-top: 1px solid #e2e8f0; color: #64748b;\">Renewal Due Date</td>\n      <td style=\"padding: 6px 0; border-top: 1px solid #e2e8f0; font-weight: 600; color: #0f172a; text-align: right;\">{$safeDue}</td>\n    </tr>"
+            : '';
 
         $htmlContent = <<<HTML
 <p style="margin: 0 0 14px; font-size: 16px; font-weight: 600; color: #0f172a;">Hi {$safeName},</p>
@@ -719,9 +731,10 @@ HTML;
 <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin-bottom: 24px;">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size: 14px; border-collapse: collapse;">
     <tr>
-      <td style="padding: 6px 0; color: #64748b; width: 130px;">Service / Plan</td>
+      <td style="padding: 6px 0; color: #64748b; width: 140px;">Service / Plan</td>
       <td style="padding: 6px 0; font-weight: 600; color: #0f172a; text-align: right;">{$safePlan}</td>
     </tr>
+    {$dueRowHtml}
     <tr>
       <td style="padding: 8px 0 0; border-top: 1px solid #e2e8f0; color: #64748b;">Payment Amount</td>
       <td style="padding: 8px 0 0; border-top: 1px solid #e2e8f0; font-weight: 700; color: #2563eb; font-size: 18px; text-align: right;">{$safeAmt}</td>
@@ -736,16 +749,18 @@ HTML;
 </div>
 
 <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #64748b;">
-  If you need any assistance, please reply to this email or contact our support team.
+  If you have already completed this payment or need any assistance, please reply to this email or contact our support team.
 </p>
 HTML;
 
+        $dueLinePlain = $dueFmt !== '' ? "Renewal Due Date: {$dueFmt}\n" : '';
         $plainContent = "Hi {$customerName},\n\n"
             . "{$leadText}\n\n"
             . "Service / Plan: {$planName}\n"
+            . $dueLinePlain
             . "Payment Amount: {$amountFmt}\n"
             . "Pay Now: {$paymentLink}\n\n"
-            . "If you need any assistance, please reply to this email or contact our support team.";
+            . "If you have already completed this payment or need any assistance, please reply to this email or contact our support team.";
 
         return [
             'skip'    => false,

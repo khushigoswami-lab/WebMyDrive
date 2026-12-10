@@ -297,11 +297,18 @@ class ZohoBooksService
             $planRate = round((float)$data['baseAmount'] / 1.18, 2);
         }
 
-        $discountPct = ZohoFlowHelper::normalizeDiscountPercent(
+        $netBase = round((float) ($data['baseAmount'] ?? 0) / 1.18, 2);
+        $resolvedDisc = ZohoFlowHelper::resolveInvoiceDiscountFields(
+            (string) ($data['planName'] ?? ''),
+            $netBase > 0 ? $netBase : $planRate,
             $data['discountPercent'] ?? null,
             $discountAmount,
-            $planRate
+            $planRate,
+            (string) ($data['billingPeriod'] ?? 'yearly')
         );
+        $planRate       = $resolvedDisc['rate'];
+        $discountPct    = $resolvedDisc['discountPercent'];
+        $discountAmount = $resolvedDisc['discountAmount'];
 
         $lineItem = [
             'name'        => $data['planName'],
@@ -378,13 +385,19 @@ class ZohoBooksService
 
         $wmdRef = 'WMD-' . str_pad((string)(int)($data['orderId'] ?? 0), 4, '0', STR_PAD_LEFT);
 
+        $notes = 'Thank you for subscribing to WebMyDrive.';
+        $notePaymentId = trim((string) ($data['paymentId'] ?? $data['referenceNumber'] ?? ''));
+        if ($notePaymentId !== '') {
+            $notes .= "\nPayment ID: " . $notePaymentId;
+        }
+
         $payload = [
             'customer_id'      => $contactId,
             'invoice_date'     => $invoiceDate,
             'due_date'         => $dueDate,
             'reference_number' => $wmdRef,
             'purchaseorder_no' => $wmdRef,
-            'notes'            => "Thank you for subscribing to WebMyDrive.",
+            'notes'            => $notes,
             'line_items'       => $lineItems,
         ];
 
@@ -954,6 +967,74 @@ class ZohoBooksService
         }
     }
 
+    /** @var array<string, string> */
+    private static array $accountIdCache = [];
+
+    // ── Private: look up Chart of Accounts ID by name (e.g. "Zoho Payments Clearing") ──
+
+    private static function findAccountIdByName(string $accountName): string
+    {
+        $key = strtolower(trim($accountName));
+        if ($key === '') {
+            return '';
+        }
+        if (isset(self::$accountIdCache[$key])) {
+            return self::$accountIdCache[$key];
+        }
+
+        if ($key === 'zoho payments clearing' && defined('ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID') && ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID !== '') {
+            self::$accountIdCache[$key] = (string) ZOHO_BOOKS_DEPOSIT_ACCOUNT_ID;
+            return self::$accountIdCache[$key];
+        }
+
+        try {
+            $res = self::call('GET', '/chartofaccounts?filter_by=AccountType.All');
+            $accounts = $res['chartofaccounts'] ?? [];
+            foreach ($accounts as $acc) {
+                $name = strtolower(trim((string) ($acc['account_name'] ?? '')));
+                if ($name === $key && !empty($acc['account_id'])) {
+                    self::$accountIdCache[$key] = (string) $acc['account_id'];
+                    return self::$accountIdCache[$key];
+                }
+            }
+            foreach ($accounts as $acc) {
+                $name = strtolower(trim((string) ($acc['account_name'] ?? '')));
+                if ($name !== '' && str_contains($name, $key) && !empty($acc['account_id'])) {
+                    self::$accountIdCache[$key] = (string) $acc['account_id'];
+                    return self::$accountIdCache[$key];
+                }
+            }
+            Logger::warn("[ZohoBooks] Chart of accounts entry '{$accountName}' not found.");
+        } catch (Throwable $e) {
+            Logger::warn("[ZohoBooks] Failed to look up account '{$accountName}': " . $e->getMessage());
+        }
+
+        self::$accountIdCache[$key] = '';
+        return '';
+    }
+
+    // ── Private: build payment reference_number combining Invoice No + User/Automation Ref ID ──
+
+    private static function buildPaymentReference(array $data, string $invoiceNumber): string
+    {
+        $parts = [];
+        $invNo = trim($invoiceNumber);
+        $userRef = trim((string) ($data['referenceNumber'] ?? ''));
+        $payId = trim((string) ($data['paymentId'] ?? ''));
+
+        if ($invNo !== '') {
+            $parts[] = $invNo;
+        }
+        if ($userRef !== '' && !in_array($userRef, $parts, true)) {
+            $parts[] = $userRef;
+        }
+        if ($payId !== '' && !in_array($payId, $parts, true)) {
+            $parts[] = $payId;
+        }
+
+        return substr(implode(' | ', $parts), 0, 100);
+    }
+
     // ── Public: record full customer payment so Zoho Books marks invoice PAID ──
 
     public static function recordInvoicePayment(
@@ -970,7 +1051,7 @@ class ZohoBooksService
         $rounded = round($amount, 2);
         $body = [
             'customer_id'  => $customerId,
-            'payment_mode' => 'others',
+            'payment_mode' => 'Zoho Payments',
             'amount'       => $rounded,
             'date'         => $date,
             'invoices'     => [
@@ -980,6 +1061,10 @@ class ZohoBooksService
                 ],
             ],
         ];
+        $depositAccountId = self::findAccountIdByName('Zoho Payments Clearing');
+        if ($depositAccountId !== '') {
+            $body['account_id'] = $depositAccountId;
+        }
         if ($referenceNumber !== '') {
             $body['reference_number'] = substr($referenceNumber, 0, 100);
         }
@@ -1015,11 +1100,12 @@ class ZohoBooksService
         }
 
         if (!empty($data['markPaid']) && !empty($draft['invoice_id']) && !empty($draft['customer_id']) && ($draft['total'] ?? 0) > 0) {
+            $paymentRef = self::buildPaymentReference($data, (string) ($draft['invoice_number'] ?? ''));
             self::recordInvoicePayment(
                 $draft['invoice_id'],
                 $draft['customer_id'],
                 (float) $draft['total'],
-                (string) ($data['paymentId'] ?? $data['referenceNumber'] ?? '')
+                $paymentRef
             );
         }
 

@@ -32,6 +32,179 @@ class InvoiceController
                     "ALTER TABLE `invoices` ADD COLUMN `discountPercent` DECIMAL(5,2) NULL DEFAULT 0 AFTER `totalAmount`"
                 );
             }
+            $backfilledV3 = Database::queryOne("SELECT `key` FROM `AdminConfig` WHERE `key` = 'invoices_discount_backfill_v3'");
+            if (!$backfilledV3) {
+            $backfilledV4 = Database::queryOne("SELECT `key` FROM `AdminConfig` WHERE `key` = 'invoices_discount_backfill_v4'");
+            if (!$backfilledV4) {
+                $tierKey = static function (string $name): string {
+                    $n = strtolower(trim($name));
+                    if ($n === '') {
+                        return '';
+                    }
+                    if (str_contains($n, 'enterprise plus')) {
+                        return 'enterprise_plus';
+                    }
+                    if (str_contains($n, 'enterprise')) {
+                    if (str_contains($n, 'enterprise') || str_contains($n, '100 tb') || str_contains($n, '100tb')) {
+                        return 'enterprise';
+                    }
+                    if (str_contains($n, 'premium')) {
+                    if (str_contains($n, 'premium') || str_contains($n, '50 tb') || str_contains($n, '50tb')) {
+                        return 'premium';
+                    }
+                    if (str_contains($n, 'professional') || preg_match('/\bpro\b/', $n)) {
+                    if (str_contains($n, 'professional') || preg_match('/\bpro\b/', $n) || str_contains($n, '5 tb') || str_contains($n, '5tb')) {
+                        return 'pro';
+                    }
+                    if (str_contains($n, 'basic')) {
+                    if (str_contains($n, 'basic') || str_contains($n, '500 gb') || str_contains($n, '500gb')) {
+                        return 'basic';
+                    }
+                    return $n;
+                };
+
+                $plans = Database::query("SELECT id, name, priceYearlyINR, priceINR, price FROM `Plan`");
+                $plans = Database::query(
+                    "SELECT id, name, priceYearlyINR, priceINR, price, isActive
+                       FROM `Plan`
+                      ORDER BY isActive DESC, priceYearlyINR DESC, id DESC"
+                );
+                $planPriceByName = [];
+                $planPriceByTier = [];
+                $planPriceById   = [];
+                foreach ($plans as $pl) {
+                    $pPrice = (float) (($pl['priceYearlyINR'] ?? 0) ?: ($pl['priceINR'] ?? 0) ?: ($pl['price'] ?? 0));
+                    if ($pPrice > 0) {
+                        $planPriceById[(int) $pl['id']] = $pPrice;
+                        $planPriceByName[strtolower(trim((string) $pl['name']))] = $pPrice;
+                        $lname = strtolower(trim((string) $pl['name']));
+                        if (!isset($planPriceByName[$lname])) {
+                            $planPriceByName[$lname] = $pPrice;
+                        }
+                        $tk = $tierKey((string) $pl['name']);
+                        if ($tk !== '' && !isset($planPriceByTier[$tk])) {
+                            $planPriceByTier[$tk] = $pPrice;
+                        }
+                    }
+                }
+
+                $rows = Database::query(
+                    "SELECT i.id, i.userId, i.orderId, i.quotationId, i.planName, i.baseAmount, i.totalAmount,
+                            i.rate, i.discountPercent, i.discountAmount,
+                            o.planId AS orderPlanId, o.billingPeriod AS orderBillingPeriod, o.gatewayTxId AS orderRef
+                            o.planId AS orderPlanId, o.billingPeriod AS orderBillingPeriod, o.gatewayTxId AS orderRef,
+                            (SELECT w.planId FROM `Workspace` w WHERE w.userId = i.userId ORDER BY w.id DESC LIMIT 1) AS wsPlanId
+                       FROM `invoices` i
+                       LEFT JOIN `Order` o ON o.id = i.orderId"
+                       LEFT JOIN `Order` o ON o.id = i.orderId
+                      WHERE i.discountPercent IS NULL OR i.discountPercent = 0"
+                );
+                foreach ($rows as $r) {
+                    $base = (float) ($r['baseAmount'] ?? 0);
+                    if ($base <= 0 && (float) ($r['totalAmount'] ?? 0) > 0) {
+                        $base = round((float) $r['totalAmount'] / 1.18, 2);
+                    }
+                    $planName = (string) ($r['planName'] ?? '');
+                    $dp = 0.0;
+                    $da = 0.0;
+                    $rate = $base;
+
+                    // 1. If linked to a quotation, use the actual quotation item/header discount
+                    if (!empty($r['quotationId'])) {
+                        $qi = Database::queryOne(
+                            "SELECT rate, discountPercent, discountAmount FROM `quotation_items`
+                              WHERE quotationId = :qid AND ABS(baseAmount - :b) < 1.0 LIMIT 1",
+                            [':qid' => (int) $r['quotationId'], ':b' => $base]
+                        );
+                        if (!$qi) {
+                            $qi = Database::queryOne(
+                                "SELECT rate, discountPercent, discountAmount FROM `quotations` WHERE id = :qid",
+                                [':qid' => (int) $r['quotationId']]
+                            );
+                        }
+                        if ($qi) {
+                            $rVal = (float) ($qi['rate'] ?? 0);
+                            $dVal = (float) ($qi['discountPercent'] ?? 0);
+                            $aVal = (float) ($qi['discountAmount'] ?? 0);
+                            $disc = ZohoFlowHelper::resolveInvoiceDiscountFields($planName, $base, $dVal, $aVal, $rVal, 'yearly');
+                            $dp = $disc['discountPercent'];
+                            $da = $disc['discountAmount'];
+                            $rate = $disc['rate'];
+                        }
+                    } else {
+                        // 2. Check PendingCheckout.checkoutMeta if orderRef exists, plus Plan price (by ID, name, or tier)
+                        // 2. Check PendingCheckout.checkoutMeta if orderRef exists, plus Plan price (by ID, name, tier, or Workspace)
+                        $metaPct = 0.0;
+                        $planRate = 0.0;
+                        if (!empty($r['orderPlanId']) && isset($planPriceById[(int) $r['orderPlanId']])) {
+                            $planRate = $planPriceById[(int) $r['orderPlanId']];
+                        } elseif ($planName !== '' && isset($planPriceByName[strtolower(trim($planName))])) {
+                            $planRate = $planPriceByName[strtolower(trim($planName))];
+                        } elseif ($planName !== '' && isset($planPriceByTier[$tierKey($planName)])) {
+                            $planRate = $planPriceByTier[$tierKey($planName)];
+                        } elseif (!empty($r['wsPlanId']) && isset($planPriceById[(int) $r['wsPlanId']])) {
+                            $planRate = $planPriceById[(int) $r['wsPlanId']];
+                        }
+                        if (!empty($r['orderRef'])) {
+                            $pc = Database::queryOne(
+                                "SELECT checkoutMeta FROM `PendingCheckout` WHERE referenceNumber = :ref LIMIT 1",
+                                [':ref' => (string) $r['orderRef']]
+                            );
+                            if (!empty($pc['checkoutMeta'])) {
+                                $m = json_decode((string) $pc['checkoutMeta'], true) ?: [];
+                                $metaPct = (float) ($m['discountPercent'] ?? 0);
+                            }
+                        }
+                        $existingRate = (float) ($r['rate'] ?? 0);
+                        $effectiveRate = $existingRate > $base + 0.05 ? $existingRate : $planRate;
+                        $disc = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                            $planName,
+                            $base,
+                            $metaPct > 0 ? $metaPct : null,
+                            (float) ($r['discountAmount'] ?? 0),
+                            $effectiveRate,
+                            (string) ($r['orderBillingPeriod'] ?? 'yearly')
+                        );
+                        $dp = $disc['discountPercent'];
+                        $da = $disc['discountAmount'];
+                        $rate = $disc['rate'];
+                    }
+
+                    Database::execute(
+                        "UPDATE `invoices`
+                            SET discountPercent = :dp,
+                                rate = :rate,
+                                discountAmount = :da
+                          WHERE id = :id",
+                        [
+                            ':dp'   => $dp,
+                            ':rate' => $rate > 0 ? $rate : null,
+                            ':da'   => $da > 0 ? $da : null,
+                            ':id'   => (int) $r['id'],
+                        ]
+                    );
+                    if ($dp > 0 || $da > 0) {
+                        Database::execute(
+                            "UPDATE `invoices`
+                                SET discountPercent = :dp,
+                                    rate = :rate,
+                                    discountAmount = :da
+                              WHERE id = :id",
+                            [
+                                ':dp'   => $dp,
+                                ':rate' => $rate > 0 ? $rate : null,
+                                ':da'   => $da > 0 ? $da : null,
+                                ':id'   => (int) $r['id'],
+                            ]
+                        );
+                    }
+                }
+                Database::execute(
+                    "INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES ('invoices_discount_backfill_v3', '1', NOW())
+                    "INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES ('invoices_discount_backfill_v4', '1', NOW())
+                     ON DUPLICATE KEY UPDATE value = '1', updatedAt = NOW()"
+                );
+            }
         } catch (Throwable $e) {
             Logger::warn('[Invoices] ensureDiscountPercentColumn skipped: ' . $e->getMessage());
         }

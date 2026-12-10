@@ -951,6 +951,8 @@ class PaymentController
                         'baseAmount'      => $invBase,
                         'invoiceNumber'   => $targetInvoiceNo,
                         'referenceNumber' => $referenceNumber,
+                        'paymentId'       => ($zohoPaymentId !== '' ? $zohoPaymentId : $referenceNumber),
+                        'markPaid'        => true,
                         'orderId'         => $orderId,
                     ]);
 
@@ -959,15 +961,26 @@ class PaymentController
                     if ($zohoInvNumber) {
                         $invBaseNet = round($invBase / 1.18, 2);
                         $invGstAmt  = round($invBase - $invBaseNet, 2);
+                        $invDisc    = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                            $invPlanName,
+                            $invBaseNet,
+                            $invDiscountPct,
+                            $invDiscountAmt,
+                            $invPlanRate,
+                            $billingPeriod
+                        );
+                        $invPayNote = 'Payment ID: ' . ($zohoPaymentId !== '' ? $zohoPaymentId : $referenceNumber);
                         Database::insert(
                             "INSERT INTO `invoices`
                              (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                              planName, baseAmount, gstAmount, totalAmount, currency,
-                              status, source, createdAt, updatedAt)
+                              planName, baseAmount, gstAmount, totalAmount,
+                              discountPercent, rate, discountAmount, taxRate,
+                              currency, status, source, notes, createdAt, updatedAt)
                              VALUES
                              (:uid, :oid, :num, :idate, :rdate,
-                              :plan, :base, :gst, :total, 'INR',
-                              'PAID', 'SYSTEM', :now1, :now2)",
+                              :plan, :base, :gst, :total,
+                              :dp, :rate, :da, 18.0,
+                              'INR', 'PAID', 'SYSTEM', :notes, :now1, :now2)",
                             [
                                 ':uid'   => $userId,
                                 ':oid'   => $orderId,
@@ -978,6 +991,10 @@ class PaymentController
                                 ':base'  => $invBaseNet,
                                 ':gst'   => $invGstAmt,
                                 ':total' => $invBase,
+                                ':dp'    => $invDisc['discountPercent'],
+                                ':rate'  => $invDisc['rate'],
+                                ':da'    => $invDisc['discountAmount'],
+                                ':notes' => $invPayNote,
                                 ':now1'  => $now,
                                 ':now2'  => $now,
                             ]
@@ -1765,6 +1782,8 @@ class PaymentController
                         'baseAmount'      => (float)$checkout['amount'],
                         'invoiceNumber'   => $rnwInvoiceNo,
                         'referenceNumber' => $referenceNumber,
+                        'paymentId'       => ($zohoPaymentId !== '' ? $zohoPaymentId : $referenceNumber),
+                        'markPaid'        => true,
                         'orderId'         => $orderId,
                     ]);
                     $rnwInvNumber = $rnwBookResult['invoice_number'] ?? '';
@@ -1773,15 +1792,26 @@ class PaymentController
                         $rnwAmt     = (float)$checkout['amount'];
                         $rnwBaseNet = round($rnwAmt / 1.18, 2);
                         $rnwGst     = round($rnwAmt - $rnwBaseNet, 2);
+                        $rnwDisc    = ZohoFlowHelper::resolveInvoiceDiscountFields(
+                            $rnwPlanName,
+                            $rnwBaseNet,
+                            $rnwDiscountPct,
+                            $rnwDiscountAmt,
+                            $rnwPlanRate,
+                            $billingPeriod
+                        );
+                        $rnwPayNote = 'Payment ID: ' . ($zohoPaymentId !== '' ? $zohoPaymentId : $referenceNumber);
                         Database::insert(
                             "INSERT INTO `invoices`
                              (userId, orderId, invoiceNumber, invoiceDate, renewalDate,
-                              planName, baseAmount, gstAmount, totalAmount, currency,
-                              status, source, createdAt, updatedAt)
+                              planName, baseAmount, gstAmount, totalAmount,
+                              discountPercent, rate, discountAmount, taxRate,
+                              currency, status, source, notes, createdAt, updatedAt)
                              VALUES
                              (:uid, :oid, :num, :idate, :rdate,
-                              :plan, :base, :gst, :total, 'INR',
-                              'PAID', 'SYSTEM', :now1, :now2)",
+                              :plan, :base, :gst, :total,
+                              :dp, :rate, :da, 18.0,
+                              'INR', 'PAID', 'SYSTEM', :notes, :now1, :now2)",
                             [
                                 ':uid'   => $userId,
                                 ':oid'   => $orderId,
@@ -1792,6 +1822,10 @@ class PaymentController
                                 ':base'  => $rnwBaseNet,
                                 ':gst'   => $rnwGst,
                                 ':total' => $rnwAmt,
+                                ':dp'    => $rnwDisc['discountPercent'],
+                                ':rate'  => $rnwDisc['rate'],
+                                ':da'    => $rnwDisc['discountAmount'],
+                                ':notes' => $rnwPayNote,
                                 ':now1'  => $now,
                                 ':now2'  => $now,
                             ]
