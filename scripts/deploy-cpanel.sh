@@ -23,7 +23,7 @@ echo ""
 
 # ── Step 1: Build frontend ───────────────────────────────────────────────────
 echo "[1/4] Building frontend..."
-npm run build -- --mode production
+(cd frontend && npm run build -- --mode production)
 echo "Build complete."
 
 # ── Step 2: Upload frontend files ────────────────────────────────────────────
@@ -32,13 +32,13 @@ echo "[2/4] Uploading frontend..."
 # Upload index.html, .htaccess
 curl -s -k -H "$AUTH" \
   -F "dir=${DEST}" \
-  -F "file-1=@dist/index.html" \
+  -F "file-1=@frontend/dist/index.html" \
   -F "file-2=@.htaccess" \
   -F "overwrite=1" \
   "$BASE" > /dev/null
 
 # Upload assets
-for f in dist/assets/*; do
+for f in frontend/dist/assets/*; do
   fname=$(basename "$f")
   curl -s -k -H "$AUTH" \
     -F "dir=${DEST}/assets" \
@@ -49,7 +49,7 @@ for f in dist/assets/*; do
 done
 
 # Upload public/ files (Logo, favicon, etc.)
-for f in public/*; do
+for f in frontend/public/*; do
   fname=$(basename "$f")
   curl -s -k -H "$AUTH" \
     -F "dir=${DEST}" \

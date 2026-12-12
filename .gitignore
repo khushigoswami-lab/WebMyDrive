@@ -67,6 +67,7 @@ Invoice_*.pdf
 WebMyDrive-*.png
 .images_backup/
 backups/
+archive/
 *.tar.gz
 
 

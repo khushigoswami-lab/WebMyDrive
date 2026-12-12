@@ -1,6 +1,0 @@
-# Block direct access to sensitive files
-Options -Indexes
-
-<FilesMatch "(^\.env|^\.env\.|secure_config|\.log$|\.sql$)">
-    Require all denied
-</FilesMatch>

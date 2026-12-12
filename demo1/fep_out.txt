@@ -1,1 +1,0 @@
-OK: Enterprise Plus priceINR updated to 21000 (1 row affected)
