@@ -292,6 +292,84 @@ class InternalController
         $addCol('shared_drives', 'status',             "VARCHAR(32) DEFAULT 'active'");
         $addCol('shared_drives', 'storage_checked_at', 'DATETIME DEFAULT NULL');
 
+        // ── v11: AiSensy WhatsApp Renewal Automation ─────────────────────────
+        $createTable('WhatsappSettings', "
+            CREATE TABLE IF NOT EXISTS `WhatsappSettings` (
+                `id`            INT AUTO_INCREMENT PRIMARY KEY,
+                `isEnabled`     TINYINT(1) NOT NULL DEFAULT 0,
+                `dryRun`        TINYINT(1) NOT NULL DEFAULT 1,
+                `campaignName`  VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_campaign',
+                `templateName`  VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_reminder',
+                `scheduleDays`  VARCHAR(255) NOT NULL DEFAULT '[30,15,7,3,0]',
+                `dailySendTime` VARCHAR(10) NOT NULL DEFAULT '09:00',
+                `timezone`      VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
+                `updatedBy`     INT NULL,
+                `createdAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updatedAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $createTable('WhatsappReminderSchedule', "
+            CREATE TABLE IF NOT EXISTS `WhatsappReminderSchedule` (
+                `id`               INT AUTO_INCREMENT PRIMARY KEY,
+                `userId`           INT NOT NULL,
+                `workspaceId`      INT NOT NULL,
+                `renewalCycleDate` DATE NOT NULL,
+                `daysBefore`       INT NOT NULL,
+                `status`           VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+                `scheduledFor`     DATE NULL,
+                `sentAt`           DATETIME NULL,
+                `createdAt`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updatedAt`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY `uniq_cycle_reminder` (`workspaceId`, `renewalCycleDate`, `daysBefore`),
+                INDEX `idx_wrs_user` (`userId`),
+                INDEX `idx_wrs_status_sched` (`status`, `scheduledFor`),
+                CONSTRAINT `fk_wrs_user` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE,
+                CONSTRAINT `fk_wrs_ws` FOREIGN KEY (`workspaceId`) REFERENCES `Workspace`(`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $createTable('WhatsappMessageLog', "
+            CREATE TABLE IF NOT EXISTS `WhatsappMessageLog` (
+                `id`                INT AUTO_INCREMENT PRIMARY KEY,
+                `userId`            INT NOT NULL,
+                `workspaceId`       INT NULL,
+                `reminderId`        INT NULL,
+                `messageType`       VARCHAR(32) NOT NULL DEFAULT 'SCHEDULED_REMINDER',
+                `templateName`      VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_reminder',
+                `destination`       VARCHAR(32) NOT NULL,
+                `templateParams`    TEXT NULL,
+                `status`            VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+                `retryCount`        INT NOT NULL DEFAULT 0,
+                `apiResponse`       TEXT NULL,
+                `failureReason`     TEXT NULL,
+                `externalMessageId` VARCHAR(255) NULL,
+                `sentAt`            DATETIME NULL,
+                `createdAt`         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_wml_user` (`userId`),
+                INDEX `idx_wml_status` (`status`),
+                INDEX `idx_wml_ext` (`externalMessageId`),
+                CONSTRAINT `fk_wml_user` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $createTable('WhatsappSchedulerRun', "
+            CREATE TABLE IF NOT EXISTS `WhatsappSchedulerRun` (
+                `id`              INT AUTO_INCREMENT PRIMARY KEY,
+                `startedAt`       DATETIME NOT NULL,
+                `finishedAt`      DATETIME NULL,
+                `status`          VARCHAR(32) NOT NULL DEFAULT 'RUNNING',
+                `candidatesCount` INT NOT NULL DEFAULT 0,
+                `sentCount`       INT NOT NULL DEFAULT 0,
+                `dryRunCount`     INT NOT NULL DEFAULT 0,
+                `failedCount`     INT NOT NULL DEFAULT 0,
+                `skippedCount`    INT NOT NULL DEFAULT 0,
+                `errorSummary`    TEXT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $addCol('User', 'whatsappOptIn', 'TINYINT(1) NOT NULL DEFAULT 1');
+
         Logger::info('[Internal/Migration] v4 completed: ' . json_encode($results));
         http_response_code(200);
         header('Content-Type: application/json');
@@ -379,6 +457,7 @@ class InternalController
                     'UPDATE `Workspace` SET renewalDate=:rd, graceExpiry=NULL, updatedAt=:now WHERE id=:id',
                     [':rd' => $newRenewal, ':now' => $now, ':id' => $workspaceId]
                 );
+                WhatsappAutomationService::cancelPendingForWorkspace((int) $workspaceId);
 
                 $baseAmt = round($amount / 1.18, 2);
                 $gstAmt  = round($amount - $baseAmt, 2);
@@ -638,6 +717,29 @@ class InternalController
             http_response_code(500);
             header('Content-Type: application/json');
             echo json_encode(['success' => false, 'status' => 'error', 'message' => $e->getMessage()]);
+            exit;
+        }
+    }
+
+    /**
+     * GET /api/cron/run-whatsapp-reminders
+     * Token-authenticated daily WhatsApp renewal reminder processor.
+     */
+    public function runWhatsappReminders(Request $req): void
+    {
+        $this->authenticate();
+
+        try {
+            $res = WhatsappAutomationService::runDailyScheduler(false);
+            http_response_code(200);
+            header('Content-Type: application/json');
+            echo json_encode($res, JSON_UNESCAPED_UNICODE);
+            exit;
+        } catch (Throwable $e) {
+            Logger::error('[Internal/WhatsApp] Failed: ' . $e->getMessage());
+            http_response_code(500);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
             exit;
         }
     }

@@ -12,6 +12,7 @@ import Dashboard from "./pages/admin/Dashboard";
 import AuditLogs from "./pages/admin/AuditLogs";
 import Users from "./pages/admin/Users";
 import RenewalsFollowups from "./pages/admin/RenewalsFollowups";
+import WhatsappAutomation from "./pages/admin/WhatsappAutomation";
 import Plans from "./pages/admin/Plans";
 import Alerts from "./pages/admin/Alerts";
 import Billing from "./pages/admin/Billing";
@@ -155,6 +156,7 @@ const App = () => (
                 <Route path="/payment/:token" element={<QuotePublic />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
+                <Route path="/renew" element={<Navigate to="/user/plans" replace />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
 
                 {/* ── Legacy / shorthand redirects ─────────────────────────────── */}
@@ -268,6 +270,7 @@ const App = () => (
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="users" element={<Users />} />
                   <Route path="renewals-followups" element={<RenewalsFollowups />} />
+                  <Route path="whatsapp-automation" element={<WhatsappAutomation />} />
                   <Route path="plans" element={<Plans />} />
                   <Route path="orders" element={<Billing />} />
                   <Route path="referral-engine" element={<ReferralEngine />} />

@@ -32,8 +32,6 @@ class InvoiceController
                     "ALTER TABLE `invoices` ADD COLUMN `discountPercent` DECIMAL(5,2) NULL DEFAULT 0 AFTER `totalAmount`"
                 );
             }
-            $backfilledV3 = Database::queryOne("SELECT `key` FROM `AdminConfig` WHERE `key` = 'invoices_discount_backfill_v3'");
-            if (!$backfilledV3) {
             $backfilledV4 = Database::queryOne("SELECT `key` FROM `AdminConfig` WHERE `key` = 'invoices_discount_backfill_v4'");
             if (!$backfilledV4) {
                 $tierKey = static function (string $name): string {
@@ -44,19 +42,15 @@ class InvoiceController
                     if (str_contains($n, 'enterprise plus')) {
                         return 'enterprise_plus';
                     }
-                    if (str_contains($n, 'enterprise')) {
                     if (str_contains($n, 'enterprise') || str_contains($n, '100 tb') || str_contains($n, '100tb')) {
                         return 'enterprise';
                     }
-                    if (str_contains($n, 'premium')) {
                     if (str_contains($n, 'premium') || str_contains($n, '50 tb') || str_contains($n, '50tb')) {
                         return 'premium';
                     }
-                    if (str_contains($n, 'professional') || preg_match('/\bpro\b/', $n)) {
                     if (str_contains($n, 'professional') || preg_match('/\bpro\b/', $n) || str_contains($n, '5 tb') || str_contains($n, '5tb')) {
                         return 'pro';
                     }
-                    if (str_contains($n, 'basic')) {
                     if (str_contains($n, 'basic') || str_contains($n, '500 gb') || str_contains($n, '500gb')) {
                         return 'basic';
                     }
@@ -91,11 +85,9 @@ class InvoiceController
                 $rows = Database::query(
                     "SELECT i.id, i.userId, i.orderId, i.quotationId, i.planName, i.baseAmount, i.totalAmount,
                             i.rate, i.discountPercent, i.discountAmount,
-                            o.planId AS orderPlanId, o.billingPeriod AS orderBillingPeriod, o.gatewayTxId AS orderRef
                             o.planId AS orderPlanId, o.billingPeriod AS orderBillingPeriod, o.gatewayTxId AS orderRef,
                             (SELECT w.planId FROM `Workspace` w WHERE w.userId = i.userId ORDER BY w.id DESC LIMIT 1) AS wsPlanId
                        FROM `invoices` i
-                       LEFT JOIN `Order` o ON o.id = i.orderId"
                        LEFT JOIN `Order` o ON o.id = i.orderId
                       WHERE i.discountPercent IS NULL OR i.discountPercent = 0"
                 );
@@ -200,7 +192,6 @@ class InvoiceController
                     }
                 }
                 Database::execute(
-                    "INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES ('invoices_discount_backfill_v3', '1', NOW())
                     "INSERT INTO `AdminConfig` (`key`, value, updatedAt) VALUES ('invoices_discount_backfill_v4', '1', NOW())
                      ON DUPLICATE KEY UPDATE value = '1', updatedAt = NOW()"
                 );

@@ -8318,6 +8318,7 @@ class AdminController
                 'UPDATE `Workspace` SET status = \'ACTIVE\', renewalDate = :rd, updatedAt = :now WHERE id = :wid',
                 [':rd' => $newRenewalDate, ':now' => $now, ':wid' => $user['wsId']]
             );
+            WhatsappAutomationService::cancelPendingForWorkspace((int) $user['wsId']);
         } else {
             $planId = (int) ($user['wsPlanId'] ?: 1);
             Database::insert(

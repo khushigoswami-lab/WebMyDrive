@@ -7,7 +7,7 @@ import {
   ScrollText, Settings, ChevronLeft, ChevronRight,
   LogOut, Menu, X, Shield, CreditCard, Gift, Tag,
   FileText, ChevronDown, Handshake, Briefcase, ArrowLeftRight, ShieldCheck, Receipt, GitBranch, ClipboardList,
-  UserCheck, CalendarClock, Globe,
+  UserCheck, CalendarClock, Globe, MessageSquare,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -33,6 +33,7 @@ const navGroups = [
       { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" as ModuleKey },
       { label: "Accounts",              href: "/admin/users",              icon: Users,           module: "users"     as ModuleKey },
       { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals"  as ModuleKey },
+      { label: "WhatsApp Automation",   href: "/admin/whatsapp-automation", icon: MessageSquare,   module: "renewals"  as ModuleKey },
       { label: "Change Plan",           href: "/admin/change-plan",         icon: ArrowLeftRight,  module: "changePlan" as ModuleKey },
     ],
   },

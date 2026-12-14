@@ -96,6 +96,9 @@ foreach ($autoRenewDue as $ws) {
             'UPDATE "Workspace" SET renewalDate = :rd, graceExpiry = NULL, updatedAt = :now WHERE id = :id',
             [':rd' => $newRenewal, ':now' => $now, ':id' => $workspaceId]
         );
+        if (class_exists('WhatsappAutomationService')) {
+            WhatsappAutomationService::cancelPendingForWorkspace((int) $workspaceId);
+        }
 
         // Create Order record
         $baseAmt = round($amount / 1.18, 2);

@@ -64,6 +64,8 @@ require BASE_PATH . '/services/RenewalPricingService.php';
 require BASE_PATH . '/services/GoogleWorkspaceService.php';
 require BASE_PATH . '/services/PayoutActionService.php';
 require BASE_PATH . '/services/EmailService.php';
+require BASE_PATH . '/services/AiSensyService.php';
+require BASE_PATH . '/services/WhatsappAutomationService.php';
 
 // Middleware
 require BASE_PATH . '/middleware/AuthMiddleware.php';
@@ -83,6 +85,7 @@ require BASE_PATH . '/controllers/InternalController.php';
 require BASE_PATH . '/controllers/InvoiceController.php';
 require BASE_PATH . '/services/QuotationService.php';
 require BASE_PATH . '/controllers/QuotationController.php';
+require BASE_PATH . '/controllers/WhatsappController.php';
 
 // ── Global error handler ──────────────────────────────────────────────────────
 set_exception_handler(function (Throwable $e) {
@@ -368,9 +371,23 @@ $router->patch('/api/admin/distributor-payouts/:id', [DistributorController::cla
 $router->get('/api/admin/distributor-payouts/:id/invoice', [DistributorController::class, 'adminDownloadInvoice'], $adminOnly);
 
 // ── Internal (called by GitHub Actions cron — token-authenticated, no JWT) ────
-$router->get('/api/cron/run-migration',     [InternalController::class, 'runMigration']);
-$router->get('/api/cron/run-renewals',      [InternalController::class, 'runRenewals']);
-$router->get('/api/cron/run-daily-journal', [InternalController::class, 'runDailyJournal']);
+$router->get('/api/cron/run-migration',            [InternalController::class, 'runMigration']);
+$router->get('/api/cron/run-renewals',             [InternalController::class, 'runRenewals']);
+$router->get('/api/cron/run-daily-journal',        [InternalController::class, 'runDailyJournal']);
+$router->get('/api/cron/run-whatsapp-reminders',   [InternalController::class, 'runWhatsappReminders']);
+
+// ── Admin: WhatsApp Automation (AiSensy) ──────────────────────────────────────
+$router->get('/api/admin/whatsapp/dashboard',       [WhatsappController::class, 'dashboard'],      $adminOnly);
+$router->get('/api/admin/whatsapp/settings',        [WhatsappController::class, 'getSettings'],    $adminOnly);
+$router->post('/api/admin/whatsapp/settings',       [WhatsappController::class, 'saveSettings'],   $adminOnly);
+$router->post('/api/admin/whatsapp/test-connection',[WhatsappController::class, 'testConnection'], $adminOnly);
+$router->get('/api/admin/whatsapp/renewals',        [WhatsappController::class, 'renewals'],       $adminOnly);
+$router->get('/api/admin/whatsapp/logs',            [WhatsappController::class, 'logs'],           $adminOnly);
+$router->post('/api/admin/whatsapp/logs/:id/retry', [WhatsappController::class, 'retry'],          $adminOnly);
+$router->post('/api/admin/whatsapp/preview',        [WhatsappController::class, 'preview'],        $adminOnly);
+$router->post('/api/admin/whatsapp/send-manual',    [WhatsappController::class, 'sendManual'],     $adminOnly);
+$router->post('/api/admin/whatsapp/run-now',        [WhatsappController::class, 'runNow'],         $adminOnly);
+$router->post('/api/webhook/aisensy',               [WhatsappController::class, 'webhook']);
 
 // ── Invoices ──────────────────────────────────────────────────────────────────
 $router->get('/api/invoices/my',                        [InvoiceController::class, 'myInvoices'],       $auth);

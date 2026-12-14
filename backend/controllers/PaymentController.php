@@ -650,6 +650,10 @@ class PaymentController
                     [':planId' => (int) $checkout['planId'], ':renewal' => $renewalDate,
                      ':bp' => $billingPeriodLower, ':ar' => $autoRenew, ':now' => $now, ':uid' => $userId]
                 );
+                $wsRow = Database::queryOne('SELECT id FROM `Workspace` WHERE userId=:uid ORDER BY id DESC LIMIT 1', [':uid' => $userId]);
+                if ($wsRow) {
+                    WhatsappAutomationService::cancelPendingForWorkspace((int) $wsRow['id']);
+                }
 
                 // Auto-sync UserFollowup status to RENEWED on online renewal
                 try {
@@ -1643,6 +1647,7 @@ class PaymentController
                     'UPDATE `Workspace` SET status=\'ACTIVE\', planId=:pid, renewalDate=:renewal, billingPeriod=:bp, graceExpiry=NULL, updatedAt=:now WHERE id=:wsId',
                     [':pid' => $planId, ':renewal' => $newRenewalDate, ':bp' => $billingPeriod, ':now' => $now, ':wsId' => $ws['id']]
                 );
+                WhatsappAutomationService::cancelPendingForWorkspace((int) $ws['id']);
             }
 
             // Create Order record

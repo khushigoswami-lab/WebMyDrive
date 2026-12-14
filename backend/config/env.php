@@ -118,6 +118,13 @@ define('SMTP_HOST',      env('SMTP_HOST', 'smtp.gmail.com'));
 define('SMTP_PORT',      (int) env('SMTP_PORT', 587));
 define('SMTP_USER',      env('SMTP_USER', $useWorkspaceSmtp ? $workspaceAdminEmail : ''));
 define('SMTP_PASS',      env('SMTP_PASS', $useWorkspaceSmtp ? $workspaceSmtpPass : ''));
+
+// ── AiSensy WhatsApp Business API ─────────────────────────────────────────────
+define('AISENSY_API_KEY',              env('AISENSY_API_KEY', ''));
+define('AISENSY_API_URL',              env('AISENSY_API_URL', 'https://backend.aisensy.com/campaign/t1/api/v2'));
+define('AISENSY_CAMPAIGN_NAME',        env('AISENSY_CAMPAIGN_NAME', 'webmydrive_renewal_campaign'));
+define('AISENSY_DRY_RUN',              filter_var(env('AISENSY_DRY_RUN', 'true'), FILTER_VALIDATE_BOOLEAN));
+define('AISENSY_DEFAULT_COUNTRY_CODE', env('AISENSY_DEFAULT_COUNTRY_CODE', '91'));
 define('SMTP_FROM',      env('SMTP_FROM', $useWorkspaceSmtp ? $workspaceAdminEmail : ('support@' . APP_DOMAIN)));
 define('SMTP_FROM_NAME', env('SMTP_FROM_NAME', 'WebMyDrive Support'));
 
