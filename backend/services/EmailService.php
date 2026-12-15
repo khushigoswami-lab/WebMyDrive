@@ -139,7 +139,7 @@ HTML;
         return self::send($toEmail, $subject, $wrappedHtml, $plainContent);
     }
 
-    private static function wrapTemplate(string $title, string $contentHtml): string
+    public static function wrapTemplate(string $title, string $contentHtml, int $maxWidth = 580): string
     {
         $domain = htmlspecialchars(APP_DOMAIN);
         $siteUrl = htmlspecialchars(SITE_URL);
@@ -158,7 +158,7 @@ HTML;
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 32px 16px;">
     <tr>
       <td align="center">
-        <table width="100%" style="max-width: 580px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;" cellpadding="0" cellspacing="0">
+        <table width="100%" style="max-width: {$maxWidth}px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;" cellpadding="0" cellspacing="0">
           <!-- Header -->
           <tr>
             <td style="background: linear-gradient(135deg, #2563eb, #1d4ed8); padding: 26px 32px; text-align: center;">

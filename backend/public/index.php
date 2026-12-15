@@ -238,6 +238,8 @@ $router->post('/api/admin/users/:id/shared-drives',       [AdminController::clas
 $router->get('/api/admin/shared-drives',                  [AdminController::class, 'getAllSharedDrives'],        $adminOnly);
 $router->post('/api/admin/shared-drives/sync',            [AdminController::class, 'syncSharedDrives'],          $adminOnly);
 $router->get('/api/admin/renewals-followups',               [AdminController::class, 'getRenewalsFollowups'],    $adminOnly);
+$router->get('/api/admin/renewal-templates',                [AdminController::class, 'getRenewalTemplates'],     $adminOnly);
+$router->put('/api/admin/renewal-templates',                [AdminController::class, 'saveRenewalTemplates'],    $adminOnly);
 $router->get('/api/admin/users/:id/followups',              [AdminController::class, 'getUserFollowups'],        $adminOnly);
 $router->post('/api/admin/users/:id/followups',             [AdminController::class, 'saveUserFollowup'],        $adminOnly);
 $router->post('/api/admin/users/:id/send-renewal-reminder', [AdminController::class, 'sendRenewalReminder'],    $adminOnly);

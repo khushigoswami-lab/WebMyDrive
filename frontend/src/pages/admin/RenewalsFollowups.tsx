@@ -25,6 +25,9 @@ import { formatBytes, safeDistanceToNow } from "@/lib/utils";
 import { RenewalFollowupModal, RenewalFollowupUser } from "@/components/admin/RenewalFollowupModal";
 import { MarkRenewedModal } from "@/components/admin/MarkRenewedModal";
 import AdminUserSharedDrivesModal from "@/components/admin/AdminUserSharedDrivesModal";
+import RenewalTemplatePreviewModal from "@/components/admin/RenewalTemplatePreviewModal";
+import RenewalTemplatesSettingsModal from "@/components/admin/RenewalTemplatesSettingsModal";
+import { DEFAULT_RENEWAL_TEMPLATES, RenewalTemplate } from "@/lib/renewalTemplates";
 
 interface SummaryKPIs {
   totalUsers: number;
@@ -66,6 +69,24 @@ export default function RenewalsFollowups() {
   const [showFollowupModal, setShowFollowupModal] = useState(false);
   const [markRenewedUser, setMarkRenewedUser] = useState<RenewalFollowupUser | null>(null);
   const [sharedDrivesTarget, setSharedDrivesTarget] = useState<RenewalFollowupUser | null>(null);
+  const [renewalTemplates, setRenewalTemplates] = useState<RenewalTemplate[]>(DEFAULT_RENEWAL_TEMPLATES);
+  const [whatsappPreviewUser, setWhatsappPreviewUser] = useState<RenewalFollowupUser | null>(null);
+  const [showTemplatesSettings, setShowTemplatesSettings] = useState(false);
+
+  const fetchRenewalTemplates = async () => {
+    try {
+      const res: any = await api.get("/admin/renewal-templates");
+      if (Array.isArray(res?.templates) && res.templates.length > 0) {
+        setRenewalTemplates(res.templates);
+      }
+    } catch {
+      // Keep default templates if fetch fails
+    }
+  };
+
+  useEffect(() => {
+    fetchRenewalTemplates();
+  }, []);
 
   const fetchRenewals = async () => {
     setLoading(true);
@@ -170,22 +191,7 @@ export default function RenewalsFollowups() {
 
   const handleQuickWhatsApp = (u: RenewalFollowupUser, e: React.MouseEvent) => {
     e.stopPropagation();
-    const phone = u.phone || u.recoveryPhone;
-    if (!phone) {
-      handleOpenFollowup(u);
-      toast.info("Add a phone number to message via WhatsApp");
-      return;
-    }
-    const rawNumber = phone.replace(/[^0-9]/g, "");
-    const renStr = u.renewalDate ? new Date(u.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "upcoming";
-    const daysStr = u.daysUntilRenewal !== null && u.daysUntilRenewal !== undefined
-      ? (u.daysUntilRenewal < 0 ? `${Math.abs(u.daysUntilRenewal)} days overdue` : `in ${u.daysUntilRenewal} days`)
-      : "";
-
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
-    const message = `Hello ${u.name || "there"}! 👋\nThis is WebMyDrive Support regarding your ${u.plan || "Storage"} plan.\n\nYour plan is due for renewal on *${renStr}* ${daysStr ? `(${daysStr})` : ""}.\n📊 Current Storage: ${formatBytes(u.storageUsed || 0)} / ${formatBytes(u.storageLimit || 0)}\n📁 Shared Drives: ${u.sharedDrivesCount || 0} Active\n\nRenew or upgrade here:\n${origin}/user/plans\n\nLet us know if you have any questions!`;
-
-    window.open(`https://wa.me/${rawNumber}?text=${encodeURIComponent(message)}`, "_blank");
+    setWhatsappPreviewUser(u);
   };
 
   const handleQuickEmailReminder = async (u: RenewalFollowupUser, e: React.MouseEvent) => {
@@ -784,6 +790,25 @@ export default function RenewalsFollowups() {
         onClose={() => { setShowFollowupModal(false); setSelectedUser(null); }}
         user={selectedUser}
         onUpdated={fetchRenewals}
+        templates={renewalTemplates}
+        onOpenTemplatesSettings={() => setShowTemplatesSettings(true)}
+      />
+
+      {/* WhatsApp R1-R6 Editable Preview Modal */}
+      <RenewalTemplatePreviewModal
+        open={!!whatsappPreviewUser}
+        onClose={() => setWhatsappPreviewUser(null)}
+        user={whatsappPreviewUser}
+        templates={renewalTemplates}
+        onOpenSettings={() => setShowTemplatesSettings(true)}
+      />
+
+      {/* Configure R1-R6 Templates Modal */}
+      <RenewalTemplatesSettingsModal
+        open={showTemplatesSettings}
+        onClose={() => setShowTemplatesSettings(false)}
+        templates={renewalTemplates}
+        onSaved={(updated) => setRenewalTemplates(updated)}
       />
 
       {/* Mark Renewed Modal */}

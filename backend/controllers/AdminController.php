@@ -8971,5 +8971,68 @@ class AdminController
             Response::error($e->getMessage() ?: 'Failed to post daily journal', 500);
         }
     }
+
+    /**
+     * GET /api/admin/renewal-templates
+     */
+    public function getRenewalTemplates(Request $req): void
+    {
+        $caller = $req->user;
+        $callerRole = strtoupper($caller['role'] ?? '');
+        $adminId = (int) ($caller['userId'] ?? 0);
+        if ($callerRole !== 'SUPERADMIN') {
+            $callerPerms = ConfigService::getEffectiveRolePermissions($adminId, $callerRole);
+            $hasRenewalAccess = isset($callerPerms['renewals']) && $callerPerms['renewals'] !== 'none';
+            $hasUserAccess = isset($callerPerms['users']) && $callerPerms['users'] !== 'none';
+            if (!$hasRenewalAccess && !$hasUserAccess) {
+                Response::error('Forbidden: You do not have permission to view renewal templates', 403);
+            }
+        }
+
+        Response::json([
+            'templates' => ConfigService::getRenewalWhatsappTemplates(),
+            'defaults'  => ConfigService::defaultRenewalWhatsappTemplates(),
+        ]);
+    }
+
+    /**
+     * PUT /api/admin/renewal-templates
+     */
+    public function saveRenewalTemplates(Request $req): void
+    {
+        $caller = $req->user;
+        $callerRole = strtoupper($caller['role'] ?? '');
+        $adminId = (int) ($caller['userId'] ?? 0);
+        if ($callerRole !== 'SUPERADMIN') {
+            if (ConfigService::isReadOnlyAdmin($adminId, $callerRole)) {
+                Response::error('Forbidden: Read-only admins cannot edit renewal templates', 403);
+            }
+            $callerPerms = ConfigService::getEffectiveRolePermissions($adminId, $callerRole);
+            $hasRenewalAccess = isset($callerPerms['renewals']) && in_array($callerPerms['renewals'], ['edit', 'full'], true);
+            if (!$hasRenewalAccess) {
+                Response::error('Forbidden: You do not have permission to edit renewal templates', 403);
+            }
+        }
+
+        $body = is_array($req->body) ? $req->body : [];
+        $templates = $body['templates'] ?? null;
+        if (!is_array($templates) || count($templates) === 0) {
+            Response::error('Invalid templates payload', 400);
+            return;
+        }
+
+        $saved = ConfigService::saveRenewalWhatsappTemplates($templates);
+        AuditService::log(
+            'RENEWAL_TEMPLATES_UPDATED',
+            $adminId,
+            $req->ip ?? null,
+            ['count' => count($saved)]
+        );
+
+        Response::json([
+            'success'   => true,
+            'templates' => $saved,
+        ]);
+    }
 }
 

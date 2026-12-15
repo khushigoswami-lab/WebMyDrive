@@ -7,11 +7,20 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import RenewalTemplatesEditor from "@/components/admin/RenewalTemplatesEditor";
+import {
+  DEFAULT_RENEWAL_TEMPLATES,
+  RenewalTemplate,
+  RenewalTemplateCode,
+  pickRenewalTemplateForDays,
+  renderRenewalTemplate,
+} from "@/lib/renewalTemplates";
 
 interface WhatsappStats {
   totalCustomers: number;
@@ -152,6 +161,19 @@ export default function WhatsappAutomation() {
   } | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [sendingManual, setSendingManual] = useState(false);
+  const [renewalTemplates, setRenewalTemplates] = useState<RenewalTemplate[]>(DEFAULT_RENEWAL_TEMPLATES);
+  const [selectedTemplateCode, setSelectedTemplateCode] = useState<RenewalTemplateCode>("R1");
+  const [editablePreview, setEditablePreview] = useState("");
+
+  useEffect(() => {
+    api.get("/admin/renewal-templates")
+      .then((res: any) => {
+        if (Array.isArray(res?.templates) && res.templates.length > 0) {
+          setRenewalTemplates(res.templates);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadDashboardAndSettings = useCallback(async () => {
     setLoading(true);
@@ -318,12 +340,37 @@ export default function WhatsappAutomation() {
     }
   };
 
+  const buildCustomerContext = (item: RenewalItem | undefined, previewRes?: any) => ({
+    name: item?.name || previewRes?.customerName || "there",
+    email: item?.email || previewRes?.email || "",
+    plan: item?.planName || "Cloud Storage",
+    renewalDate: item?.renewalDate || null,
+    daysUntilRenewal: item?.daysRemaining ?? null,
+    storageUsedText: item?.storageUsed || undefined,
+    storageLimitText: item?.storageTotal || undefined,
+    sharedDrivesCount: item?.sharedDrivesCount ?? 0,
+  });
+
+  const applyTemplateForCustomer = (
+    tpl: RenewalTemplate,
+    item: RenewalItem | undefined,
+    previewRes?: any
+  ) => {
+    setSelectedTemplateCode(tpl.code);
+    setEditablePreview(renderRenewalTemplate(tpl.body, buildCustomerContext(item, previewRes)));
+  };
+
   const handleLoadPreview = async (uid?: number, wid?: number | null) => {
     const targetUid = uid ?? parseInt(selectedUserId || String(previewData?.userId || ""), 10);
     if (!targetUid || Number.isNaN(targetUid)) {
       toast.error("Select or enter a valid Customer User ID");
       return;
     }
+    const list = manualCustomers.length ? manualCustomers : renewals;
+    const matchedItem = list.find((r) => r.userId === targetUid);
+    const autoTpl = pickRenewalTemplateForDays(renewalTemplates, matchedItem?.daysRemaining ?? null);
+    applyTemplateForCustomer(autoTpl, matchedItem, previewData);
+
     setLoadingPreview(true);
     try {
       const res = await api.post("/admin/whatsapp/preview", {
@@ -331,6 +378,7 @@ export default function WhatsappAutomation() {
         workspaceId: wid ?? selectedWorkspaceId,
       });
       setPreviewData(res);
+      applyTemplateForCustomer(autoTpl, matchedItem, res);
     } catch (err: any) {
       toast.error(err?.message || "Failed to load message preview");
     } finally {
@@ -350,6 +398,8 @@ export default function WhatsappAutomation() {
         userId: targetUid,
         workspaceId: selectedWorkspaceId,
         messageType,
+        templateCode: selectedTemplateCode,
+        customMessage: editablePreview,
         ...(overridePhone.trim() ? { phone: overridePhone.trim() } : {}),
       });
       toast.success(
@@ -361,6 +411,20 @@ export default function WhatsappAutomation() {
     } finally {
       setSendingManual(false);
     }
+  };
+
+  const handleOpenInWhatsApp = () => {
+    const targetPhone = overridePhone.trim() || previewData?.normalizedPhone || previewData?.rawPhone || "";
+    const rawNumber = targetPhone.replace(/[^0-9]/g, "");
+    if (!rawNumber) {
+      toast.error("Please select a customer with a valid phone number or enter Override Phone Number");
+      return;
+    }
+    if (!editablePreview.trim()) {
+      toast.error("Message preview cannot be empty");
+      return;
+    }
+    window.open(`https://wa.me/${rawNumber}?text=${encodeURIComponent(editablePreview)}`, "_blank", "noopener,noreferrer");
   };
 
   const statusBadge = (status: string) => {
@@ -386,7 +450,7 @@ export default function WhatsappAutomation() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <MessageSquare className="w-6 h-6 text-emerald-600" />
-            WhatsApp Automation (AiSensy)
+            WhatsApp Automation
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Automated subscription renewal reminders using approved template{" "}
@@ -625,6 +689,8 @@ export default function WhatsappAutomation() {
               </div>
             </CardContent>
           </Card>
+
+          <RenewalTemplatesEditor onSaved={(updated) => setRenewalTemplates(updated)} />
         </TabsContent>
 
         {/* 3. CUSTOMER RENEWAL LIST */}
@@ -775,6 +841,8 @@ export default function WhatsappAutomation() {
               )}
             </CardContent>
           </Card>
+
+          <RenewalTemplatesEditor onSaved={(updated) => setRenewalTemplates(updated)} />
         </TabsContent>
 
         {/* 4. MESSAGE HISTORY */}
@@ -905,6 +973,8 @@ export default function WhatsappAutomation() {
               )}
             </CardContent>
           </Card>
+
+          <RenewalTemplatesEditor onSaved={(updated) => setRenewalTemplates(updated)} />
         </TabsContent>
 
         {/* 5. MANUAL SENDING */}
@@ -974,6 +1044,47 @@ export default function WhatsappAutomation() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-medium">Renewal Template (R1–R6)</label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("settings")}
+                      className="text-xs text-primary hover:underline cursor-pointer"
+                    >
+                      Configure R1–R6
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {renewalTemplates.map((tpl) => {
+                      const isSel = tpl.code === selectedTemplateCode;
+                      return (
+                        <button
+                          key={tpl.code}
+                          type="button"
+                          onClick={() => {
+                            const uid = parseInt(selectedUserId || String(previewData?.userId || ""), 10);
+                            const list = manualCustomers.length ? manualCustomers : renewals;
+                            const matchedItem = list.find((r) => r.userId === uid);
+                            applyTemplateForCustomer(tpl, matchedItem, previewData);
+                          }}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                            isSel
+                              ? "bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/30"
+                              : "bg-surface-2 border-border/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold">{tpl.code}</span>
+                            <span className="text-[10px] opacity-80">{tpl.daysBefore}d</span>
+                          </div>
+                          <div className="text-[10px] truncate opacity-80 mt-0.5">{tpl.label}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
                   <label className="text-sm font-medium">Override Phone Number (Optional — for Test Sending)</label>
                   <div className="relative">
                     <Phone className="w-4 h-4 absolute left-2.5 top-3 text-muted-foreground" />
@@ -1010,24 +1121,56 @@ export default function WhatsappAutomation() {
                     {sendingManual ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Send className="w-4 h-4 mr-1.5" />}
                     Trigger Renewal Reminder
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleOpenInWhatsApp}
+                    disabled={!editablePreview.trim()}
+                    className="border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
+                  >
+                    <MessageSquare className="w-4 h-4 mr-1.5" />
+                    Open in WhatsApp
+                  </Button>
                 </div>
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Live Message Preview</CardTitle>
-                <CardDescription>
-                  {previewData
-                    ? `To: ${overridePhone.trim() || previewData.normalizedPhone || "INVALID_PHONE"}`
-                    : "Select a customer to render the WhatsApp template preview"}
-                </CardDescription>
+              <CardHeader className="flex flex-row items-start justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">Live Message Preview ({selectedTemplateCode}) — Editable</CardTitle>
+                  <CardDescription>
+                    {previewData
+                      ? `To: ${overridePhone.trim() || previewData.normalizedPhone || "INVALID_PHONE"}`
+                      : "Select a customer to render the WhatsApp template preview"}
+                  </CardDescription>
+                </div>
+                {previewData && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const uid = parseInt(selectedUserId || String(previewData?.userId || ""), 10);
+                      const list = manualCustomers.length ? manualCustomers : renewals;
+                      const matchedItem = list.find((r) => r.userId === uid);
+                      const tpl = renewalTemplates.find((t) => t.code === selectedTemplateCode) || renewalTemplates[0];
+                      applyTemplateForCustomer(tpl, matchedItem, previewData);
+                    }}
+                    className="h-7 text-xs gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset
+                  </Button>
+                )}
               </CardHeader>
               <CardContent>
-                {previewData ? (
-                  <div className="rounded-lg bg-emerald-950/5 dark:bg-emerald-950/30 border border-emerald-500/20 p-4 whitespace-pre-wrap text-sm leading-relaxed font-sans">
-                    {previewData.previewText}
-                  </div>
+                {previewData || editablePreview ? (
+                  <Textarea
+                    value={editablePreview}
+                    onChange={(e) => setEditablePreview(e.target.value)}
+                    rows={13}
+                    className="bg-emerald-950/5 dark:bg-emerald-950/30 border-emerald-500/20 text-sm leading-relaxed font-sans resize-y"
+                  />
                 ) : (
                   <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                     No customer selected.

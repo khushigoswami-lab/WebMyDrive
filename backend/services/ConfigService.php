@@ -590,4 +590,104 @@ class ConfigService
             [':key' => $key, ':value' => $json, ':now' => $now]
         );
     }
+
+    public static function defaultRenewalWhatsappTemplates(): array
+    {
+        return [
+            [
+                'code' => 'R1',
+                'label' => 'Early Heads-Up',
+                'daysBefore' => 90,
+                'body' => "Hello {{name}}! 👋\nThis is WebMyDrive Support with an early heads-up regarding your *{{plan}}* plan ({{email}}).\n\nYour plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nYou can review or renew your plan anytime here:\n{{renewLink}}\n\nLet us know if you need any changes to your storage before renewal!",
+            ],
+            [
+                'code' => 'R2',
+                'label' => 'Friendly Reminder',
+                'daysBefore' => 60,
+                'body' => "Hello {{name}}! 👋\nFriendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nTo keep your workspace running smoothly or upgrade your storage, visit:\n{{renewLink}}\n\nReply here if you'd like us to share a renewal quote!",
+            ],
+            [
+                'code' => 'R3',
+                'label' => 'Plan & Storage Review',
+                'daysBefore' => 45,
+                'body' => "Hello {{name}}, 👋\nYour WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nIf you're planning to upgrade or adjust your storage capacity for the next term, now is a great time:\n{{renewLink}}\n\nHappy to help if you have any questions!",
+            ],
+            [
+                'code' => 'R4',
+                'label' => '1-Month Notice',
+                'daysBefore' => 30,
+                'body' => "Hello {{name}}, 👋\nRenewal Notice from WebMyDrive Support!\n\nYour *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal here to avoid any last-minute interruption:\n{{renewLink}}\n\nLet us know if you need an invoice or payment link!",
+            ],
+            [
+                'code' => 'R5',
+                'label' => 'Urgent Reminder',
+                'daysBefore' => 15,
+                'body' => "⚠️ Urgent Renewal Reminder — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) is expiring soon on *{{renewalDate}}* ({{days}}).\n\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nPlease renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n{{renewLink}}\n\nReply to this message if you need immediate assistance!",
+            ],
+            [
+                'code' => 'R6',
+                'label' => 'Suspended / Expired',
+                'daysBefore' => 0,
+                'body' => "🚨 Account Suspended Notice — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) expired on *{{renewalDate}}* ({{days}}) and your account is currently *suspended*.\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n{{renewLink}}\n\nNeed help completing payment? Reply here and our team will assist right away.",
+            ],
+        ];
+    }
+
+    public static function getRenewalWhatsappTemplates(): array
+    {
+        $cfg = self::getConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => self::defaultRenewalWhatsappTemplates()]);
+        $templates = $cfg['templates'] ?? null;
+        if (!is_array($templates) || count($templates) === 0) {
+            return self::defaultRenewalWhatsappTemplates();
+        }
+        // Upgrade legacy R6 (7d Final Notice) default to 0d Suspended / Expired if untouched
+        foreach ($templates as &$t) {
+            if (($t['code'] ?? '') === 'R6' && ($t['label'] ?? '') === 'Final Notice' && (int) ($t['daysBefore'] ?? -1) === 7) {
+                $defaults = self::defaultRenewalWhatsappTemplates();
+                foreach ($defaults as $d) {
+                    if ($d['code'] === 'R6') {
+                        $t = $d;
+                        self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $templates]);
+                        break;
+                    }
+                }
+            }
+        }
+        return $templates;
+    }
+
+    public static function saveRenewalWhatsappTemplates(array $templates): array
+    {
+        $defaults = self::defaultRenewalWhatsappTemplates();
+        $defaultByCode = [];
+        foreach ($defaults as $d) {
+            $defaultByCode[$d['code']] = $d;
+        }
+
+        $clean = [];
+        foreach (['R1', 'R2', 'R3', 'R4', 'R5', 'R6'] as $code) {
+            $found = null;
+            foreach ($templates as $item) {
+                if (is_array($item) && strtoupper((string) ($item['code'] ?? '')) === $code) {
+                    $found = $item;
+                    break;
+                }
+            }
+            $def = $defaultByCode[$code];
+            $label = trim((string) ($found['label'] ?? $def['label']));
+            $daysBefore = isset($found['daysBefore']) && is_numeric($found['daysBefore'])
+                ? (int) $found['daysBefore']
+                : (int) $def['daysBefore'];
+            $body = trim((string) ($found['body'] ?? $def['body']));
+            $clean[] = [
+                'code'       => $code,
+                'label'      => $label !== '' ? $label : $def['label'],
+                'daysBefore' => $daysBefore,
+                'body'       => $body !== '' ? $body : $def['body'],
+            ];
+        }
+
+        self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $clean]);
+        return $clean;
+    }
 }

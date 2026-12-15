@@ -18,6 +18,8 @@ import { toast } from "sonner";
 import { formatBytes, safeDistanceToNow } from "@/lib/utils";
 import { usePermissions } from "@/contexts/PermissionsContext";
 import { MarkRenewedModal } from "./MarkRenewedModal";
+import RenewalTemplatePreviewModal from "./RenewalTemplatePreviewModal";
+import { DEFAULT_RENEWAL_TEMPLATES, RenewalTemplate } from "@/lib/renewalTemplates";
 
 export interface RenewalFollowupUser {
   id: number;
@@ -60,6 +62,8 @@ interface RenewalFollowupModalProps {
   onClose: () => void;
   user: RenewalFollowupUser | null;
   onUpdated?: () => void;
+  templates?: RenewalTemplate[];
+  onOpenTemplatesSettings?: () => void;
 }
 
 export function RenewalFollowupModal({
@@ -67,6 +71,8 @@ export function RenewalFollowupModal({
   onClose,
   user,
   onUpdated,
+  templates,
+  onOpenTemplatesSettings,
 }: RenewalFollowupModalProps) {
   const { can } = usePermissions();
   const canEditRenewals = can("renewals", "edit");
@@ -75,6 +81,7 @@ export function RenewalFollowupModal({
   const [syncingStorage, setSyncingStorage] = useState(false);
   const [sendingReminder, setSendingReminder] = useState(false);
   const [markRenewedOpen, setMarkRenewedOpen] = useState(false);
+  const [whatsappPreviewOpen, setWhatsappPreviewOpen] = useState(false);
 
   const handleRenewedSuccess = async () => {
     setStatus("RENEWED");
@@ -158,29 +165,12 @@ export function RenewalFollowupModal({
     }
   };
 
-  // WhatsApp quick trigger
+  // WhatsApp quick trigger (opens R1-R6 editable preview)
   const handleOpenWhatsApp = () => {
-    const rawNumber = phone.replace(/[^0-9]/g, "");
-    if (!rawNumber) {
-      toast.error("Please add a valid phone number first");
-      return;
-    }
+    setWhatsappPreviewOpen(true);
+  };
 
-    const renewalStr = user.renewalDate
-      ? new Date(user.renewalDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-      : "upcoming";
-    const daysStr = user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined
-      ? (user.daysUntilRenewal < 0 ? `${Math.abs(user.daysUntilRenewal)} days overdue` : `in ${user.daysUntilRenewal} days`)
-      : "";
-
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://webmydrive.com";
-    const message = `Hello ${user.name || "there"}! 👋\nThis is from WebMyDrive Support.\n\nYour WebMyDrive plan (${user.plan || "Cloud Storage"}) is scheduled for renewal on *${renewalStr}* ${daysStr ? `(${daysStr})` : ""}.\n\n📊 Storage Usage: ${formatBytes(storageUsed)} / ${formatBytes(storageLimit)} (${storagePct.toFixed(1)}%)\n📁 Shared Drives: ${sharedDrivesCount} Active\n\nTo renew or upgrade your storage plan, please visit:\n${origin}/user/plans\n\nPlease let us know if you need any assistance!`;
-
-    const encoded = encodeURIComponent(message);
-    const waUrl = `https://wa.me/${rawNumber}?text=${encoded}`;
-    window.open(waUrl, "_blank");
-
-    // Auto-record note & status update
+  const handleWhatsAppSent = () => {
     setContactMethod("WHATSAPP");
     if (status === "PENDING") setStatus("CONTACTED");
     toast.success("WhatsApp opened! You can now log notes below.");
@@ -580,6 +570,21 @@ export function RenewalFollowupModal({
       onClose={() => setMarkRenewedOpen(false)}
       user={user}
       onSuccess={handleRenewedSuccess}
+    />
+
+    <RenewalTemplatePreviewModal
+      open={whatsappPreviewOpen}
+      onClose={() => setWhatsappPreviewOpen(false)}
+      user={{
+        ...user,
+        phone: phone || user.phone || user.recoveryPhone,
+        storageUsed,
+        storageLimit,
+        sharedDrivesCount,
+      }}
+      templates={templates && templates.length > 0 ? templates : DEFAULT_RENEWAL_TEMPLATES}
+      onSent={handleWhatsAppSent}
+      onOpenSettings={onOpenTemplatesSettings}
     />
     </>
   );

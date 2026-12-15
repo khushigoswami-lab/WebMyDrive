@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { usePanelTheme } from "@/hooks/use-panel-theme";
-import { Outlet, useNavigate, useLocation } from "react-router-dom";
+import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Users,
@@ -33,7 +33,7 @@ const navGroups = [
       { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" as ModuleKey },
       { label: "Accounts",              href: "/admin/users",              icon: Users,           module: "users"     as ModuleKey },
       { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals"  as ModuleKey },
-      { label: "WhatsApp Automation",   href: "/admin/whatsapp-automation", icon: MessageSquare,   module: "renewals"  as ModuleKey },
+      { label: "WhatsApp Automation",   href: "/admin/whatsapp-automation", icon: MessageSquare,   module: "renewals"  as ModuleKey, testOnly: true },
       { label: "Change Plan",           href: "/admin/change-plan",         icon: ArrowLeftRight,  module: "changePlan" as ModuleKey },
     ],
   },
@@ -88,14 +88,14 @@ function NavItem({
   badgeCount?: number;
 }) {
   const location = useLocation();
-  const navigate = useNavigate();
   const isActive =
     location.pathname === item.href ||
     location.pathname.startsWith(item.href + "/");
 
   const button = (
-    <button
-      onClick={() => { navigate(item.href); onClick?.(); }}
+    <Link
+      to={item.href}
+      onClick={() => onClick?.()}
       className={cn(
         // base
         "relative w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg",
@@ -130,7 +130,7 @@ function NavItem({
         )
       )}
 
-    </button>
+    </Link>
   );
 
   if (collapsed) {
@@ -164,11 +164,17 @@ function SidebarNav({
   const { can } = usePermissions();
   const isSuperAdmin = (user.role ?? "").toUpperCase() === "SUPERADMIN";
   const isScopedPortalAdmin = !isSuperAdmin && Boolean(user?.userRights?.viewOnly || user?.userRights?.portalOnly);
+  const isTestEnv = typeof window !== "undefined" && (
+    window.location.hostname === "test.webmydrive.com" ||
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+  );
 
   return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
       {navGroups.map((group, gi) => {
         const visibleItems = group.items.filter((item: any) => {
+          if (item.testOnly && !isTestEnv) return false;
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (item.modules && !isSuperAdmin) return item.modules.some((m: ModuleKey) => can(m, "view"));
           if (item.module && !isSuperAdmin) return can(item.module, "view");
@@ -514,20 +520,20 @@ export default function AdminLayout() {
             </a>
             {!isScopedPortalAdmin && (
               <>
-                <button
-                  onClick={() => navigate("/user/dashboard")}
+                <Link
+                  to="/user/dashboard"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-colors shadow-xs"
                 >
                   <Users className="w-3.5 h-3.5" />
                   <span>User Portal View</span>
-                </button>
-                <button
-                  onClick={() => navigate("/distributor/dashboard")}
+                </Link>
+                <Link
+                  to="/distributor/dashboard"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition-colors shadow-xs"
                 >
                   <Handshake className="w-3.5 h-3.5" />
                   <span>Distributor Portal View</span>
-                </button>
+                </Link>
               </>
             )}
           </div>
