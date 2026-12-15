@@ -16,6 +16,9 @@ export const RENEWAL_TEMPLATE_VARIABLES = [
   { key: "{{storageUsed}}", label: "Storage Used" },
   { key: "{{storageLimit}}", label: "Storage Limit" },
   { key: "{{sharedDrives}}", label: "Shared Drives" },
+  { key: "{{loginLink}}", label: "Login Link" },
+  { key: "{{paymentLink}}", label: "Payment Link" },
+  { key: "{{upgradeLink}}", label: "Upgrade Plan Link" },
   { key: "{{renewLink}}", label: "Renew Link" },
 ] as const;
 
@@ -30,8 +33,9 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "Your plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n" +
       "📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Active Shared Drives: {{sharedDrives}}\n\n" +
-      "You can review or renew your plan anytime here:\n" +
-      "{{renewLink}}\n\n" +
+      "🔐 Login to your account: {{loginLink}}\n" +
+      "💳 Payment / Renewal link: {{paymentLink}}\n" +
+      "⬆️ Upgrade your plan: {{upgradeLink}}\n\n" +
       "Let us know if you need any changes to your storage before renewal!",
   },
   {
@@ -43,8 +47,9 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "Friendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n" +
       "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "To keep your workspace running smoothly or upgrade your storage, visit:\n" +
-      "{{renewLink}}\n\n" +
+      "🔐 Login: {{loginLink}}\n" +
+      "💳 Payment / Renewal: {{paymentLink}}\n" +
+      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
       "Reply here if you'd like us to share a renewal quote!",
   },
   {
@@ -56,8 +61,10 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "Your WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n" +
       "📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "If you're planning to upgrade or adjust your storage capacity for the next term, now is a great time:\n" +
-      "{{renewLink}}\n\n" +
+      "If you're planning to renew or upgrade your storage capacity for the next term:\n" +
+      "🔐 Login: {{loginLink}}\n" +
+      "💳 Payment / Renewal: {{paymentLink}}\n" +
+      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
       "Happy to help if you have any questions!",
   },
   {
@@ -70,9 +77,11 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "Your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n" +
       "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "Please complete your renewal here to avoid any last-minute interruption:\n" +
-      "{{renewLink}}\n\n" +
-      "Let us know if you need an invoice or payment link!",
+      "Please complete your renewal to avoid any last-minute interruption:\n" +
+      "🔐 Login: {{loginLink}}\n" +
+      "💳 Payment / Renewal: {{paymentLink}}\n" +
+      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
+      "Let us know if you need an invoice or assistance!",
   },
   {
     code: "R5",
@@ -85,7 +94,9 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Active Shared Drives: {{sharedDrives}}\n\n" +
       "Please renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n" +
-      "{{renewLink}}\n\n" +
+      "🔐 Login: {{loginLink}}\n" +
+      "💳 Payment / Renewal: {{paymentLink}}\n" +
+      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
       "Reply to this message if you need immediate assistance!",
   },
   {
@@ -99,7 +110,9 @@ export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
       "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
       "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
       "Please complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n" +
-      "{{renewLink}}\n\n" +
+      "🔐 Login: {{loginLink}}\n" +
+      "💳 Payment / Renewal: {{paymentLink}}\n" +
+      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
       "Need help completing payment? Reply here and our team will assist right away.",
   },
 ];
@@ -142,6 +155,9 @@ export interface RenewalTemplateUserContext {
   storageUsedText?: string | null;
   storageLimitText?: string | null;
   sharedDrivesCount?: number | null;
+  loginLink?: string | null;
+  paymentLink?: string | null;
+  upgradeLink?: string | null;
 }
 
 export function renderRenewalTemplate(
@@ -181,6 +197,9 @@ export function renderRenewalTemplate(
     "{{storageUsed}}": user.storageUsedText || formatBytes(user.storageUsed || 0),
     "{{storageLimit}}": user.storageLimitText || formatBytes(user.storageLimit || 0),
     "{{sharedDrives}}": String(user.sharedDrivesCount || 0),
+    "{{loginLink}}": user.loginLink || `${origin}/login`,
+    "{{paymentLink}}": user.paymentLink || `${origin}/user/billing`,
+    "{{upgradeLink}}": user.upgradeLink || `${origin}/user/plans`,
     "{{renewLink}}": `${origin}/user/plans`,
   };
 

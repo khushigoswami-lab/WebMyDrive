@@ -598,37 +598,37 @@ class ConfigService
                 'code' => 'R1',
                 'label' => 'Early Heads-Up',
                 'daysBefore' => 90,
-                'body' => "Hello {{name}}! 👋\nThis is WebMyDrive Support with an early heads-up regarding your *{{plan}}* plan ({{email}}).\n\nYour plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nYou can review or renew your plan anytime here:\n{{renewLink}}\n\nLet us know if you need any changes to your storage before renewal!",
+                'body' => "Hello {{name}}! 👋\nThis is WebMyDrive Support with an early heads-up regarding your *{{plan}}* plan ({{email}}).\n\nYour plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\n🔐 Login to your account: {{loginLink}}\n💳 Payment / Renewal link: {{paymentLink}}\n⬆️ Upgrade your plan: {{upgradeLink}}\n\nLet us know if you need any changes to your storage before renewal!",
             ],
             [
                 'code' => 'R2',
                 'label' => 'Friendly Reminder',
                 'daysBefore' => 60,
-                'body' => "Hello {{name}}! 👋\nFriendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nTo keep your workspace running smoothly or upgrade your storage, visit:\n{{renewLink}}\n\nReply here if you'd like us to share a renewal quote!",
+                'body' => "Hello {{name}}! 👋\nFriendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nReply here if you'd like us to share a renewal quote!",
             ],
             [
                 'code' => 'R3',
                 'label' => 'Plan & Storage Review',
                 'daysBefore' => 45,
-                'body' => "Hello {{name}}, 👋\nYour WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nIf you're planning to upgrade or adjust your storage capacity for the next term, now is a great time:\n{{renewLink}}\n\nHappy to help if you have any questions!",
+                'body' => "Hello {{name}}, 👋\nYour WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nIf you're planning to renew or upgrade your storage capacity for the next term:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nHappy to help if you have any questions!",
             ],
             [
                 'code' => 'R4',
                 'label' => '1-Month Notice',
                 'daysBefore' => 30,
-                'body' => "Hello {{name}}, 👋\nRenewal Notice from WebMyDrive Support!\n\nYour *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal here to avoid any last-minute interruption:\n{{renewLink}}\n\nLet us know if you need an invoice or payment link!",
+                'body' => "Hello {{name}}, 👋\nRenewal Notice from WebMyDrive Support!\n\nYour *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal to avoid any last-minute interruption:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nLet us know if you need an invoice or assistance!",
             ],
             [
                 'code' => 'R5',
                 'label' => 'Urgent Reminder',
                 'daysBefore' => 15,
-                'body' => "⚠️ Urgent Renewal Reminder — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) is expiring soon on *{{renewalDate}}* ({{days}}).\n\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nPlease renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n{{renewLink}}\n\nReply to this message if you need immediate assistance!",
+                'body' => "⚠️ Urgent Renewal Reminder — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) is expiring soon on *{{renewalDate}}* ({{days}}).\n\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nPlease renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nReply to this message if you need immediate assistance!",
             ],
             [
                 'code' => 'R6',
                 'label' => 'Suspended / Expired',
                 'daysBefore' => 0,
-                'body' => "🚨 Account Suspended Notice — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) expired on *{{renewalDate}}* ({{days}}) and your account is currently *suspended*.\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n{{renewLink}}\n\nNeed help completing payment? Reply here and our team will assist right away.",
+                'body' => "🚨 Account Suspended Notice — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) expired on *{{renewalDate}}* ({{days}}) and your account is currently *suspended*.\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nNeed help completing payment? Reply here and our team will assist right away.",
             ],
         ];
     }
@@ -640,18 +640,38 @@ class ConfigService
         if (!is_array($templates) || count($templates) === 0) {
             return self::defaultRenewalWhatsappTemplates();
         }
-        // Upgrade legacy R6 (7d Final Notice) default to 0d Suspended / Expired if untouched
+        $defaults = self::defaultRenewalWhatsappTemplates();
+        $defaultByCode = [];
+        foreach ($defaults as $d) {
+            $defaultByCode[$d['code']] = $d;
+        }
+
+        $changed = false;
         foreach ($templates as &$t) {
-            if (($t['code'] ?? '') === 'R6' && ($t['label'] ?? '') === 'Final Notice' && (int) ($t['daysBefore'] ?? -1) === 7) {
-                $defaults = self::defaultRenewalWhatsappTemplates();
-                foreach ($defaults as $d) {
-                    if ($d['code'] === 'R6') {
-                        $t = $d;
-                        self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $templates]);
-                        break;
-                    }
-                }
+            $code = strtoupper((string) ($t['code'] ?? ''));
+            // Upgrade legacy R6 (7d Final Notice) default to 0d Suspended / Expired if untouched
+            if ($code === 'R6' && ($t['label'] ?? '') === 'Final Notice' && (int) ($t['daysBefore'] ?? -1) === 7 && isset($defaultByCode['R6'])) {
+                $t = $defaultByCode['R6'];
+                $changed = true;
+                continue;
             }
+            // Upgrade templates still using legacy {{renewLink}} without the new login/payment/upgrade links
+            $body = (string) ($t['body'] ?? '');
+            if (
+                isset($defaultByCode[$code]) &&
+                strpos($body, '{{renewLink}}') !== false &&
+                strpos($body, '{{loginLink}}') === false &&
+                strpos($body, '{{paymentLink}}') === false &&
+                strpos($body, '{{upgradeLink}}') === false
+            ) {
+                $t['body'] = $defaultByCode[$code]['body'];
+                $changed = true;
+            }
+        }
+        unset($t);
+
+        if ($changed) {
+            self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $templates]);
         }
         return $templates;
     }
