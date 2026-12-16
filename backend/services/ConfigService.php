@@ -710,4 +710,16 @@ class ConfigService
         self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $clean]);
         return $clean;
     }
+
+    public static function isZohoDailyJournalEnabled(): bool
+    {
+        $cfg = self::getConfig('ZOHO_DAILY_JOURNAL_ENABLED', ['enabled' => true]);
+        return (bool) ($cfg['enabled'] ?? true);
+    }
+
+    public static function setZohoDailyJournalEnabled(bool $enabled): bool
+    {
+        self::setConfig('ZOHO_DAILY_JOURNAL_ENABLED', ['enabled' => $enabled]);
+        return $enabled;
+    }
 }

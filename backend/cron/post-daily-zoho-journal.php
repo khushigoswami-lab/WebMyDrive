@@ -18,7 +18,14 @@ require BASE_PATH . '/config/env.php';
 require BASE_PATH . '/config/database.php';
 require BASE_PATH . '/helpers/Logger.php';
 require BASE_PATH . '/helpers/ZohoFlowHelper.php';
+require BASE_PATH . '/services/ConfigService.php';
 require BASE_PATH . '/services/ZohoBooksService.php';
+
+if (!ConfigService::isZohoDailyJournalEnabled()) {
+    Logger::info('[ZohoJournal] Cron skipped — daily Zoho journal automation is disabled.');
+    echo json_encode(['status' => 'skipped', 'reason' => 'disabled'], JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    exit(0);
+}
 
 $saleDate = '';
 foreach ($argv ?? [] as $arg) {

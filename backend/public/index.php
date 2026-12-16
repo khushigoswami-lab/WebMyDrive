@@ -222,6 +222,8 @@ $router->post('/api/admin/orders/:id/preview-bill',   [AdminController::class, '
 $router->post('/api/admin/fix-wealthone-separation',  [AdminController::class, 'fixWealthoneSeparation'], $adminOnly);
 $router->post('/api/admin/invoices/:id/send-draft',   [AdminController::class, 'sendInvoice'],     $adminOnly);
 $router->post('/api/admin/invoices/:id/void-draft',   [AdminController::class, 'voidInvoice'],     $adminOnly);
+$router->get('/api/admin/zoho/daily-journal/status',  [AdminController::class, 'getDailyZohoJournalStatus'], $adminOnly);
+$router->put('/api/admin/zoho/daily-journal/status',  [AdminController::class, 'setDailyZohoJournalStatus'], $adminOnly);
 $router->post('/api/admin/zoho/daily-journal',        [AdminController::class, 'postDailyZohoJournal'], $adminOnly);
 $router->post('/api/admin/users/:id/backup-codes',    [AdminController::class, 'generateUserBackupCodes'], $adminOnly);
 $router->get('/api/admin/users/:id/backup-codes',     [AdminController::class, 'getUserBackupCodes'],      $adminOnly);

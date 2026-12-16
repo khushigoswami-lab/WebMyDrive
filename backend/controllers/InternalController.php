@@ -703,6 +703,19 @@ class InternalController
     {
         $this->authenticate();
 
+        if (!ConfigService::isZohoDailyJournalEnabled()) {
+            Logger::info('[Internal/DailyJournal] Skipped — daily Zoho journal automation is disabled.');
+            http_response_code(200);
+            header('Content-Type: application/json');
+            echo json_encode([
+                'success' => true,
+                'status'  => 'skipped',
+                'reason'  => 'disabled',
+                'message' => 'Daily Zoho journal automation is turned off',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         $date = trim((string) ($req->query['date'] ?? ''));
 
         try {

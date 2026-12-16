@@ -246,6 +246,36 @@ export default function AdminInvoices() {
     const [groupByRenewalYear, setGroupByRenewalYear] = useState<boolean>(Boolean(invUi.defaultGroupByRenewal));
     const [journalDate, setJournalDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
     const [postingJournal, setPostingJournal] = useState(false);
+    const [autoJournalEnabled, setAutoJournalEnabled] = useState<boolean>(true);
+    const [togglingJournal, setTogglingJournal] = useState(false);
+
+    useEffect(() => {
+        if (!isSuperOrWebAdmin) return;
+        let active = true;
+        api.get("/admin/zoho/daily-journal/status")
+            .then((res: any) => {
+                if (active && typeof res?.enabled === "boolean") {
+                    setAutoJournalEnabled(res.enabled);
+                }
+            })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [isSuperOrWebAdmin]);
+
+    const handleToggleAutoJournal = async () => {
+        const next = !autoJournalEnabled;
+        setTogglingJournal(true);
+        try {
+            const res: any = await api.put("/admin/zoho/daily-journal/status", { enabled: next });
+            const confirmed = typeof res?.enabled === "boolean" ? res.enabled : next;
+            setAutoJournalEnabled(confirmed);
+            toast.success(`Daily Zoho Journal automation turned ${confirmed ? "ON" : "OFF"}`);
+        } catch (e: any) {
+            toast.error(e?.message || "Failed to update daily journal setting");
+        } finally {
+            setTogglingJournal(false);
+        }
+    };
 
     const handlePostDailyJournal = async () => {
         setPostingJournal(true);
@@ -1105,6 +1135,29 @@ export default function AdminInvoices() {
                                     <CheckCircle2 className="w-3.5 h-3.5" />
                                 )}
                                 Post Journal
+                            </Button>
+                            <Button
+                                onClick={handleToggleAutoJournal}
+                                disabled={togglingJournal}
+                                variant="ghost"
+                                size="sm"
+                                className={`h-7 px-2 text-xs gap-1 font-medium ${
+                                    autoJournalEnabled
+                                        ? "bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25"
+                                        : "bg-rose-500/15 text-rose-600 hover:bg-rose-500/25"
+                                }`}
+                                title="Turn automatic daily Zoho Books journal cron ON or OFF"
+                            >
+                                {togglingJournal ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <span
+                                        className={`inline-block w-2 h-2 rounded-full ${
+                                            autoJournalEnabled ? "bg-emerald-500" : "bg-rose-500"
+                                        }`}
+                                    />
+                                )}
+                                Auto: {autoJournalEnabled ? "ON" : "OFF"}
                             </Button>
                         </div>
                     )}

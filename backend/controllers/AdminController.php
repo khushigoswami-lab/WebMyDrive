@@ -8973,6 +8973,40 @@ class AdminController
     }
 
     /**
+     * GET /api/admin/zoho/daily-journal/status
+     */
+    public function getDailyZohoJournalStatus(Request $req): void
+    {
+        Response::json([
+            'enabled' => ConfigService::isZohoDailyJournalEnabled(),
+        ]);
+    }
+
+    /**
+     * PUT /api/admin/zoho/daily-journal/status { enabled: bool }
+     */
+    public function setDailyZohoJournalStatus(Request $req): void
+    {
+        $body = is_array($req->body) ? $req->body : [];
+        if (!array_key_exists('enabled', $body)) {
+            Response::error('enabled boolean is required', 400);
+            return;
+        }
+        $enabled = (bool) $body['enabled'];
+        ConfigService::setZohoDailyJournalEnabled($enabled);
+        AuditService::log(
+            'ZOHO_DAILY_JOURNAL_TOGGLED',
+            (int) ($req->user['userId'] ?? 0),
+            $req->ip ?? null,
+            ['enabled' => $enabled]
+        );
+        Response::json([
+            'success' => true,
+            'enabled' => $enabled,
+        ]);
+    }
+
+    /**
      * GET /api/admin/renewal-templates
      */
     public function getRenewalTemplates(Request $req): void
