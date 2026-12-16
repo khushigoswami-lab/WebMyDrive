@@ -913,6 +913,28 @@ class ZohoBooksService
             throw new RuntimeException('Zoho Books: draft invoice created but no invoice_id returned');
         }
 
+        $zohoTotal     = round((float) ($created['invoice']['total'] ?? 0), 2);
+        $expectedTotal = round((float) ($data['baseAmount'] ?? 0), 2);
+        if ($expectedTotal > 0 && $zohoTotal > 0) {
+            $diff = round($expectedTotal - $zohoTotal, 2);
+            if (abs($diff) >= 0.01) {
+                if (abs($diff) <= 50.0) {
+                    try {
+                        $updated = self::call('PUT', "/invoices/{$invoiceId}", [
+                            'adjustment'             => $diff,
+                            'adjustment_description' => 'Rounding Adjustment',
+                        ]);
+                        $zohoTotal = round((float) ($updated['invoice']['total'] ?? $expectedTotal), 2);
+                        Logger::info("[ZohoBooks] Adjusted draft invoice {$invoiceId} by {$diff} to match paid total {$expectedTotal} (zohoTotal={$zohoTotal})");
+                    } catch (Throwable $adjErr) {
+                        Logger::warn("[ZohoBooks] Failed adjusting invoice {$invoiceId} by {$diff}: " . $adjErr->getMessage());
+                    }
+                } else {
+                    Logger::warn("[ZohoBooks] Invoice {$invoiceId} total {$zohoTotal} differs from paid {$expectedTotal} by {$diff} (> ₹50); skipping auto-adjustment.");
+                }
+            }
+        }
+
         $pdfBytes  = self::callPdf($invoiceId);
         $pdfBase64 = base64_encode($pdfBytes);
 
@@ -922,7 +944,7 @@ class ZohoBooksService
             'invoice_id'     => $invoiceId,
             'invoice_number' => $created['invoice']['invoice_number'] ?? '',
             'customer_id'    => (string) ($created['invoice']['customer_id'] ?? ''),
-            'total'          => (float) ($created['invoice']['total'] ?? 0),
+            'total'          => $zohoTotal,
             'pdf_base64'     => $pdfBase64,
         ];
     }
