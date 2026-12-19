@@ -19,7 +19,7 @@ export default function RenewalTemplatesEditor({
   onSaved?: (templates: RenewalTemplate[]) => void;
 } = {}) {
   const [drafts, setDrafts] = useState<RenewalTemplate[]>(DEFAULT_RENEWAL_TEMPLATES);
-  const [activeCode, setActiveCode] = useState<RenewalTemplateCode>("R1");
+  const [activeCode, setActiveCode] = useState<RenewalTemplateCode>("T1");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -111,7 +111,7 @@ export default function RenewalTemplatesEditor({
         <div>
           <CardTitle className="text-base flex items-center gap-2">
             <FileText className="w-4 h-4 text-emerald-600" />
-            Renewal WhatsApp Templates (R1–R6)
+            Renewal WhatsApp Templates (R0–R6)
           </CardTitle>
           <CardDescription>
             Configure remaining-day thresholds, labels, and editable message templates used in Renewals & Follow-ups.
@@ -150,7 +150,7 @@ export default function RenewalTemplatesEditor({
         ) : (
           <>
             {/* R1-R6 Selector */}
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
               {drafts.map((tpl) => {
                 const isSelected = tpl.code === activeCode;
                 return (

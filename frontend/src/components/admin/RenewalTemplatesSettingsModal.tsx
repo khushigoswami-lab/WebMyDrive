@@ -33,7 +33,7 @@ export default function RenewalTemplatesSettingsModal({
   onSaved,
 }: RenewalTemplatesSettingsModalProps) {
   const [drafts, setDrafts] = useState<RenewalTemplate[]>(DEFAULT_RENEWAL_TEMPLATES);
-  const [activeCode, setActiveCode] = useState<RenewalTemplateCode>("R1");
+  const [activeCode, setActiveCode] = useState<RenewalTemplateCode>("T1");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {

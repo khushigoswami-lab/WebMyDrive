@@ -17,6 +17,7 @@ import {
   Send,
   Unlock,
   Clock,
+  Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -129,6 +130,8 @@ interface QuoteLineItemDraft {
   key: string;
   periodYear: number | null;
   planName: string;
+  activationDate: string;
+  renewalDate: string;
   description: string;
   quantity: string;
   rate: string;
@@ -157,6 +160,25 @@ function getDefault30thDateLocal(): string {
 
 const inr = (v: number | string) =>
   `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function formatStorageLabel(storageGB?: number | string | null): string {
+  const gb = Number(storageGB || 0);
+  if (!Number.isFinite(gb) || gb <= 0) return "";
+  if (gb >= 1000) {
+    const tb = gb / 1000;
+    return `${Number(tb.toFixed(2)).toString()}TB`;
+  }
+  return `${Math.round(gb)}GB`;
+}
+
+function formatPlanNameWithStorage(planName: string, storageGB?: number | string | null): string {
+  const clean = planName.trim();
+  if (!clean) return "";
+  const label = formatStorageLabel(storageGB);
+  if (!label) return clean;
+  if (/\b\d+(?:\.\d+)?\s*(?:GB|TB)\s*$/i.test(clean)) return clean;
+  return `${clean} - ${label}`;
+}
 
 export function formatExpiryLabel(expiresAt?: string | null, expired?: boolean): string {
   if (expired) return "Expired";
@@ -565,6 +587,28 @@ export default function InvoiceGapsPanel({
   const [zohoSearchQuery, setZohoSearchQuery] = useState("");
   const [zohoSearching, setZohoSearching] = useState(false);
   const [zohoLinking, setZohoLinking] = useState(false);
+  const [editingLastPlan, setEditingLastPlan] = useState(false);
+  const [lastPlanDraft, setLastPlanDraft] = useState("");
+  const [lastPlanCustomMode, setLastPlanCustomMode] = useState(false);
+
+  const applyLastPlanChange = (val: string) => {
+    const clean = val.trim();
+    if (!clean) return;
+    setReviewTarget((prev) =>
+      prev && prev.lastInvoice
+        ? {
+            ...prev,
+            lastInvoice: { ...prev.lastInvoice, planName: clean },
+            defaultTemplate: prev.defaultTemplate
+              ? { ...prev.defaultTemplate, planName: clean }
+              : prev.defaultTemplate,
+          }
+        : prev
+    );
+    setLineItems((prev) => prev.map((it) => ({ ...it, planName: clean })));
+    setEditingLastPlan(false);
+    setLastPlanCustomMode(false);
+  };
   const [zohoResults, setZohoResults] = useState<
     Array<{
       contact_id: string;
@@ -619,18 +663,43 @@ export default function InvoiceGapsPanel({
     }
   }, []);
 
-  const formatGapPeriodDesc = (email: string, year: number, anchorMonthDay?: string | null) => {
+  const getGapPeriodDates = (year: number, anchorMonthDay?: string | null) => {
     const mdMatch = (anchorMonthDay || "").match(/^(\d{2})-(\d{2})$/);
     const now = new Date();
     const month = mdMatch ? Number(mdMatch[1]) - 1 : now.getMonth();
     const day = mdMatch ? Number(mdMatch[2]) : now.getDate();
-    const fmt = (yr: number) => {
+    const toYmd = (yr: number) => {
       const clampedDay = month === 1 && day === 29 && !(yr % 4 === 0 && (yr % 100 !== 0 || yr % 400 === 0)) ? 28 : day;
-      const d = new Date(yr, month, clampedDay);
-      return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+      return `${yr}-${String(month + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
     };
-    const range = `${fmt(year)} – ${fmt(year + 1)}`;
+    return {
+      activationDate: toYmd(year),
+      renewalDate: toYmd(year + 1),
+    };
+  };
+
+  const getDefaultManualDates = () => {
+    const now = new Date();
+    const toYmd = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const nextYr = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+    return { activationDate: toYmd(now), renewalDate: toYmd(nextYr) };
+  };
+
+  const formatDateRangeDesc = (email: string, activationDate?: string, renewalDate?: string) => {
+    if (!activationDate || !renewalDate) return email || "";
+    const fmt = (ymd: string) => {
+      const [y, m, d] = ymd.split("-").map(Number);
+      if (!y || !m || !d) return ymd;
+      return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    };
+    const range = `${fmt(activationDate)} – ${fmt(renewalDate)}`;
     return email ? `${email} · ${range}` : range;
+  };
+
+  const formatGapPeriodDesc = (email: string, year: number, anchorMonthDay?: string | null) => {
+    const { activationDate, renewalDate } = getGapPeriodDates(year, anchorMonthDay);
+    return formatDateRangeDesc(email, activationDate, renewalDate);
   };
 
   const openReviewModal = async (
@@ -645,6 +714,9 @@ export default function InvoiceGapsPanel({
     );
     setReviewOpen(true);
     setReviewLoading(true);
+    setEditingLastPlan(false);
+    setLastPlanDraft("");
+    setLastPlanCustomMode(false);
     setReviewTarget({
       userId,
       years: sorted,
@@ -690,17 +762,22 @@ export default function InvoiceGapsPanel({
         setZohoSearchQuery("");
         setZohoResults([]);
         setLineItems(
-          sorted.map((y) => ({
-            key: `yr-${y}-${Date.now()}`,
-            periodYear: y,
-            planName: tpl.planName,
-            description: formatGapPeriodDesc(p.email || "", y, anchorMd),
-            quantity: "1",
-            rate: tpl.rate,
-            discountPercent: tpl.discountPercent,
-            discountAmount: tpl.discountAmount,
-            gstPercent: tpl.gstPercent,
-          }))
+          sorted.map((y) => {
+            const dates = getGapPeriodDates(y, anchorMd);
+            return {
+              key: `yr-${y}-${Date.now()}`,
+              periodYear: y,
+              planName: tpl.planName,
+              activationDate: dates.activationDate,
+              renewalDate: dates.renewalDate,
+              description: formatDateRangeDesc(p.email || "", dates.activationDate, dates.renewalDate),
+              quantity: "1",
+              rate: tpl.rate,
+              discountPercent: tpl.discountPercent,
+              discountAmount: tpl.discountAmount,
+              gstPercent: tpl.gstPercent,
+            };
+          })
         );
         setExpiryPreset("custom_date");
         setInvoiceMode("combined");
@@ -737,6 +814,13 @@ export default function InvoiceGapsPanel({
       prev.map((it) => {
         if (it.key !== key) return it;
         const next = { ...it, ...patch };
+        if (("activationDate" in patch || "renewalDate" in patch) && !("description" in patch)) {
+          const email = reviewTarget?.email || "";
+          const prevAuto = formatDateRangeDesc(email, it.activationDate, it.renewalDate);
+          if (!it.description.trim() || it.description === prevAuto || it.description === email) {
+            next.description = formatDateRangeDesc(email, next.activationDate, next.renewalDate) || email;
+          }
+        }
         const qty = Math.max(1, parseFloat(next.quantity) || 1);
         const rate = Math.max(0, parseFloat(next.rate) || 0);
         const gross = Math.round(qty * rate * 100) / 100;
@@ -754,13 +838,17 @@ export default function InvoiceGapsPanel({
   };
 
   const addManualLineItem = () => {
+    const dates = getDefaultManualDates();
+    const email = reviewTarget?.email || "";
     setLineItems((prev) => [
       ...prev,
       {
         key: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         periodYear: null,
         planName: "",
-        description: reviewTarget?.email || "",
+        activationDate: dates.activationDate,
+        renewalDate: dates.renewalDate,
+        description: formatDateRangeDesc(email, dates.activationDate, dates.renewalDate) || email,
         quantity: "1",
         rate: "",
         discountPercent: "0",
@@ -835,11 +923,14 @@ export default function InvoiceGapsPanel({
       discountAmount: "0",
       gstPercent: "18",
     };
+    const dates = getGapPeriodDates(year, reviewTarget.anchorMonthDay);
     const newItem: QuoteLineItemDraft = {
       key: `yr-${year}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       periodYear: year,
       planName: tpl.planName,
-      description: formatGapPeriodDesc(reviewTarget.email, year, reviewTarget.anchorMonthDay),
+      activationDate: dates.activationDate,
+      renewalDate: dates.renewalDate,
+      description: formatDateRangeDesc(reviewTarget.email, dates.activationDate, dates.renewalDate),
       quantity: "1",
       rate: tpl.rate,
       discountPercent: tpl.discountPercent,
@@ -869,20 +960,24 @@ export default function InvoiceGapsPanel({
       for (const it of prev) {
         if (it.periodYear !== null) existingByYear.set(it.periodYear, it);
       }
-      const yrItems = reviewTarget.availableGapYears.map(
-        (y) =>
-          existingByYear.get(y) || {
-            key: `yr-${y}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-            periodYear: y,
-            planName: tpl.planName,
-            description: formatGapPeriodDesc(reviewTarget.email, y, reviewTarget.anchorMonthDay),
-            quantity: "1",
-            rate: tpl.rate,
-            discountPercent: tpl.discountPercent,
-            discountAmount: tpl.discountAmount,
-            gstPercent: tpl.gstPercent,
-          }
-      );
+      const yrItems = reviewTarget.availableGapYears.map((y) => {
+        const existing = existingByYear.get(y);
+        if (existing) return existing;
+        const dates = getGapPeriodDates(y, reviewTarget.anchorMonthDay);
+        return {
+          key: `yr-${y}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          periodYear: y,
+          planName: tpl.planName,
+          activationDate: dates.activationDate,
+          renewalDate: dates.renewalDate,
+          description: formatDateRangeDesc(reviewTarget.email, dates.activationDate, dates.renewalDate),
+          quantity: "1",
+          rate: tpl.rate,
+          discountPercent: tpl.discountPercent,
+          discountAmount: tpl.discountAmount,
+          gstPercent: tpl.gstPercent,
+        };
+      });
       const manualItems = prev.filter((it) => it.periodYear === null);
       return [...yrItems, ...manualItems];
     });
@@ -907,6 +1002,10 @@ export default function InvoiceGapsPanel({
         toast.error(`Line item #${i + 1}: enter a valid rate (excl. tax)`);
         return;
       }
+      if (it.activationDate && it.renewalDate && it.renewalDate < it.activationDate) {
+        toast.error(`Line item #${i + 1}: Next Renewal Date cannot be before Activation Date`);
+        return;
+      }
     }
 
     setReviewSubmitting(true);
@@ -922,11 +1021,15 @@ export default function InvoiceGapsPanel({
           const calc = computeLineItemTotals(it);
           return {
             planName: it.planName.trim(),
+            activationDate: it.activationDate || null,
+            renewalDate: it.renewalDate || null,
             description:
               it.description.trim() ||
-              (it.periodYear
-                ? formatGapPeriodDesc(reviewTarget.email, it.periodYear, reviewTarget.anchorMonthDay)
-                : reviewTarget.email || it.planName.trim()),
+              (it.activationDate && it.renewalDate
+                ? formatDateRangeDesc(reviewTarget.email, it.activationDate, it.renewalDate)
+                : it.periodYear
+                  ? formatGapPeriodDesc(reviewTarget.email, it.periodYear, reviewTarget.anchorMonthDay)
+                  : reviewTarget.email || it.planName.trim()),
             periodYear: it.periodYear,
             quantity: calc.qty,
             rate: calc.rate,
@@ -1821,8 +1924,111 @@ export default function InvoiceGapsPanel({
                           </span>
                         )}
                         {reviewTarget.lastInvoice.planName && (
-                          <span className="text-muted-foreground">
-                            Plan: <span className="font-medium text-foreground">{reviewTarget.lastInvoice.planName}</span>
+                          <span className="text-muted-foreground inline-flex items-center gap-1 flex-wrap">
+                            Plan:{" "}
+                            {editingLastPlan ? (
+                              <span className="inline-flex items-center gap-1 flex-wrap">
+                                <Select
+                                  value={
+                                    lastPlanCustomMode
+                                      ? "__custom__"
+                                      : availablePlans.find(
+                                          (p) =>
+                                            p.name === lastPlanDraft ||
+                                            formatPlanNameWithStorage(p.name, p.storageGB) === lastPlanDraft
+                                        )?.name ?? "__custom__"
+                                  }
+                                  onValueChange={(val) => {
+                                    if (val === "__custom__") {
+                                      setLastPlanCustomMode(true);
+                                      return;
+                                    }
+                                    const chosen = availablePlans.find((p) => p.name === val);
+                                    const displayPlan = chosen
+                                      ? formatPlanNameWithStorage(chosen.name, chosen.storageGB)
+                                      : val;
+                                    setLastPlanDraft(displayPlan);
+                                    applyLastPlanChange(displayPlan);
+                                  }}
+                                >
+                                  <SelectTrigger className="h-6 text-[11px] w-56 px-2">
+                                    <SelectValue placeholder="Select WebMyDrive plan" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {availablePlans.map((p) => (
+                                      <SelectItem key={p.id} value={p.name}>
+                                        {formatPlanNameWithStorage(p.name, p.storageGB)}
+                                      </SelectItem>
+                                    ))}
+                                    <SelectItem value="__custom__">Custom / Manual</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                                {(lastPlanCustomMode ||
+                                  !availablePlans.some(
+                                    (p) =>
+                                      p.name === lastPlanDraft ||
+                                      formatPlanNameWithStorage(p.name, p.storageGB) === lastPlanDraft
+                                  )) && (
+                                  <>
+                                    <Input
+                                      value={lastPlanDraft}
+                                      onChange={(e) => setLastPlanDraft(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          applyLastPlanChange(lastPlanDraft);
+                                        } else if (e.key === "Escape") {
+                                          setEditingLastPlan(false);
+                                          setLastPlanCustomMode(false);
+                                        }
+                                      }}
+                                      placeholder="Custom plan name"
+                                      className="h-6 text-[11px] px-1.5 w-44"
+                                      autoFocus
+                                    />
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[10px]"
+                                      onClick={() => applyLastPlanChange(lastPlanDraft)}
+                                    >
+                                      Apply
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-1.5 text-[10px]"
+                                  onClick={() => {
+                                    setEditingLastPlan(false);
+                                    setLastPlanCustomMode(false);
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </span>
+                            ) : (
+                              <>
+                                <span className="font-medium text-foreground">
+                                  {reviewTarget.lastInvoice.planName}
+                                </span>
+                                <button
+                                  type="button"
+                                  title="Select or customize plan"
+                                  onClick={() => {
+                                    setLastPlanDraft(reviewTarget.lastInvoice?.planName || "");
+                                    setLastPlanCustomMode(false);
+                                    setEditingLastPlan(true);
+                                  }}
+                                  className="p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                           </span>
                         )}
                       </div>
@@ -2105,13 +2311,21 @@ export default function InvoiceGapsPanel({
                             <Label className="text-[11px]">Select Plan (WebMyDrive)</Label>
                             <Select
                               value={
-                                availablePlans.some((p) => p.name === it.planName)
-                                  ? it.planName
-                                  : "__custom__"
+                                availablePlans.find(
+                                  (p) =>
+                                    p.name === it.planName ||
+                                    formatPlanNameWithStorage(p.name, p.storageGB) === it.planName
+                                )?.name ?? "__custom__"
                               }
                               onValueChange={(val) => {
                                 if (val === "__custom__") {
-                                  if (availablePlans.some((p) => p.name === it.planName)) {
+                                  if (
+                                    availablePlans.some(
+                                      (p) =>
+                                        p.name === it.planName ||
+                                        formatPlanNameWithStorage(p.name, p.storageGB) === it.planName
+                                    )
+                                  ) {
                                     updateLineItem(it.key, { planName: "" });
                                   }
                                   return;
@@ -2120,7 +2334,10 @@ export default function InvoiceGapsPanel({
                                 const baseYearly = Number(
                                   chosen?.priceYearlyINR || chosen?.priceINR || chosen?.price || 0
                                 );
-                                const patch: Partial<QuoteLineItemDraft> = { planName: val };
+                                const displayPlan = chosen
+                                  ? formatPlanNameWithStorage(chosen.name, chosen.storageGB)
+                                  : val;
+                                const patch: Partial<QuoteLineItemDraft> = { planName: displayPlan };
                                 if (baseYearly > 0) {
                                   patch.rate = String(baseYearly);
                                   patch.discountPercent = "0";
@@ -2137,9 +2354,10 @@ export default function InvoiceGapsPanel({
                                   const yrPrice = Number(
                                     p.priceYearlyINR || p.priceINR || p.price || 0
                                   );
+                                  const displayPlan = formatPlanNameWithStorage(p.name, p.storageGB);
                                   return (
                                     <SelectItem key={p.id} value={p.name}>
-                                      {p.name}
+                                      {displayPlan}
                                       {yrPrice > 0 ? ` (${inr(yrPrice)}/yr + GST)` : ""}
                                     </SelectItem>
                                   );
@@ -2150,13 +2368,28 @@ export default function InvoiceGapsPanel({
                           </div>
                           <div>
                             <Label className="text-[11px]">Item / Plan Name *</Label>
-                            <Input
-                              value={it.planName}
-                              onChange={(e) => updateLineItem(it.key, { planName: e.target.value })}
-                              placeholder="e.g. Cloud Storage-Premium"
-                              className="h-8 text-xs mt-1"
-                              required
-                            />
+                            <div className="relative mt-1">
+                              <Input
+                                id={`plan-input-${it.key}`}
+                                value={it.planName}
+                                onChange={(e) => updateLineItem(it.key, { planName: e.target.value })}
+                                placeholder="e.g. Cloud Storage - Premium - 50TB"
+                                className="h-8 text-xs pr-7"
+                                required
+                              />
+                              <button
+                                type="button"
+                                title="Edit plan / storage name"
+                                onClick={() => {
+                                  const el = document.getElementById(`plan-input-${it.key}`) as HTMLInputElement | null;
+                                  el?.focus();
+                                  el?.select();
+                                }}
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <div>
                             <Label className="text-[11px]">Description</Label>
@@ -2169,6 +2402,27 @@ export default function InvoiceGapsPanel({
                                   : reviewTarget?.email || "Customer email / description"
                               }
                               className="h-8 text-xs mt-1"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <Label className="text-[11px]">Activation Date (Start)</Label>
+                            <Input
+                              type="date"
+                              value={it.activationDate}
+                              onChange={(e) => updateLineItem(it.key, { activationDate: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px]">Next Renewal Date (End)</Label>
+                            <Input
+                              type="date"
+                              value={it.renewalDate}
+                              onChange={(e) => updateLineItem(it.key, { renewalDate: e.target.value })}
+                              className="h-8 text-xs font-mono mt-1"
                             />
                           </div>
                         </div>

@@ -846,7 +846,11 @@ class PaymentController
             $invPlan = $checkout['planId']
                 ? Database::queryOne('SELECT * FROM `Plan` WHERE id = :id', [':id' => $checkout['planId']])
                 : [];
-            $invPlanName   = $checkout['planName'] ?? ($invPlan['name'] ?? '');
+            $invPlanStorageGB = (int) ($invPlan['storageGB'] ?? 0);
+            $invPlanName   = ZohoFlowHelper::formatPlanNameWithStorage(
+                (string) ($checkout['planName'] ?? ($invPlan['name'] ?? '')),
+                $invPlanStorageGB
+            );
             $billingPeriod = strtolower((string) ($checkout['billingPeriod'] ?? 'yearly'));
             if ($billingPeriod === 'monthly') {
                 $invPlanRate = (float) ($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
@@ -939,6 +943,7 @@ class PaymentController
 
                     $invoiceResult = ZohoBooksService::createAndSendInvoice([
                         'planName'        => $invPlanName,
+                        'storageGB'       => $invPlanStorageGB,
                         'username'        => $meta['username'] ?? '',
                         'customerName'    => $resolvedCustomerName,
                         'customerEmail'   => $invEmail,
@@ -1704,7 +1709,11 @@ class PaymentController
 
         // Post-commit: Zoho Creator & Sales Entry -> Zoho Books pipeline
         $invPlan = $planId ? Database::queryOne('SELECT * FROM `Plan` WHERE id = :id', [':id' => $planId]) : [];
-        $rnwPlanName = $invPlan['name'] ?? '500GB Cloud Storage';
+        $rnwPlanStorageGB = (int) ($invPlan['storageGB'] ?? 0);
+        $rnwPlanName = ZohoFlowHelper::formatPlanNameWithStorage(
+            (string) ($invPlan['name'] ?? '500GB Cloud Storage'),
+            $rnwPlanStorageGB
+        );
         if ($billingPeriod === 'monthly') {
             $rnwPlanRate = (float)($invPlan['priceMonthlyINR'] ?? $invPlan['priceINR'] ?? 0);
         } elseif ($billingPeriod === 'quarterly') {
@@ -1774,6 +1783,7 @@ class PaymentController
 
                     $rnwBookResult = ZohoBooksService::createAndSendInvoice([
                         'planName'        => $rnwPlanName,
+                        'storageGB'       => $rnwPlanStorageGB,
                         'username'        => $user['email'],
                         'customerName'    => $rnwCustomerName,
                         'customerEmail'   => $rnwEmail,
@@ -1877,5 +1887,337 @@ class PaymentController
             'newRenewalDate'  => $newRenewalDate,
         ]);
         Logger::info("[Renewal] 1-Click Renewal completed for userId={$userId}, newRenewal={$newRenewalDate}");
+    }
+
+    /**
+     * Load user + latest workspace/plan row for public renew endpoints.
+     *
+     * @return array<string, mixed>
+     */
+    private static function fetchRenewUserRow(int $userId): array
+    {
+        $user = Database::queryOne(
+            'SELECT u.*, w.id AS workspaceId, w.planId, w.billingPeriod, w.renewalDate, w.status AS workspaceStatus,
+                    p.name AS planName, p.storageGB, p.priceMonthlyINR, p.priceYearlyINR, p.priceINR
+             FROM `User` u
+             LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY id DESC LIMIT 1)
+             LEFT JOIN `Plan` p ON p.id = w.planId
+             WHERE u.id = :id AND u.deletedAt IS NULL
+             LIMIT 1',
+            [':id' => $userId]
+        );
+        if (!$user) {
+            Response::error('Account not found', 404);
+        }
+        return $user;
+    }
+
+    /**
+     * Verify either a 3-char short code OR HMAC signature from /renew?user=<id>&sig=<hmac>.
+     *
+     * @return array{user: array<string, mixed>, isReactivate: bool, shortCode: string|null}
+     */
+    private static function resolvePublicRenewContext(string $code, int $userId, string $sig, bool $isReactivate): array
+    {
+        if ($code !== '') {
+            $resolved = PublicShortLinkService::resolveCode($code);
+            if (!$resolved) {
+                Response::error('Invalid or expired payment link', 404);
+            }
+            $user = self::fetchRenewUserRow($resolved['userId']);
+            return [
+                'user'         => $user,
+                'isReactivate' => $resolved['isReactivate'] || $isReactivate,
+                'shortCode'    => $code,
+            ];
+        }
+
+        if ($userId <= 0 || $sig === '') {
+            Response::error('Invalid or missing renewal link parameters', 400);
+        }
+
+        $user = self::fetchRenewUserRow($userId);
+        $expected = hash_hmac('sha256', "renew:{$userId}:" . (string) ($user['email'] ?? ''), JWT_SECRET);
+        if (!hash_equals($expected, $sig)) {
+            Response::error('Invalid or expired renewal link signature', 403);
+        }
+
+        return [
+            'user'         => $user,
+            'isReactivate' => $isReactivate,
+            'shortCode'    => null,
+        ];
+    }
+
+    /**
+     * GET /api/public/renew?code=a7K  OR  ?user=<id>&sig=<hmac>
+     * No-login public endpoint returning account renewal details and plans for upgrade/downgrade/renew.
+     */
+    public function publicRenewInfo(Request $req): void
+    {
+        $code         = trim((string) ($req->query['code'] ?? ''));
+        $userId       = (int) ($req->query['user'] ?? 0);
+        $sig          = trim((string) ($req->query['sig'] ?? ''));
+        $isReactivate = !empty($req->query['reactivate']);
+        $ctx          = self::resolvePublicRenewContext($code, $userId, $sig, $isReactivate);
+        $user         = $ctx['user'];
+        $isReactivate = $ctx['isReactivate'];
+        $shortCode    = $ctx['shortCode'] ?? PublicShortLinkService::getOrCreateCode((int) $user['id'], $isReactivate);
+
+        $plans = Database::query(
+            'SELECT id, name, storageGB, priceMonthlyINR, priceYearlyINR, priceINR, features
+             FROM `Plan`
+             WHERE isActive = 1 AND isVisible = 1
+             ORDER BY storageGB ASC, priceYearlyINR ASC, id ASC'
+        );
+
+        $formattedPlans = array_map(static function (array $p): array {
+            $gb = (int) ($p['storageGB'] ?? 0);
+            $monthly = (float) ($p['priceMonthlyINR'] ?? 0);
+            $yearly  = (float) (($p['priceYearlyINR'] ?? 0) ?: ($p['priceINR'] ?? 0) ?: ($monthly * 12));
+            return [
+                'id'              => (int) $p['id'],
+                'name'            => (string) $p['name'],
+                'displayName'     => ZohoFlowHelper::formatPlanNameWithStorage((string) $p['name'], $gb),
+                'storageGB'       => $gb,
+                'storageLabel'    => ZohoFlowHelper::formatStorageLabel($gb),
+                'priceMonthlyINR' => $monthly,
+                'priceYearlyINR'  => $yearly,
+                'features'        => json_decode((string) ($p['features'] ?? '[]'), true) ?: [],
+            ];
+        }, $plans);
+
+        Response::json([
+            'user' => [
+                'userId'        => (int) $user['id'],
+                'name'          => (string) ($user['name'] ?: $user['email']),
+                'email'         => (string) $user['email'],
+                'recoveryEmail' => (string) ($user['recoveryEmail'] ?? ''),
+                'planId'        => $user['planId'] ? (int) $user['planId'] : null,
+                'planName'      => ZohoFlowHelper::formatPlanNameWithStorage((string) ($user['planName'] ?? 'Cloud Storage'), (int) ($user['storageGB'] ?? 0)),
+                'storageGB'     => (int) ($user['storageGB'] ?? 0),
+                'storageUsed'   => (int) ($user['storageUsed'] ?? 0),
+                'storageLimit'  => (int) ($user['storageLimit'] ?? 0),
+                'renewalDate'   => $user['renewalDate'] ?? null,
+                'billingPeriod' => strtolower((string) ($user['billingPeriod'] ?: 'yearly')),
+                'status'        => (string) ($user['workspaceStatus'] ?? 'ACTIVE'),
+            ],
+            'reactivate'      => $isReactivate,
+            'reactivationFee' => $isReactivate ? WhatsappAutomationService::getReactivationFee() : 0.0,
+            'shortCode'       => $shortCode,
+            'plans'           => $formattedPlans,
+        ]);
+    }
+
+    /**
+     * POST /api/admin/short-link
+     * Body: { userId }
+     * Generates or returns existing 3-character public payment short links for a user.
+     */
+    public function adminCreateShortLink(Request $req): void
+    {
+        $userId = (int) ($req->body['userId'] ?? 0);
+        if ($userId <= 0) {
+            Response::error('userId is required', 400);
+        }
+        $user = self::fetchRenewUserRow($userId);
+        $baseUrl = (defined('SITE_URL') && SITE_URL !== '') ? rtrim(SITE_URL, '/') : 'https://webmydrive.com';
+        $renewCode = PublicShortLinkService::getOrCreateCode($userId, false);
+        $reactivateCode = PublicShortLinkService::getOrCreateCode($userId, true);
+
+        Response::json([
+            'userId'         => (int) $user['id'],
+            'renewCode'      => $renewCode,
+            'renewUrl'       => $baseUrl . '/renew/' . $renewCode,
+            'reactivateCode' => $reactivateCode,
+            'reactivateUrl'  => $baseUrl . '/reactivate/' . $reactivateCode,
+        ]);
+    }
+
+    /**
+     * POST /api/public/renew/session
+     * Body: { code?, userId?, sig?, planId?, billingPeriod? }
+     * Creates a Zoho Payments checkout session for renew / upgrade / downgrade without login.
+     */
+    public function publicRenewSession(Request $req): void
+    {
+        $code          = trim((string) ($req->body['code'] ?? ''));
+        $userId        = (int) ($req->body['userId'] ?? 0);
+        $sig           = trim((string) ($req->body['sig'] ?? ''));
+        $targetPlanId  = (int) ($req->body['planId'] ?? 0);
+        $isReactivate  = !empty($req->body['reactivate']);
+        $promoInput    = trim((string) ($req->body['promoCode'] ?? ''));
+        $billingPeriod = strtolower(trim((string) ($req->body['billingPeriod'] ?? '')));
+        if (!in_array($billingPeriod, ['monthly', 'yearly'], true)) {
+            $billingPeriod = '';
+        }
+
+        $ctx          = self::resolvePublicRenewContext($code, $userId, $sig, $isReactivate);
+        $user         = $ctx['user'];
+        $isReactivate = $ctx['isReactivate'];
+        if ($billingPeriod === '') {
+            $billingPeriod = strtolower((string) ($user['billingPeriod'] ?: 'yearly'));
+            if (!in_array($billingPeriod, ['monthly', 'yearly'], true)) {
+                $billingPeriod = 'yearly';
+            }
+        }
+
+        $currentPlanId = (int) ($user['planId'] ?? 0);
+        if ($targetPlanId <= 0) {
+            $targetPlanId = $currentPlanId;
+        }
+
+        $chosenPlan = $targetPlanId > 0
+            ? Database::queryOne('SELECT * FROM `Plan` WHERE id = :id AND isActive = 1', [':id' => $targetPlanId])
+            : null;
+        if (!$chosenPlan) {
+            Response::error('Selected plan not found', 404);
+        }
+
+        $storageUsed = (int) ($user['storageUsed'] ?? 0);
+        $chosenGB    = (int) ($chosenPlan['storageGB'] ?? 0);
+        $chosenBytes = $chosenGB > 0 ? $chosenGB * 1024 * 1024 * 1024 : 0;
+        if ($chosenBytes > 0 && $storageUsed > $chosenBytes) {
+            Response::error('Cannot downgrade below your current storage usage (' . WhatsappAutomationService::formatStorageBytes($storageUsed) . ').', 400);
+        }
+
+        $basePrice = $billingPeriod === 'monthly'
+            ? (float) ($chosenPlan['priceMonthlyINR'] ?? $chosenPlan['priceINR'] ?? 0)
+            : (float) (($chosenPlan['priceYearlyINR'] ?? 0) ?: ($chosenPlan['priceINR'] ?? 0) ?: (((float) ($chosenPlan['priceMonthlyINR'] ?? 0)) * 12));
+
+        if ($basePrice <= 0) {
+            Response::error('Plan pricing not configured for this billing period', 400);
+        }
+
+        $discountPercent = 0.0;
+        $appliedPromo    = null;
+        if ($promoInput !== '') {
+            $upperPromo = strtoupper($promoInput);
+            $shortPlan  = explode(' ', trim((string) $chosenPlan['name']))[0] ?? '';
+
+            $distPromoRow = Database::queryOne(
+                "SELECT pc.*, dpc.distributorId FROM `PromoCode` pc
+                 JOIN `DistributorPromoCode` dpc ON dpc.promoCodeId = pc.id
+                 WHERE pc.code = :code AND LOWER(pc.status) = 'active' AND dpc.isActive = 1
+                   AND (pc.expiresAt IS NULL OR pc.expiresAt > NOW())
+                 LIMIT 1",
+                [':code' => $upperPromo]
+            );
+            if ($distPromoRow) {
+                $distConfig      = ConfigService::getDistributorConfig();
+                $planDiscounts   = $distConfig['promoDiscounts'] ?? [];
+                $discountPercent = (float) ($planDiscounts[$shortPlan] ?? 0) / 100;
+                $appliedPromo    = 'DIST_' . ((int) $distPromoRow['distributorId']) . ':' . $upperPromo;
+            } else {
+                $standalonePromo = Database::queryOne(
+                    "SELECT discountPercent, applicablePlans FROM `PromoCode`
+                     WHERE code = :code AND LOWER(status) = 'active'
+                       AND (expiresAt IS NULL OR expiresAt > NOW())
+                       AND (usesLimit IS NULL OR usesCount < usesLimit)
+                     LIMIT 1",
+                    [':code' => $upperPromo]
+                );
+                if ($standalonePromo) {
+                    $appPlans = json_decode((string) ($standalonePromo['applicablePlans'] ?? '[]'), true);
+                    if (empty($appPlans) || in_array((int) $chosenPlan['id'], $appPlans, true) || in_array($chosenPlan['name'], $appPlans, true)) {
+                        $discountPercent = (float) $standalonePromo['discountPercent'] / 100;
+                        $appliedPromo    = $upperPromo;
+                    }
+                } elseif (class_exists('ReferralLinkService')) {
+                    $validLink = ReferralLinkService::validateCode($promoInput);
+                    if ($validLink && !empty($validLink['valid'])) {
+                        $distConfig      = ConfigService::getDistributorConfig();
+                        $planDiscounts   = $distConfig['promoDiscounts'] ?? [];
+                        $discountPercent = (float) ($planDiscounts[$shortPlan] ?? 0) / 100;
+                        $appliedPromo    = 'DIST_' . ((int) $validLink['referrerId']) . ':' . $upperPromo;
+                    }
+                }
+            }
+        }
+
+        $discountAmount  = round($basePrice * $discountPercent, 2);
+        $discountedBase  = round(max(0.0, $basePrice - $discountAmount), 2);
+        $reactivationFee = $isReactivate ? WhatsappAutomationService::getReactivationFee() : 0.0;
+        $taxableBase     = round($discountedBase + $reactivationFee, 2);
+
+        $planName    = ZohoFlowHelper::formatPlanNameWithStorage((string) $chosenPlan['name'], $chosenGB);
+        $gstAmount   = round($taxableBase * 0.18, 2);
+        $totalAmount = round($taxableBase + $gstAmount, 2);
+        $isUpgraded  = ($targetPlanId !== $currentPlanId) && ($chosenGB >= (int) ($user['storageGB'] ?? 0));
+
+        $referenceNumber = 'WMD-REN-' . strtoupper(bin2hex(random_bytes(6)));
+        $now             = date('Y-m-d H:i:s');
+        $customerPhone   = (string) ($user['phone'] ?? $user['recoveryPhone'] ?? '');
+
+        $checkoutMeta = json_encode([
+            'type'              => 'RENEWAL',
+            'userId'            => (int) $user['id'],
+            'planId'            => (int) $chosenPlan['id'],
+            'planName'          => $planName,
+            'storageGB'         => $chosenGB,
+            'storageLimitBytes' => $chosenBytes,
+            'storageUsed'       => $storageUsed,
+            'isUpgraded'        => $isUpgraded,
+            'previousPlanId'    => $currentPlanId ?: null,
+            'previousPlanName'  => (string) ($user['planName'] ?? ''),
+            'billingPeriod'     => $billingPeriod,
+            'reactivate'        => $isReactivate,
+            'reactivationFee'   => $reactivationFee,
+            'discountPercent'   => $discountPercent,
+            'discountAmount'    => $discountAmount,
+            'promoCode'         => $appliedPromo,
+            'recoveryEmail'     => (string) ($user['recoveryEmail'] ?? ''),
+            'source'            => 'PUBLIC_RENEW_LINK',
+        ]);
+
+        Database::insert(
+            'INSERT INTO `PendingCheckout`
+             (referenceNumber, planId, amount, billingPeriod, customerEmail, customerName, customerPhone, checkoutMeta, promoCode, status, createdAt, updatedAt)
+             VALUES (:ref, :planId, :amount, :bp, :email, :name, :phone, :meta, :promo, \'PENDING\', :now1, :now2)',
+            [
+                ':ref'    => $referenceNumber,
+                ':planId' => (int) $chosenPlan['id'],
+                ':amount' => $totalAmount,
+                ':bp'     => $billingPeriod,
+                ':email'  => (string) $user['email'],
+                ':name'   => (string) ($user['name'] ?: ''),
+                ':phone'  => $customerPhone,
+                ':meta'   => $checkoutMeta,
+                ':promo'  => $appliedPromo,
+                ':now1'   => $now,
+                ':now2'   => $now,
+            ]
+        );
+
+        $zohoBypass = strtolower((string) env('ZOHO_BYPASS', 'false')) === 'true';
+        if ($zohoBypass) {
+            $paymentsSessionId = 'mock_session';
+        } else {
+            $description = "WebMyDrive — {$planName} ({$billingPeriod})" . ($isReactivate ? ' + Reactivation' : '');
+            $session     = ZohoPaymentService::createSession(max(1.0, $totalAmount), $referenceNumber, $description);
+            $paymentsSessionId = $session['payments_session_id'] ?? '';
+            if ($paymentsSessionId) {
+                $metaArr = json_decode($checkoutMeta, true);
+                $metaArr['paymentsSessionId'] = $paymentsSessionId;
+                Database::execute(
+                    'UPDATE `PendingCheckout` SET checkoutMeta=:meta WHERE referenceNumber=:ref',
+                    [':meta' => json_encode($metaArr), ':ref' => $referenceNumber]
+                );
+            }
+        }
+
+        Response::json([
+            'account_id'          => $zohoBypass ? 'mock_account' : ZOHO_PAYMENTS_ACCOUNT_ID,
+            'api_key'             => $zohoBypass ? 'mock_api_key' : (ZOHO_PAYMENTS_API_KEY ?? ''),
+            'payments_session_id' => $paymentsSessionId,
+            'amount'              => $totalAmount,
+            'basePrice'           => $basePrice,
+            'gstAmount'           => $gstAmount,
+            'referenceNumber'     => $referenceNumber,
+            'description'         => "WebMyDrive — {$planName}",
+            'name'                => (string) ($user['name'] ?: $user['email']),
+            'email'               => (string) ($user['recoveryEmail'] ?: $user['email']),
+            'phone'               => $customerPhone,
+        ]);
     }
 }

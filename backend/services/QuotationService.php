@@ -84,6 +84,8 @@ class QuotationService
                 `quotationId`     INT NOT NULL,
                 `periodYear`      INT NULL,
                 `planName`        VARCHAR(255) NULL,
+                `activationDate`  DATE NULL,
+                `renewalDate`     DATE NULL,
                 `description`     VARCHAR(255) NULL,
                 `quantity`        DECIMAL(10,2) NULL,
                 `rate`            DECIMAL(12,2) NULL,
@@ -98,6 +100,12 @@ class QuotationService
         ");
         if (!Database::queryOne("SHOW COLUMNS FROM `quotation_items` LIKE 'planName'")) {
             Database::execute("ALTER TABLE `quotation_items` ADD COLUMN `planName` VARCHAR(255) NULL AFTER `periodYear`");
+        }
+        if (!Database::queryOne("SHOW COLUMNS FROM `quotation_items` LIKE 'activationDate'")) {
+            Database::execute("ALTER TABLE `quotation_items` ADD COLUMN `activationDate` DATE NULL AFTER `planName`");
+        }
+        if (!Database::queryOne("SHOW COLUMNS FROM `quotation_items` LIKE 'renewalDate'")) {
+            Database::execute("ALTER TABLE `quotation_items` ADD COLUMN `renewalDate` DATE NULL AFTER `activationDate`");
         }
         $pyCol = Database::queryOne("SHOW COLUMNS FROM `quotation_items` LIKE 'periodYear'");
         if ($pyCol && strtoupper((string) ($pyCol['Null'] ?? 'YES')) !== 'YES') {
@@ -497,15 +505,33 @@ class QuotationService
         return null;
     }
 
+    private static function normalizeDateYmd(mixed $raw): ?string
+    {
+        $s = trim((string) ($raw ?? ''));
+        if ($s === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $s, $m) === 1) {
+            $parts = explode('-', $m[1]);
+            if (checkdate((int) $parts[1], (int) $parts[2], (int) $parts[0])) {
+                return $m[1];
+            }
+        }
+        $ts = strtotime($s);
+        return $ts !== false ? date('Y-m-d', $ts) : null;
+    }
+
     /** @param array<string,mixed> $v */
     private static function insertItem(int $quoteId, ?int $year, string $desc, array $v, ?string $planName = null): void
     {
         Database::insert(
             'INSERT INTO `quotation_items`
-               (quotationId, periodYear, planName, description, quantity, rate, discountPercent, discountAmount, baseAmount, gstPercent, gstAmount, totalAmount)
-             VALUES (:q, :y, :pn, :d, :qty, :r, :dp, :da, :b, :gp, :ga, :t)',
+               (quotationId, periodYear, planName, activationDate, renewalDate, description, quantity, rate, discountPercent, discountAmount, baseAmount, gstPercent, gstAmount, totalAmount)
+             VALUES (:q, :y, :pn, :ad, :rd, :d, :qty, :r, :dp, :da, :b, :gp, :ga, :t)',
             [
-                ':q' => $quoteId, ':y' => $year, ':pn' => $planName, ':d' => $desc, ':qty' => $v['quantity'] ?? 1, ':r' => $v['rate'] ?? null,
+                ':q' => $quoteId, ':y' => $year, ':pn' => $planName,
+                ':ad' => $v['activationDate'] ?? null, ':rd' => $v['renewalDate'] ?? null,
+                ':d' => $desc, ':qty' => $v['quantity'] ?? 1, ':r' => $v['rate'] ?? null,
                 ':dp' => $v['discountPercent'] ?? null, ':da' => $v['discountAmount'] ?? null,
                 ':b' => $v['baseAmount'], ':gp' => $v['gstPercent'], ':ga' => $v['gstAmount'], ':t' => $v['totalAmount'],
             ]
@@ -547,14 +573,14 @@ class QuotationService
             [':u' => $userId]
         );
         $ws = Database::queryOne(
-            'SELECT p.name AS planName, p.price AS planPrice, p.priceYearlyINR, p.priceINR
+            'SELECT p.name AS planName, p.storageGB, p.price AS planPrice, p.priceYearlyINR, p.priceINR
                FROM "Workspace" w JOIN "Plan" p ON p.id = w.planId
               WHERE w.userId = :u ORDER BY w.id DESC LIMIT 1',
             [':u' => $userId]
         );
 
         $wsPrice = (float) (($ws['priceYearlyINR'] ?? 0) ?: ($ws['priceINR'] ?? 0) ?: ($ws['planPrice'] ?? 0));
-        $wsPlan  = (string) ($ws['planName'] ?? 'Cloud Storage');
+        $wsPlan  = ZohoFlowHelper::formatPlanNameWithStorage((string) ($ws['planName'] ?? 'Cloud Storage'), (int) ($ws['storageGB'] ?? 0));
 
         if ($last) {
             $base    = (float) ($last['baseAmount'] ?? 0);
@@ -570,7 +596,7 @@ class QuotationService
                 $rate = ($discPct > 0 && $discPct < 100) ? round($base / (1 - $discPct / 100), 2) : $base;
             }
             $gstPct  = (float) ($last['taxRate'] ?? 0) ?: ($base > 0 ? round($gst / $base * 100, 2) : 18.0);
-            $plan    = (string) ($last['planName'] ?: $wsPlan);
+            $plan    = ZohoFlowHelper::formatPlanNameWithStorage((string) ($last['planName'] ?: $wsPlan));
         } else {
             // Customers who have never had an invoice are priced at ₹3,000 or ₹4,500 total (incl. 18% GST).
             $total   = (abs(round($wsPrice, 2) - 4500.0) < 0.01) ? 4500.0 : 3000.0;
@@ -696,7 +722,7 @@ class QuotationService
                 if (!is_array($it)) {
                     throw new RuntimeException('Invalid line item');
                 }
-                $itemPlan = trim((string) ($it['planName'] ?? '')) ?: $defaultPlan;
+                $itemPlan = ZohoFlowHelper::formatPlanNameWithStorage(trim((string) ($it['planName'] ?? '')) ?: $defaultPlan);
                 $rawYear = $it['periodYear'] ?? null;
                 $py = ($rawYear !== null && $rawYear !== '') ? (int) $rawYear : null;
                 if ($py !== null) {
@@ -722,9 +748,20 @@ class QuotationService
                     $itemYears[] = $py;
                 }
 
+                $actDate = self::normalizeDateYmd($it['activationDate'] ?? null);
+                $rnwDate = self::normalizeDateYmd($it['renewalDate'] ?? null);
+                if ($actDate !== null && $rnwDate !== null && $rnwDate < $actDate) {
+                    throw new RuntimeException('Next Renewal Date cannot be before Activation Date');
+                }
+
                 $desc = trim((string) ($it['description'] ?? ''));
                 if ($desc === '') {
-                    $desc = self::formatGapDescription($wsAccountEmail, $py, $anchorMd, $itemPlan);
+                    if ($actDate !== null && $rnwDate !== null) {
+                        $rangeLabel = date('d M Y', strtotime($actDate)) . ' - ' . date('d M Y', strtotime($rnwDate));
+                        $desc = $wsAccountEmail !== '' ? "{$wsAccountEmail} · {$rangeLabel}" : $rangeLabel;
+                    } else {
+                        $desc = self::formatGapDescription($wsAccountEmail, $py, $anchorMd, $itemPlan);
+                    }
                 }
                 $qty = (isset($it['quantity']) && $it['quantity'] !== '' && $it['quantity'] !== null)
                     ? max(0.01, (float) $it['quantity'])
@@ -757,6 +794,8 @@ class QuotationService
                 $normalizedItems[] = [
                     'periodYear'      => $py,
                     'planName'        => $itemPlan,
+                    'activationDate'  => $actDate,
+                    'renewalDate'     => $rnwDate,
                     'description'     => $desc,
                     'quantity'        => $qty,
                     'rate'            => $rate,
@@ -1273,11 +1312,14 @@ class QuotationService
         $base  = (float) $q['baseAmount'];
         $gst   = (float) $q['gstAmount'];
         $reference = 'WMD-QPAY-' . $quoteId;
-        $planName = (string) ($q['planName'] ?: 'Cloud Storage');
+        $planName = ZohoFlowHelper::formatPlanNameWithStorage((string) ($q['planName'] ?: 'Cloud Storage'));
 
         $anchorMd = self::resolveAnchorMonthDay($userId);
-        // Renewal date each line buys (null for standalone manual items with no periodYear)
+        // Renewal date each line buys (null for standalone manual items with no periodYear and no explicit renewalDate)
         $renewalFor = static function (array $it) use ($q, $anchorMd): ?string {
+            if (!empty($it['renewalDate'])) {
+                return substr((string) $it['renewalDate'], 0, 10);
+            }
             if ($q['kind'] === self::KIND_RENEWAL && !empty($q['renewalDate'])) {
                 return date('Y-m-d', strtotime('+1 year', strtotime((string) $q['renewalDate'])));
             }
@@ -1359,14 +1401,16 @@ class QuotationService
         $booksItems = [];
         $wsUsername = (string) (($user['email'] ?? '') ?: $email);
         foreach ($items as $it) {
-            $itemPlan = trim((string) ($it['planName'] ?? '')) ?: $planName;
+            $itemPlan = ZohoFlowHelper::formatPlanNameWithStorage(trim((string) ($it['planName'] ?? '')) ?: $planName);
             $r = (float) ($it['rate'] ?? 0) ?: (float) $it['baseAmount'];
             $dp = (float) ($it['discountPercent'] ?? 0);
             $da = ($it['discountAmount'] !== null && $it['discountAmount'] !== '') ? (float) $it['discountAmount'] : round($r * $dp / 100, 2);
             $rDate = $renewalFor($it);
-            $actDate = ($it['periodYear'] !== null && $it['periodYear'] !== '')
-                ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['startDate']
-                : date('Y-m-d', strtotime($now));
+            $actDate = !empty($it['activationDate'])
+                ? substr((string) $it['activationDate'], 0, 10)
+                : (($it['periodYear'] !== null && $it['periodYear'] !== '')
+                    ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['startDate']
+                    : date('Y-m-d', strtotime($now)));
             $lines = [
                 'Username: ' . $wsUsername,
                 'Activation Date: ' . date('d-M-Y', strtotime($actDate)),
@@ -1436,8 +1480,11 @@ class QuotationService
                 $firstBooksInvId = '';
                 $baseInvNo = $invoiceNo;
                 foreach ($items as $idx => $it) {
-                    $itemPlan = trim((string) ($it['planName'] ?? '')) ?: $planName;
+                    $itemPlan = ZohoFlowHelper::formatPlanNameWithStorage(trim((string) ($it['planName'] ?? '')) ?: $planName);
                     $itemRate = (float) ($it['rate'] ?? 0) ?: (float) $it['baseAmount'];
+                    $itemActivation = !empty($it['activationDate'])
+                        ? substr((string) $it['activationDate'], 0, 10)
+                        : $now;
                     $itemRenewal = $renewalFor($it);
                     $itemInvNo = $baseInvNo !== '' ? ($baseInvNo . '-' . ($idx + 1)) : ('WMD-Q-' . $quoteId . '-' . ($idx + 1));
                     $itemBooksInvId = '';
@@ -1449,7 +1496,7 @@ class QuotationService
                                 'customerPhone' => $custPhone, 'companyName' => $companyName,
                                 'gstNumber' => $gstNumber, 'billingAddress' => $billingAddr,
                                 'booksCustomerId' => $booksCustomerId,
-                                'billingPeriod' => 'yearly', 'activationDate' => $now, 'renewalDate' => $itemRenewal,
+                                'billingPeriod' => 'yearly', 'activationDate' => $itemActivation, 'renewalDate' => $itemRenewal,
                                 'planRate' => $itemRate, 'baseAmount' => (float) $it['totalAmount'],
                                 'items' => [$booksItems[$idx]],
                                 'invoiceNumber' => $itemInvNo, 'referenceNumber' => $reference . '-' . ($idx + 1), 'orderId' => $orderId,
@@ -1531,7 +1578,7 @@ class QuotationService
                 // Record in `invoices` like the existing pipeline (PAID / SYSTEM). One row per year line, all under the
                 // SAME invoice number and told apart by renewalDate — the same convention the CSV import already uses.
                 foreach ($items as $it) {
-                    $itemPlan = trim((string) ($it['planName'] ?? '')) ?: $planName;
+                    $itemPlan = ZohoFlowHelper::formatPlanNameWithStorage(trim((string) ($it['planName'] ?? '')) ?: $planName);
                     $discFields = ZohoFlowHelper::resolveInvoiceDiscountFields(
                         $itemPlan,
                         (float) $it['baseAmount'],
@@ -1698,16 +1745,21 @@ class QuotationService
             $r = (float) ($it['rate'] ?? 0) ?: (float) $it['baseAmount'];
             $dp = (float) ($it['discountPercent'] ?? 0);
             $da = ($it['discountAmount'] !== null && $it['discountAmount'] !== '') ? (float) $it['discountAmount'] : round($r * $dp / 100, 2);
-            $rDate = ($q['kind'] === self::KIND_RENEWAL && !empty($q['renewalDate']))
-                ? date('Y-m-d', strtotime('+1 year', strtotime((string) $q['renewalDate'])))
-                : (($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['renewalDate'] : null);
+            $rDate = !empty($it['renewalDate'])
+                ? substr((string) $it['renewalDate'], 0, 10)
+                : (($q['kind'] === self::KIND_RENEWAL && !empty($q['renewalDate']))
+                    ? date('Y-m-d', strtotime('+1 year', strtotime((string) $q['renewalDate'])))
+                    : (($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['renewalDate'] : null));
             if ($rDate !== null) {
                 $lastRenewal = $rDate;
             }
-            $startStr = ($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['startDate'] : date('Y-m-d');
+            $startStr = !empty($it['activationDate'])
+                ? substr((string) $it['activationDate'], 0, 10)
+                : (($it['periodYear'] !== null && $it['periodYear'] !== '') ? self::formatGapPeriod((int) $it['periodYear'], $anchorMd)['startDate'] : date('Y-m-d'));
             $endStr   = $rDate ?: date('Y-m-d', strtotime('+1 year'));
+            $itPlanDisplay = ZohoFlowHelper::formatPlanNameWithStorage(trim((string) ($it['planName'] ?? '')) ?: (string) ($q['planName'] ?? 'Cloud Storage'));
             $booksItems[] = [
-                'planName' => trim((string) ($it['planName'] ?? '')) ?: (string) ($q['planName'] ?? 'Cloud Storage'),
+                'planName' => $itPlanDisplay,
                 'description' => "Username: {$wsUsername}\nActivation Date: " . date('d-M-Y', strtotime($startStr))
                     . "\nRenewal Type: Yearly\nNext Renewal Date: " . date('d-M-Y', strtotime($endStr)),
                 'planRate' => $r,
@@ -1718,7 +1770,7 @@ class QuotationService
         }
 
         $res = ZohoBooksService::createAndSendInvoice([
-            'planName' => (string) ($q['planName'] ?? 'Cloud Storage'),
+            'planName' => ZohoFlowHelper::formatPlanNameWithStorage((string) ($q['planName'] ?? 'Cloud Storage')),
             'username' => $wsUsername,
             'customerName' => $custName,
             'customerEmail' => $email,

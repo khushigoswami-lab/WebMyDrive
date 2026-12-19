@@ -37,7 +37,7 @@ export default function RenewalTemplatePreviewModal({
   onOpenSettings,
 }: RenewalTemplatePreviewModalProps) {
   const activeTemplates = templates.length > 0 ? templates : DEFAULT_RENEWAL_TEMPLATES;
-  const [selectedCode, setSelectedCode] = useState<RenewalTemplateCode>("R1");
+  const [selectedCode, setSelectedCode] = useState<RenewalTemplateCode>("T1");
   const [messageText, setMessageText] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
 

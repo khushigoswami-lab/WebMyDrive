@@ -64,7 +64,9 @@ require BASE_PATH . '/services/RenewalPricingService.php';
 require BASE_PATH . '/services/GoogleWorkspaceService.php';
 require BASE_PATH . '/services/PayoutActionService.php';
 require BASE_PATH . '/services/EmailService.php';
+require BASE_PATH . '/services/DailySalesReportService.php';
 require BASE_PATH . '/services/AiSensyService.php';
+require BASE_PATH . '/services/PublicShortLinkService.php';
 require BASE_PATH . '/services/WhatsappAutomationService.php';
 
 // Middleware
@@ -379,6 +381,8 @@ $router->get('/api/cron/run-migration',            [InternalController::class, '
 $router->get('/api/cron/run-renewals',             [InternalController::class, 'runRenewals']);
 $router->get('/api/cron/run-daily-journal',        [InternalController::class, 'runDailyJournal']);
 $router->get('/api/cron/run-whatsapp-reminders',   [InternalController::class, 'runWhatsappReminders']);
+$router->get('/api/cron/run-daily-sales-report',   [InternalController::class, 'runDailySalesReport']);
+$router->get('/api/cron/send-whatsapp-manual',     [InternalController::class, 'sendWhatsappManual']);
 
 // ── Admin: WhatsApp Automation (AiSensy) ──────────────────────────────────────
 $router->get('/api/admin/whatsapp/dashboard',       [WhatsappController::class, 'dashboard'],      $adminOnly);
@@ -401,6 +405,9 @@ $router->post('/api/public/quotations/:token/accept',      [QuotationController:
 $router->post('/api/public/quotations/:token/pay-session', [QuotationController::class, 'publicPaySession'], [RateLimiter::limit('QUOTE_PAY', 30, 300)]);
 $router->get('/api/public/quotations/:token/pay-status',   [QuotationController::class, 'publicPayStatus'], [RateLimiter::limit('QUOTE_PUBLIC', 240, 300)]);
 $router->get('/api/public/quotations/:token/invoice-pdf',  [QuotationController::class, 'publicInvoicePdf'], [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->get('/api/public/renew',                           [PaymentController::class, 'publicRenewInfo'],  [RateLimiter::limit('QUOTE_PUBLIC', 120, 300)]);
+$router->post('/api/public/renew/session',                  [PaymentController::class, 'publicRenewSession'], [RateLimiter::limit('QUOTE_PAY', 30, 300)]);
+$router->post('/api/admin/short-link',                      [PaymentController::class, 'adminCreateShortLink'], $adminOnly);
 $router->get('/api/quotations/my',                        [QuotationController::class, 'myQuotations'],   $auth);
 $router->get('/api/admin/quotations',                     [QuotationController::class, 'adminList'],      $adminOnly);
 $router->get('/api/admin/zoho/contacts',                  [QuotationController::class, 'adminSearchZohoContacts'], $adminOnly);

@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useSearchParams, useLocation, useParams } from "react-router-dom";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import Index from "./pages/Index";
@@ -35,6 +35,8 @@ import PortalUsers from "./pages/admin/PortalUsers";
 import AdminInvoices from "./pages/admin/AdminInvoices";
 import ReactivateAccount from "./pages/ReactivateAccount";
 import QuotePublic from "./pages/QuotePublic";
+import PublicRenew from "./pages/PublicRenew";
+import ShortPayLink from "./pages/ShortPayLink";
 import LegalPage from "./pages/LegalPage";
 import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import { PortalUiConfigProvider } from "@/contexts/PortalUiConfigContext";
@@ -120,6 +122,14 @@ function ComingSoon({ label }: { label: string }) {
   );
 }
 
+function RootShortCodeRoute() {
+  const { code = "" } = useParams<{ code: string }>();
+  if (/^[0-9A-Za-z]{6}$|^[0-9A-Za-z]{3}$/.test(code)) {
+    return <ShortPayLink />;
+  }
+  return <NotFound />;
+}
+
 const App = () => (
   <ErrorBoundary>
   <QueryClientProvider client={queryClient}>
@@ -151,12 +161,16 @@ const App = () => (
                 <Route path="/legal" element={<LegalPage initialDoc="privacy" />} />
                 <Route path="/activate" element={<AccountActivate />} />
                 <Route path="/reactivate" element={<ReactivateAccount />} />
+                <Route path="/reactivate/:code" element={<ShortPayLink />} />
                 <Route path="/quote/:token" element={<QuotePublic />} />
                 <Route path="/pay/:token" element={<QuotePublic />} />
                 <Route path="/payment/:token" element={<QuotePublic />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/plans" element={<UserPlans />} />
-                <Route path="/renew" element={<Navigate to="/user/plans" replace />} />
+                <Route path="/renew" element={<PublicRenew />} />
+                <Route path="/renew/:code" element={<ShortPayLink />} />
+                <Route path="/r/:code" element={<ShortPayLink />} />
+                <Route path="/p/:code" element={<ShortPayLink />} />
                 <Route path="/ref/:code" element={<ReferralRedirect />} />
 
                 {/* ── Legacy / shorthand redirects ─────────────────────────────── */}
@@ -296,6 +310,9 @@ const App = () => (
                   <Route path="queues" element={<ComingSoon label="Queues & Jobs" />} />
                   <Route path="controls" element={<ComingSoon label="Feature Controls" />} />
                 </Route>
+
+                {/* Root-level 6-char short links (e.g. /a7K9mP) */}
+                <Route path="/:code" element={<RootShortCodeRoute />} />
 
                 {/* Global catch-all */}
                 <Route path="*" element={<NotFound />} />

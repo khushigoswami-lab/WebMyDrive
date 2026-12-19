@@ -33,7 +33,7 @@ const navGroups = [
       { label: "Dashboard",             href: "/admin/dashboard",          icon: LayoutDashboard, module: "dashboard" as ModuleKey },
       { label: "Accounts",              href: "/admin/users",              icon: Users,           module: "users"     as ModuleKey },
       { label: "Renewals & Follow-ups", href: "/admin/renewals-followups", icon: CalendarClock,   module: "renewals"  as ModuleKey },
-      { label: "WhatsApp Automation",   href: "/admin/whatsapp-automation", icon: MessageSquare,   module: "renewals"  as ModuleKey, testOnly: true },
+      { label: "WhatsApp Automation",   href: "/admin/whatsapp-automation", icon: MessageSquare,   module: "renewals"  as ModuleKey },
       { label: "Change Plan",           href: "/admin/change-plan",         icon: ArrowLeftRight,  module: "changePlan" as ModuleKey },
     ],
   },

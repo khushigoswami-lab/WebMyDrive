@@ -419,7 +419,11 @@ class ZohoCreatorService
             }
         }
 
-        return self::$creatorItemMap[$target] ?? '';
+        if (isset(self::$creatorItemMap[$target])) {
+            return self::$creatorItemMap[$target];
+        }
+        $stripped = ZohoFlowHelper::normalizeItemKey(ZohoFlowHelper::stripStorageSuffix($planName));
+        return $stripped !== '' ? (self::$creatorItemMap[$stripped] ?? '') : '';
     }
 
     /**

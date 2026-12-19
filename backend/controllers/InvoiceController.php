@@ -687,7 +687,7 @@ class InvoiceController
                  ORDER BY invoiceDate ASC, id ASC"
             );
 
-            $todayStr = date('Y-m-d');
+            $todayStr = (new DateTimeImmutable('today', new DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
             foreach ($invoiceRows as $inv) {
                 $uid = (int) ($inv['userId'] ?? 0);
                 if (!isset($byUser[$uid])) continue;

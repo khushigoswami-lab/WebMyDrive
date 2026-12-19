@@ -8119,40 +8119,52 @@ class AdminController
         }
 
         $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
-        $usedBytes = $storageInfo ? (int) $storageInfo['used'] : 0;
-
         $drives = GoogleWorkspaceService::getSharedDrives($wsEmail, true);
-        $driveCount = is_array($drives) ? count($drives) : 0;
-        $driveStorage = 0;
+        if ($storageInfo === null && $drives === null) {
+            Response::error('Could not fetch live storage from Google Workspace right now; existing cached value preserved.', 502);
+        }
+
+        $usedBytes = $storageInfo ? (int) $storageInfo['used'] : null;
+        $driveCount = is_array($drives) ? count($drives) : null;
+        $driveStorage = null;
         if (is_array($drives)) {
+            $driveStorage = 0;
             foreach ($drives as $d) {
                 $driveStorage += (int) ($d['storageUsed'] ?? 0);
             }
         }
 
-        $totalCombinedStorage = $usedBytes + $driveStorage;
+        $existingRow = Database::queryOne('SELECT storageUsed, sharedDrivesCount, sharedDrivesStorage FROM `User` WHERE id = :id', [':id' => $userId]);
+        $finalUsedBytes = $usedBytes ?? (int) ($existingRow['storageUsed'] ?? 0);
+        $finalDriveCount = $driveCount ?? (int) ($existingRow['sharedDrivesCount'] ?? 0);
+        $finalDriveStorage = $driveStorage ?? (int) ($existingRow['sharedDrivesStorage'] ?? 0);
+        $totalCombinedStorage = ($usedBytes !== null || $driveStorage !== null)
+            ? (($usedBytes ?? 0) + ($driveStorage ?? 0))
+            : $finalUsedBytes;
 
-        Database::execute(
-            'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds WHERE id = :id',
-            [
-                ':used' => $totalCombinedStorage,
-                ':sdc'  => $driveCount,
-                ':sds'  => $driveStorage,
-                ':id'   => $userId,
-            ]
-        );
+        if ($storageInfo !== null) {
+            Database::execute(
+                'UPDATE `User` SET storageUsed = :used, sharedDrivesCount = :sdc, sharedDrivesStorage = :sds WHERE id = :id',
+                [
+                    ':used' => $totalCombinedStorage,
+                    ':sdc'  => $finalDriveCount,
+                    ':sds'  => $finalDriveStorage,
+                    ':id'   => $userId,
+                ]
+            );
+        }
 
         Response::json([
             'success'             => true,
             'storageUsed'         => $totalCombinedStorage,
-            'personalUsed'        => $usedBytes,
-            'sharedDrivesCount'   => $driveCount,
-            'sharedDrivesStorage' => $driveStorage,
+            'personalUsed'        => $usedBytes ?? 0,
+            'sharedDrivesCount'   => $finalDriveCount,
+            'sharedDrivesStorage' => $finalDriveStorage,
             'breakdown'           => $storageInfo ? [
                 'drive'        => $storageInfo['drive'],
                 'driveTrash'   => $storageInfo['driveTrash'],
                 'mail'         => $storageInfo['mail'],
-                'sharedDrives' => $driveStorage,
+                'sharedDrives' => $finalDriveStorage,
             ] : null,
             'drives'              => $drives ?? [],
         ]);
@@ -8189,7 +8201,11 @@ class AdminController
 
             try {
                 $storageInfo = GoogleWorkspaceService::getStorageInfo($wsEmail);
-                $usedBytes = $storageInfo ? (int) $storageInfo['used'] : 0;
+                if ($storageInfo === null) {
+                    $errors[] = $u['email'] . ': Google storage lookup returned null (preserved existing)';
+                    continue;
+                }
+                $usedBytes = (int) $storageInfo['used'];
 
                 $drives = GoogleWorkspaceService::getSharedDrives($wsEmail);
                 $driveCount = is_array($drives) ? count($drives) : 0;

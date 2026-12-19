@@ -70,6 +70,7 @@ class WhatsappController
     public function renewals(Request $req): void
     {
         self::requireAdminPermission($req, 'view');
+        WhatsappAutomationService::ensureTables();
 
         $search = trim((string) ($req->query['search'] ?? ''));
         $filter = trim((string) ($req->query['filter'] ?? 'all'));
@@ -168,7 +169,9 @@ class WhatsappController
                 'renewalDate'        => $r['renewalDate'],
                 'daysRemaining'      => $daysRemaining,
                 'storageUsed'        => WhatsappAutomationService::formatStorageBytes($r['storageUsed'] ?? 0),
-                'storageTotal'       => !empty($r['storageGB']) ? ($r['storageGB'] . ' GB') : WhatsappAutomationService::formatStorageBytes($r['storageLimit'] ?? 0),
+                'storageTotal'       => !empty($r['storageGB'])
+                    ? (class_exists('ZohoFlowHelper') ? ZohoFlowHelper::formatStorageLabel((int) $r['storageGB']) : ($r['storageGB'] . ' GB'))
+                    : WhatsappAutomationService::formatStorageBytes($r['storageLimit'] ?? 0),
                 'sharedDrivesCount'  => (int) ($r['sharedDrivesCount'] ?? 0),
                 'workspaceStatus'    => $r['workspaceStatus'],
                 'lastReminderAt'     => $r['lastReminderAt'],
@@ -273,6 +276,10 @@ class WhatsappController
         $params      = WhatsappAutomationService::buildTemplateParams($ctx);
         $rawPhone    = ($ctx['phone'] ?? '') ?: ($ctx['recoveryPhone'] ?? '');
         $destination = AiSensyService::normalizePhone($rawPhone);
+        $baseUrl     = (defined('SITE_URL') && SITE_URL !== '') ? rtrim(SITE_URL, '/') : 'https://webmydrive.com';
+        $reactivateLink = class_exists('PublicShortLinkService')
+            ? PublicShortLinkService::buildShortUrl($userId, true, $baseUrl)
+            : ($baseUrl . '/reactivate');
 
         Response::json([
             'userId'          => $userId,
@@ -283,6 +290,8 @@ class WhatsappController
             'normalizedPhone' => $destination,
             'templateName'    => WhatsappAutomationService::DEFAULT_TEMPLATE_NAME,
             'params'          => $params,
+            'renewLink'       => $params[6] ?? '',
+            'reactivateLink'  => $reactivateLink,
             'previewText'     => WhatsappAutomationService::renderPreviewText($params),
         ]);
     }

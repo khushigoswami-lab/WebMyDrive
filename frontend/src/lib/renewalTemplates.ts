@@ -1,4 +1,4 @@
-export type RenewalTemplateCode = "R1" | "R2" | "R3" | "R4" | "R5" | "R6";
+export type RenewalTemplateCode = "T0" | "T1" | "T2" | "T3" | "T4" | "T5" | "T6";
 
 export interface RenewalTemplate {
   code: RenewalTemplateCode;
@@ -8,11 +8,13 @@ export interface RenewalTemplate {
 }
 
 export const RENEWAL_TEMPLATE_VARIABLES = [
-  { key: "{{name}}", label: "Name" },
+  { key: "{{firstName}}", label: "First Name" },
+  { key: "{{name}}", label: "Full Name" },
   { key: "{{email}}", label: "Email" },
   { key: "{{plan}}", label: "Plan" },
   { key: "{{renewalDate}}", label: "Renewal Date" },
   { key: "{{days}}", label: "Remaining Days" },
+  { key: "{{daysLeft}}", label: "Days Left (Number)" },
   { key: "{{storageUsed}}", label: "Storage Used" },
   { key: "{{storageLimit}}", label: "Storage Limit" },
   { key: "{{sharedDrives}}", label: "Shared Drives" },
@@ -20,107 +22,132 @@ export const RENEWAL_TEMPLATE_VARIABLES = [
   { key: "{{paymentLink}}", label: "Payment Link" },
   { key: "{{upgradeLink}}", label: "Upgrade Plan Link" },
   { key: "{{renewLink}}", label: "Renew Link" },
+  { key: "{{reactivateLink}}", label: "Reactivate Link" },
+  { key: "{{reactivationCharges}}", label: "Reactivation Charges" },
+  { key: "{{passwordInstructions}}", label: "Password Instructions" },
+  { key: "{{amountPaid}}", label: "Amount Paid" },
+  { key: "{{paymentDate}}", label: "Payment Date" },
+  { key: "{{invoiceLink}}", label: "Invoice PDF Link" },
+  { key: "{{supportDetails}}", label: "Support Details" },
 ] as const;
+
+export const DEFAULT_WHATSAPP_SUPPORT_DETAILS = "+91 9825027360";
+
+export const DEFAULT_WHATSAPP_REACTIVATION_FEE = 500;
+
+const T1_T2_BODY =
+  "Hi {{firstName}},\n\n" +
+  "A friendly reminder that your WebMyDrive subscription is due for renewal in *{{daysLeft}} days*:\n\n" +
+  "• Email ID: {{email}}\n" +
+  "• Plan: *{{plan}}*\n" +
+  "• Current Storage (Including Shared Drives): {{storageUsed}} out of {{storageLimit}}\n" +
+  "• Renewal: {{days}}\n" +
+  "• Expiry Date: *{{renewalDate}}*\n\n" +
+  "*Renew Online:* {{renewLink}}\n\n" +
+  "Need Help? Call / Whatsapp us on {{supportDetails}}";
+
+const T3_T4_BODY =
+  "Hi {{firstName}},\n\n" +
+  "Your WebMyDrive subscription is due for renewal in *{{daysLeft}} days*.\n\n" +
+  "• Email ID: {{email}}\n" +
+  "• Plan: *{{plan}}*\n" +
+  "• Current Storage (Including Shared Drives): {{storageUsed}} out of {{storageLimit}}\n" +
+  "• Renewal: {{days}}\n" +
+  "• Expiry Date: *{{renewalDate}}*\n\n" +
+  "⚠️ *Important:* A reactivation fee of *{{reactivationCharges}}* will apply after expiry.\n\n" +
+  "*Renew Online:* {{renewLink}}\n\n" +
+  "Need Help? Call / WhatsApp us on {{supportDetails}}";
 
 export const DEFAULT_RENEWAL_TEMPLATES: RenewalTemplate[] = [
   {
-    code: "R1",
-    label: "Early Heads-Up",
-    daysBefore: 90,
-    body:
-      "Hello {{name}}! 👋\n" +
-      "This is WebMyDrive Support with an early heads-up regarding your *{{plan}}* plan ({{email}}).\n\n" +
-      "Your plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n" +
-      "📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Active Shared Drives: {{sharedDrives}}\n\n" +
-      "🔐 Login to your account: {{loginLink}}\n" +
-      "💳 Payment / Renewal link: {{paymentLink}}\n" +
-      "⬆️ Upgrade your plan: {{upgradeLink}}\n\n" +
-      "Let us know if you need any changes to your storage before renewal!",
-  },
-  {
-    code: "R2",
-    label: "Friendly Reminder",
-    daysBefore: 60,
-    body:
-      "Hello {{name}}! 👋\n" +
-      "Friendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n" +
-      "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "🔐 Login: {{loginLink}}\n" +
-      "💳 Payment / Renewal: {{paymentLink}}\n" +
-      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
-      "Reply here if you'd like us to share a renewal quote!",
-  },
-  {
-    code: "R3",
-    label: "Plan & Storage Review",
-    daysBefore: 45,
-    body:
-      "Hello {{name}}, 👋\n" +
-      "Your WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n" +
-      "📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "If you're planning to renew or upgrade your storage capacity for the next term:\n" +
-      "🔐 Login: {{loginLink}}\n" +
-      "💳 Payment / Renewal: {{paymentLink}}\n" +
-      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
-      "Happy to help if you have any questions!",
-  },
-  {
-    code: "R4",
-    label: "1-Month Notice",
-    daysBefore: 30,
-    body:
-      "Hello {{name}}, 👋\n" +
-      "Renewal Notice from WebMyDrive Support!\n\n" +
-      "Your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n" +
-      "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "Please complete your renewal to avoid any last-minute interruption:\n" +
-      "🔐 Login: {{loginLink}}\n" +
-      "💳 Payment / Renewal: {{paymentLink}}\n" +
-      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
-      "Let us know if you need an invoice or assistance!",
-  },
-  {
-    code: "R5",
-    label: "Urgent Reminder",
-    daysBefore: 15,
-    body:
-      "⚠️ Urgent Renewal Reminder — WebMyDrive\n\n" +
-      "Hello {{name}},\n" +
-      "Your *{{plan}}* plan ({{email}}) is expiring soon on *{{renewalDate}}* ({{days}}).\n\n" +
-      "📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Active Shared Drives: {{sharedDrives}}\n\n" +
-      "Please renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n" +
-      "🔐 Login: {{loginLink}}\n" +
-      "💳 Payment / Renewal: {{paymentLink}}\n" +
-      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
-      "Reply to this message if you need immediate assistance!",
-  },
-  {
-    code: "R6",
-    label: "Suspended / Expired",
+    code: "T0",
+    label: "Account Overview",
     daysBefore: 0,
     body:
-      "🚨 Account Suspended Notice — WebMyDrive\n\n" +
-      "Hello {{name}},\n" +
-      "Your *{{plan}}* plan ({{email}}) expired on *{{renewalDate}}* ({{days}}) and your account is currently *suspended*.\n\n" +
-      "📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n" +
-      "📁 Shared Drives: {{sharedDrives}} Active\n\n" +
-      "Please complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n" +
-      "🔐 Login: {{loginLink}}\n" +
-      "💳 Payment / Renewal: {{paymentLink}}\n" +
-      "⬆️ Upgrade Plan: {{upgradeLink}}\n\n" +
-      "Need help completing payment? Reply here and our team will assist right away.",
+      "Hi {{firstName}},\n\n" +
+      "We're excited to introduce the *WebMyDrive Customer Portal* — a simpler way to manage your WebMyDrive subscription, all in one place!\n\n" +
+      "*Your Current Subscription:*\n" +
+      "• Email ID: {{email}}\n" +
+      "• Plan: *{{plan}}*\n" +
+      "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n" +
+      "• Expiry Date: *{{renewalDate}}*\n\n" +
+      "*What you can do on the portal:*\n" +
+      "• Track real-time storage usage\n" +
+      "• Renew, upgrade or downgrade your plan\n" +
+      "• View & download GST invoices\n" +
+      "• Refer friends & earn wallet credits\n" +
+      "• Manage your account and subscription\n\n" +
+      "*Login Details:*\n" +
+      "• Username: {{email}}\n" +
+      "• Password: {{passwordInstructions}}\n\n" +
+      "*Login & Explore:* {{loginLink}}\n\n" +
+      "Need help? Call / WhatsApp us on {{supportDetails}}\n\n" +
+      "Thank you for being a part of WebMyDrive!",
+  },
+  {
+    code: "T1",
+    label: "30 Days Notice",
+    daysBefore: 30,
+    body: T1_T2_BODY,
+  },
+  {
+    code: "T2",
+    label: "15 Days Reminder",
+    daysBefore: 15,
+    body: T1_T2_BODY,
+  },
+  {
+    code: "T3",
+    label: "7 Days Reminder",
+    daysBefore: 7,
+    body: T3_T4_BODY,
+  },
+  {
+    code: "T4",
+    label: "3 Days Urgent",
+    daysBefore: 3,
+    body: T3_T4_BODY,
+  },
+  {
+    code: "T5",
+    label: "T+1 Reactivation",
+    daysBefore: -1,
+    body:
+      "Hi {{firstName}},\n\n" +
+      "Your WebMyDrive subscription has *expired* and requires *reactivation*.\n\n" +
+      "• Email ID: {{email}}\n" +
+      "• Plan: *{{plan}}*\n" +
+      "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n" +
+      "• Expiry Date: {{renewalDate}}\n\n" +
+      "⚠️ *Important:* A reactivation fee of *{{reactivationCharges}}* has been added to your renewal amount.\n\n" +
+      "*Reactivate Online:* {{reactivateLink}}\n\n" +
+      "Need help? Call / WhatsApp us on {{supportDetails}}",
+  },
+  {
+    code: "T6",
+    label: "Successfully Payment",
+    daysBefore: 0,
+    body:
+      "Hi {{firstName}},\n\n" +
+      "Your WebMyDrive subscription payment is confirmed. Please find your updated subscription details below:\n\n" +
+      "• Email ID: {{email}}\n" +
+      "• Plan: {{plan}}\n" +
+      "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n" +
+      "• Expiry Date: {{renewalDate}}\n" +
+      "• Amount Paid: ₹{{amountPaid}}\n" +
+      "• Payment Date: {{paymentDate}}\n\n" +
+      "📎 Your GST invoice is attached to this message.\n\n" +
+      "Manage Your Account: {{loginLink}}\n\n" +
+      "Need help? Call / WhatsApp us on {{supportDetails}}\n\n" +
+      "Thank you for choosing WebMyDrive!",
   },
 ];
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 GB";
+  const tb = bytes / (1024 ** 4);
+  if (tb >= 1) return `${tb.toFixed(2)} TB`;
   const gb = bytes / (1024 ** 3);
-  if (gb >= 1000) return `${(gb / 1024).toFixed(2)} TB`;
   if (gb >= 1) return `${gb.toFixed(2)} GB`;
   const mb = bytes / (1024 ** 2);
   return `${mb.toFixed(1)} MB`;
@@ -135,7 +162,9 @@ export function pickRenewalTemplateForDays(
   templates: RenewalTemplate[],
   daysUntilRenewal?: number | null
 ): RenewalTemplate {
-  const list = templates.length > 0 ? templates : DEFAULT_RENEWAL_TEMPLATES;
+  const all = templates.length > 0 ? templates : DEFAULT_RENEWAL_TEMPLATES;
+  const reminderOnly = all.filter((t) => t.code !== "T0" && t.code !== "T6");
+  const list = reminderOnly.length > 0 ? reminderOnly : all;
   const sortedAsc = [...list].sort((a, b) => a.daysBefore - b.daysBefore);
   if (daysUntilRenewal === null || daysUntilRenewal === undefined) {
     return sortedAsc[sortedAsc.length - 1];
@@ -145,6 +174,7 @@ export function pickRenewalTemplateForDays(
 }
 
 export interface RenewalTemplateUserContext {
+  firstName?: string | null;
   name?: string | null;
   email?: string | null;
   plan?: string | null;
@@ -158,6 +188,14 @@ export interface RenewalTemplateUserContext {
   loginLink?: string | null;
   paymentLink?: string | null;
   upgradeLink?: string | null;
+  renewLink?: string | null;
+  reactivateLink?: string | null;
+  reactivationCharges?: number | string | null;
+  passwordInstructions?: string | null;
+  amountPaid?: number | string | null;
+  paymentDate?: string | null;
+  invoiceLink?: string | null;
+  supportDetails?: string | null;
 }
 
 export function renderRenewalTemplate(
@@ -180,27 +218,73 @@ export function renderRenewalTemplate(
   let days = "upcoming";
   if (user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined) {
     if (user.daysUntilRenewal < 0) {
-      days = `${Math.abs(user.daysUntilRenewal)} days overdue`;
+      const ov = Math.abs(user.daysUntilRenewal);
+      days = ov === 1 ? "expired 1 day ago (T+1)" : `${ov} days overdue`;
     } else if (user.daysUntilRenewal === 0) {
       days = "due today";
+    } else if (user.daysUntilRenewal === 1) {
+      days = "1 day away";
     } else {
-      days = `in ${user.daysUntilRenewal} days`;
+      days = `${user.daysUntilRenewal} days away`;
     }
   }
 
+  const baseRenew = user.renewLink || user.paymentLink || `${origin}/renew`;
+  const reactivateUrl =
+    user.reactivateLink ||
+    (baseRenew.includes("?") ? `${baseRenew}&reactivate=1` : `${baseRenew}?reactivate=1`);
+  const feeNum = Number(user.reactivationCharges ?? DEFAULT_WHATSAPP_REACTIVATION_FEE);
+  const feeValue = Number.isFinite(feeNum) ? feeNum : DEFAULT_WHATSAPP_REACTIVATION_FEE;
+  const feeFormatted = feeValue.toLocaleString("en-IN");
+  const feeLabel = `₹${feeFormatted} + GST`;
+  const amountPaidRaw =
+    user.amountPaid !== null && user.amountPaid !== undefined && user.amountPaid !== ""
+      ? String(user.amountPaid).replace(/^₹\s*/, "")
+      : "—";
+  const paymentDateFormatted = user.paymentDate
+    ? new Date(user.paymentDate).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "—";
+
+  const firstName =
+    (user.firstName || "").trim() ||
+    (user.name || "").trim().split(/\s+/)[0] ||
+    "there";
+
+  const daysLeft =
+    user.daysUntilRenewal !== null && user.daysUntilRenewal !== undefined
+      ? String(Math.max(0, user.daysUntilRenewal))
+      : "0";
+
   const replacements: Record<string, string> = {
+    "{{firstName}}": firstName,
+    "{{firstname}}": firstName,
     "{{name}}": user.name || "there",
     "{{email}}": user.email || "",
     "{{plan}}": user.plan || "Cloud Storage",
     "{{renewalDate}}": renewalDate,
     "{{days}}": days,
+    "{{daysLeft}}": daysLeft,
     "{{storageUsed}}": user.storageUsedText || formatBytes(user.storageUsed || 0),
     "{{storageLimit}}": user.storageLimitText || formatBytes(user.storageLimit || 0),
     "{{sharedDrives}}": String(user.sharedDrivesCount || 0),
     "{{loginLink}}": user.loginLink || `${origin}/login`,
     "{{paymentLink}}": user.paymentLink || `${origin}/user/billing`,
     "{{upgradeLink}}": user.upgradeLink || `${origin}/user/plans`,
-    "{{renewLink}}": `${origin}/user/plans`,
+    "{{renewLink}}": baseRenew,
+    "{{reactivateLink}}": reactivateUrl,
+    "{{reactivationLink}}": reactivateUrl,
+    "{{reactivationCharges}}": feeLabel,
+    "{{reactivationFee}}": feeFormatted,
+    "{{passwordInstructions}}":
+      user.passwordInstructions || "Use your registered password or click Forgot Password",
+    "{{amountPaid}}": amountPaidRaw,
+    "{{paymentDate}}": paymentDateFormatted,
+    "{{invoiceLink}}": user.invoiceLink || `${origin}/user/billing`,
+    "{{supportDetails}}": user.supportDetails || DEFAULT_WHATSAPP_SUPPORT_DETAILS,
   };
 
   let out = body;

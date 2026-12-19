@@ -65,6 +65,8 @@ import UserReferralShareModal from "@/components/user/UserReferralShareModal";
 
 function formatBytes(bytes: number): string {
     if (!bytes) return "0 B";
+    const tb = bytes / (1024 ** 4);
+    if (tb >= 1) return tb.toFixed(2) + " TB";
     const gb = bytes / (1024 ** 3);
     if (gb >= 1) return gb.toFixed(2) + " GB";
     const mb = bytes / (1024 ** 2);

@@ -22,7 +22,10 @@ export interface Plan {
 }
 
 function formatStorageGB(gb: number): string {
-  if (gb >= 1024) return `${Math.round(gb / 1024)} TB Combined Storage`;
+  if (gb >= 1000) {
+    const divisor = gb % 1024 === 0 ? 1024 : 1000;
+    return `${Number((gb / divisor).toFixed(2))} TB Combined Storage`;
+  }
   return `${gb} GB Combined Storage`;
 }
 

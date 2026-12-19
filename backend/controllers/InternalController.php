@@ -756,4 +756,100 @@ class InternalController
             exit;
         }
     }
+
+    /**
+     * GET /api/cron/run-daily-sales-report
+     * Token-authenticated daily Overdue / Due Today / Next-Day Renewal digest email.
+     */
+    public function runDailySalesReport(Request $req): void
+    {
+        $this->authenticate();
+
+        $toRaw = trim((string) ($req->query['to'] ?? ''));
+        $recipients = $toRaw !== ''
+            ? array_map('trim', explode(',', $toRaw))
+            : ['sales@technodoc.in'];
+        $force  = !empty($req->query['force']);
+        $dryRun = !empty($req->query['dryRun']);
+
+        try {
+            $res = DailySalesReportService::sendReport($recipients, $force, $dryRun);
+            http_response_code(200);
+            header('Content-Type: application/json');
+            echo json_encode($res, JSON_UNESCAPED_UNICODE);
+            exit;
+        } catch (Throwable $e) {
+            Logger::error('[Internal/DailySalesReport] Failed: ' . $e->getMessage());
+            http_response_code(500);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            exit;
+        }
+    }
+
+    /**
+     * GET /api/cron/send-whatsapp-manual?names=sahil,viral&send=0|1
+     * Token-authenticated helper to look up users by name/email and optionally send their WhatsApp reminder.
+     */
+    public function sendWhatsappManual(Request $req): void
+    {
+        $this->authenticate();
+
+        $namesRaw = trim((string) ($req->query['names'] ?? ''));
+        $doSend   = !empty($req->query['send']);
+        $terms    = array_values(array_filter(array_map('trim', explode(',', $namesRaw))));
+
+        if (empty($terms)) {
+            http_response_code(400);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'error' => 'names query param required']);
+            exit;
+        }
+
+        $matches = [];
+        foreach ($terms as $term) {
+            $like = '%' . strtolower($term) . '%';
+            $rows = Database::query(
+                "SELECT u.id AS userId, u.name, u.email, u.phone, u.recoveryPhone,
+                        u.storageUsed, u.storageLimit, u.sharedDrivesCount,
+                        w.id AS workspaceId, w.renewalDate, w.status AS workspaceStatus,
+                        p.name AS planName, p.storageGB
+                   FROM `User` u
+                   LEFT JOIN `Workspace` w ON w.id = (SELECT id FROM `Workspace` WHERE userId = u.id ORDER BY id DESC LIMIT 1)
+                   LEFT JOIN `Plan` p ON p.id = w.planId
+                  WHERE u.deletedAt IS NULL
+                    AND (LOWER(COALESCE(u.name,'')) LIKE :q1 OR LOWER(COALESCE(u.email,'')) LIKE :q2)",
+                [':q1' => $like, ':q2' => $like]
+            );
+            foreach ($rows as $r) {
+                $uid = (int) $r['userId'];
+                $params = WhatsappAutomationService::buildTemplateParams($r);
+                $entry = [
+                    'userId'      => $uid,
+                    'workspaceId' => $r['workspaceId'] ? (int) $r['workspaceId'] : null,
+                    'name'        => $r['name'],
+                    'email'       => $r['email'],
+                    'phone'       => ($r['phone'] ?? '') ?: ($r['recoveryPhone'] ?? ''),
+                    'plan'        => $params[1] ?? '',
+                    'storage'     => $params[2] ?? '',
+                    'renewal'     => $params[4] ?? '',
+                    'expiryDate'  => $params[5] ?? '',
+                ];
+                if ($doSend) {
+                    $entry['sendResult'] = WhatsappAutomationService::sendManualReminder(
+                        $uid,
+                        $entry['workspaceId'],
+                        'MANUAL',
+                        null
+                    );
+                }
+                $matches[] = $entry;
+            }
+        }
+
+        http_response_code(200);
+        header('Content-Type: application/json');
+        echo json_encode(['success' => true, 'sent' => $doSend, 'matches' => $matches], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 }

@@ -200,4 +200,95 @@ class ZohoFlowHelper
             'rate'            => round($rate, 2),
         ];
     }
+
+    /** @var array<string, int>|null */
+    private static ?array $planStorageCache = null;
+
+    /**
+     * Format storage capacity in GB as a compact invoice label (e.g. 500 -> "500GB", 5000 -> "5TB").
+     */
+    public static function formatStorageLabel(int $storageGB): string
+    {
+        if ($storageGB <= 0) {
+            return '';
+        }
+        if ($storageGB >= 1000) {
+            $divisor = ($storageGB % 1024 === 0) ? 1024 : 1000;
+            $tb = $storageGB / $divisor;
+            return rtrim(rtrim(number_format($tb, 2, '.', ''), '0'), '.') . 'TB';
+        }
+        return $storageGB . 'GB';
+    }
+
+    /**
+     * Remove a trailing storage suffix (e.g. " - 500GB" or " - 5TB") so catalog item lookup
+     * still matches the base Zoho Books / Creator item name.
+     */
+    public static function stripStorageSuffix(string $planName): string
+    {
+        $clean = preg_replace('/\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:GB|TB)\s*$/i', '', trim($planName));
+        return trim((string) ($clean ?? $planName));
+    }
+
+    /**
+     * Look up storageGB for a plan name from the Plan table (cached per request).
+     */
+    public static function resolvePlanStorageGB(string $planName, int $explicitStorageGB = 0): int
+    {
+        if ($explicitStorageGB > 0) {
+            return $explicitStorageGB;
+        }
+        $clean = trim($planName);
+        if ($clean === '' || !class_exists('Database')) {
+            return 0;
+        }
+
+        if (self::$planStorageCache === null) {
+            self::$planStorageCache = [];
+            try {
+                $rows = Database::query('SELECT name, storageGB FROM `Plan`');
+                foreach ($rows as $r) {
+                    $gb = (int) ($r['storageGB'] ?? 0);
+                    $key = self::normalizeItemKey((string) ($r['name'] ?? ''));
+                    if ($key !== '' && $gb > 0) {
+                        self::$planStorageCache[$key] = $gb;
+                    }
+                }
+            } catch (Throwable $e) {
+                // Ignore in contexts without DB connection
+            }
+        }
+
+        $target = self::normalizeItemKey($clean);
+        if (isset(self::$planStorageCache[$target])) {
+            return self::$planStorageCache[$target];
+        }
+        $stripped = self::normalizeItemKey(self::stripStorageSuffix($clean));
+        return $stripped !== '' ? (self::$planStorageCache[$stripped] ?? 0) : 0;
+    }
+
+    /**
+     * Append storage size to a plan name for Zoho/portal invoices (e.g. "Cloud Storage - Basic - 500GB").
+     */
+    public static function formatPlanNameWithStorage(string $planName, int $storageGB = 0): string
+    {
+        $clean = trim($planName);
+        if ($clean === '') {
+            return '';
+        }
+        $resolvedGB = self::resolvePlanStorageGB($clean, $storageGB);
+        if ($resolvedGB <= 0) {
+            return $clean;
+        }
+        $label = self::formatStorageLabel($resolvedGB);
+        if ($label === '') {
+            return $clean;
+        }
+        if (preg_match('/(?:^|[\s\-–—])' . preg_quote($label, '/') . '(?:$|[\s\-–—])/i', str_replace(' ', '', $clean)) === 1
+            || preg_match('/\b\d+(?:\.\d+)?\s*(?:GB|TB)\s*$/i', $clean) === 1
+        ) {
+            return $clean;
+        }
+        return $clean . ' - ' . $label;
+    }
 }

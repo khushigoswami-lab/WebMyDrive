@@ -310,13 +310,16 @@ class ZohoBooksService
         $discountPct    = $resolvedDisc['discountPercent'];
         $discountAmount = $resolvedDisc['discountAmount'];
 
+        $rawPlanName     = (string) ($data['planName'] ?? '');
+        $displayPlanName = ZohoFlowHelper::formatPlanNameWithStorage($rawPlanName, (int) ($data['storageGB'] ?? 0));
+
         $lineItem = [
-            'name'        => $data['planName'],
+            'name'        => $displayPlanName !== '' ? $displayPlanName : $rawPlanName,
             'description' => $description,
             'rate'        => $planRate,
             'quantity'    => 1,
         ];
-        $matchedItemId = self::findItemId((string) ($data['planName'] ?? ''));
+        $matchedItemId = self::findItemId($rawPlanName);
         if ($matchedItemId !== '') {
             $lineItem['item_id'] = $matchedItemId;
         }
@@ -344,13 +347,15 @@ class ZohoBooksService
                 $rate = (float) ($it['planRate'] ?? 0);
                 $dAmt = (float) ($it['discountAmount'] ?? 0);
                 $dPct = ZohoFlowHelper::normalizeDiscountPercent($it['discountPercent'] ?? null, $dAmt, $rate);
+                $itRawPlan     = (string) ($it['planName'] ?? $data['planName']);
+                $itDisplayPlan = ZohoFlowHelper::formatPlanNameWithStorage($itRawPlan, (int) ($it['storageGB'] ?? 0));
                 $line = [
-                    'name'        => (string) ($it['planName'] ?? $data['planName']),
+                    'name'        => $itDisplayPlan !== '' ? $itDisplayPlan : $itRawPlan,
                     'description' => (string) ($it['description'] ?? ''),
                     'rate'        => $rate,
                     'quantity'    => (float) ($it['quantity'] ?? 1) ?: 1,
                 ];
-                $iid = self::findItemId((string) ($it['planName'] ?? ''));
+                $iid = self::findItemId($itRawPlan);
                 if ($iid !== '') {
                     $line['item_id'] = $iid;
                 }
@@ -529,7 +534,11 @@ class ZohoBooksService
             }
         }
 
-        return self::$itemMap[$target] ?? '';
+        if (isset(self::$itemMap[$target])) {
+            return self::$itemMap[$target];
+        }
+        $stripped = ZohoFlowHelper::normalizeItemKey(ZohoFlowHelper::stripStorageSuffix($planName));
+        return $stripped !== '' ? (self::$itemMap[$stripped] ?? '') : '';
     }
 
     // ── Public: find or create customer contact (used prior to Creator Customers) ─

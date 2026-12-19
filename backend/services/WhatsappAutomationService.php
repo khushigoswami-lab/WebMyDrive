@@ -8,16 +8,133 @@ declare(strict_types=1);
 
 class WhatsappAutomationService
 {
-    public const DEFAULT_TEMPLATE_NAME = 'webmydrive_renewal_reminder';
+    public const DEFAULT_TEMPLATE_NAME   = 'webmydrive_renewal_reminder';
+    public const DEFAULT_SUPPORT_DETAILS = '+91 9825027360';
+    public const DEFAULT_REACTIVATION_FEE = 500.0;
+
+    private static bool $tablesEnsured = false;
+
+    public static function ensureTables(): void
+    {
+        if (self::$tablesEnsured) {
+            return;
+        }
+        try {
+            Database::execute(
+                "CREATE TABLE IF NOT EXISTS `WhatsappSettings` (
+                    `id`            INT AUTO_INCREMENT PRIMARY KEY,
+                    `isEnabled`     TINYINT(1) NOT NULL DEFAULT 0,
+                    `dryRun`        TINYINT(1) NOT NULL DEFAULT 1,
+                    `campaignName`  VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_campaign',
+                    `templateName`  VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_reminder',
+                    `scheduleDays`  VARCHAR(255) NOT NULL DEFAULT '[30,15,7,3,-1]',
+                    `dailySendTime` VARCHAR(10) NOT NULL DEFAULT '09:00',
+                    `timezone`      VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
+                    `updatedBy`     INT NULL,
+                    `createdAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updatedAt`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            Database::execute(
+                "CREATE TABLE IF NOT EXISTS `WhatsappReminderSchedule` (
+                    `id`               INT AUTO_INCREMENT PRIMARY KEY,
+                    `userId`           INT NOT NULL,
+                    `workspaceId`      INT NOT NULL,
+                    `renewalCycleDate` DATE NOT NULL,
+                    `daysBefore`       INT NOT NULL,
+                    `status`           VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+                    `scheduledFor`     DATE NULL,
+                    `sentAt`           DATETIME NULL,
+                    `createdAt`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updatedAt`        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY `uniq_cycle_reminder` (`workspaceId`, `renewalCycleDate`, `daysBefore`),
+                    INDEX `idx_wrs_user` (`userId`),
+                    INDEX `idx_wrs_status_sched` (`status`, `scheduledFor`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            Database::execute(
+                "CREATE TABLE IF NOT EXISTS `WhatsappMessageLog` (
+                    `id`                INT AUTO_INCREMENT PRIMARY KEY,
+                    `userId`            INT NOT NULL,
+                    `workspaceId`       INT NULL,
+                    `reminderId`        INT NULL,
+                    `messageType`       VARCHAR(32) NOT NULL DEFAULT 'SCHEDULED_REMINDER',
+                    `templateName`      VARCHAR(255) NOT NULL DEFAULT 'webmydrive_renewal_reminder',
+                    `destination`       VARCHAR(32) NOT NULL,
+                    `templateParams`    TEXT NULL,
+                    `status`            VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+                    `retryCount`        INT NOT NULL DEFAULT 0,
+                    `apiResponse`       TEXT NULL,
+                    `failureReason`     TEXT NULL,
+                    `externalMessageId` VARCHAR(255) NULL,
+                    `sentAt`            DATETIME NULL,
+                    `createdAt`         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_wml_user` (`userId`),
+                    INDEX `idx_wml_status` (`status`),
+                    INDEX `idx_wml_ext` (`externalMessageId`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            Database::execute(
+                "CREATE TABLE IF NOT EXISTS `WhatsappSchedulerRun` (
+                    `id`              INT AUTO_INCREMENT PRIMARY KEY,
+                    `startedAt`       DATETIME NOT NULL,
+                    `finishedAt`      DATETIME NULL,
+                    `status`          VARCHAR(32) NOT NULL DEFAULT 'RUNNING',
+                    `candidatesCount` INT NOT NULL DEFAULT 0,
+                    `sentCount`       INT NOT NULL DEFAULT 0,
+                    `dryRunCount`     INT NOT NULL DEFAULT 0,
+                    `failedCount`     INT NOT NULL DEFAULT 0,
+                    `skippedCount`    INT NOT NULL DEFAULT 0,
+                    `errorSummary`    TEXT NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+            );
+            $col = Database::queryOne("SHOW COLUMNS FROM `User` LIKE 'whatsappOptIn'");
+            if (!$col) {
+                Database::execute("ALTER TABLE `User` ADD COLUMN `whatsappOptIn` TINYINT(1) NOT NULL DEFAULT 1");
+            }
+        } catch (Throwable $e) {
+            Logger::warn('[WhatsApp] ensureTables warning: ' . $e->getMessage());
+        }
+        self::$tablesEnsured = true;
+    }
 
     private static function ensureTimezone(): void
     {
         date_default_timezone_set('Asia/Kolkata');
     }
 
+    public static function getSupportDetails(): string
+    {
+        if (class_exists('ConfigService')) {
+            $cfg = ConfigService::getConfig('WHATSAPP_SUPPORT_DETAILS', ['supportDetails' => self::DEFAULT_SUPPORT_DETAILS]);
+            $val = trim((string) ($cfg['supportDetails'] ?? ''));
+            if (strpos($val, 'https://webmydrive.com/support') !== false || $val === 'support@webmydrive.com & +91 9825027360') {
+                ConfigService::setConfig('WHATSAPP_SUPPORT_DETAILS', ['supportDetails' => self::DEFAULT_SUPPORT_DETAILS]);
+                return self::DEFAULT_SUPPORT_DETAILS;
+            }
+            if ($val !== '') {
+                return $val;
+            }
+        }
+        return self::DEFAULT_SUPPORT_DETAILS;
+    }
+
+    public static function getReactivationFee(): float
+    {
+        if (class_exists('ConfigService')) {
+            $cfg = ConfigService::getConfig('WHATSAPP_REACTIVATION_FEE', ['reactivationFee' => self::DEFAULT_REACTIVATION_FEE]);
+            $val = (float) ($cfg['reactivationFee'] ?? self::DEFAULT_REACTIVATION_FEE);
+            if ($val >= 0) {
+                return round($val, 2);
+            }
+        }
+        return self::DEFAULT_REACTIVATION_FEE;
+    }
+
     public static function getSettings(): array
     {
         self::ensureTimezone();
+        self::ensureTables();
         $row = Database::queryOne('SELECT * FROM `WhatsappSettings` ORDER BY id ASC LIMIT 1');
         if (!$row) {
             Database::execute(
@@ -26,7 +143,7 @@ class WhatsappAutomationService
                 [
                     ':cn'  => AISENSY_CAMPAIGN_NAME,
                     ':tn'  => self::DEFAULT_TEMPLATE_NAME,
-                    ':sd'  => '[30,15,7,3,0]',
+                    ':sd'  => '[30,15,7,3,-1]',
                     ':dst' => '09:00',
                     ':tz'  => 'Asia/Kolkata',
                 ]
@@ -34,12 +151,19 @@ class WhatsappAutomationService
             $row = Database::queryOne('SELECT * FROM `WhatsappSettings` ORDER BY id ASC LIMIT 1');
         }
 
-        $scheduleDays = json_decode((string) ($row['scheduleDays'] ?? '[30,15,7,3,0]'), true);
+        $scheduleDays = json_decode((string) ($row['scheduleDays'] ?? '[30,15,7,3,-1]'), true);
         if (!is_array($scheduleDays)) {
-            $scheduleDays = [30, 15, 7, 3, 0];
+            $scheduleDays = [30, 15, 7, 3, -1];
         }
         $scheduleDays = array_values(array_unique(array_map('intval', $scheduleDays)));
         rsort($scheduleDays);
+        if (($scheduleDays === [30, 15, 7, 3, 0] || $scheduleDays === [30, 15, 3, -1]) && !empty($row['id'])) {
+            $scheduleDays = [30, 15, 7, 3, -1];
+            Database::execute(
+                'UPDATE `WhatsappSettings` SET scheduleDays = :sd WHERE id = :id',
+                [':sd' => json_encode($scheduleDays), ':id' => (int) $row['id']]
+            );
+        }
 
         $envDryRun = defined('AISENSY_DRY_RUN') && AISENSY_DRY_RUN === true;
         $dbDryRun  = (bool) ($row['dryRun'] ?? true);
@@ -55,6 +179,8 @@ class WhatsappAutomationService
             'scheduleDays'    => $scheduleDays,
             'dailySendTime'   => (string) ($row['dailySendTime'] ?? '09:00'),
             'timezone'        => (string) ($row['timezone'] ?? 'Asia/Kolkata'),
+            'supportDetails'  => self::getSupportDetails(),
+            'reactivationFee' => self::getReactivationFee(),
             'updatedAt'       => $row['updatedAt'] ?? null,
         ];
     }
@@ -89,7 +215,7 @@ class WhatsappAutomationService
             foreach ($scheduleDays as $d) {
                 if (is_numeric($d)) {
                     $val = (int) $d;
-                    if ($val >= 0 && $val <= 365) {
+                    if ($val >= -30 && $val <= 365) {
                         $cleanDays[] = $val;
                     }
                 }
@@ -98,7 +224,20 @@ class WhatsappAutomationService
         $cleanDays = array_values(array_unique($cleanDays));
         rsort($cleanDays);
         if (empty($cleanDays)) {
-            $cleanDays = [30, 15, 7, 3, 0];
+            $cleanDays = [30, 15, 7, 3, -1];
+        }
+
+        if (isset($data['supportDetails']) && class_exists('ConfigService')) {
+            $sd = trim((string) $data['supportDetails']);
+            ConfigService::setConfig('WHATSAPP_SUPPORT_DETAILS', [
+                'supportDetails' => $sd !== '' ? $sd : self::DEFAULT_SUPPORT_DETAILS,
+            ]);
+        }
+        if (isset($data['reactivationFee']) && is_numeric($data['reactivationFee']) && class_exists('ConfigService')) {
+            $rf = max(0.0, round((float) $data['reactivationFee'], 2));
+            ConfigService::setConfig('WHATSAPP_REACTIVATION_FEE', [
+                'reactivationFee' => $rf,
+            ]);
         }
 
         $dailySendTime = trim((string) ($data['dailySendTime'] ?? $current['dailySendTime']));
@@ -162,10 +301,13 @@ class WhatsappAutomationService
             $name = 'Valued Customer';
         }
 
-        $planName = trim((string) ($row['planName'] ?? ''));
-        if ($planName === '') {
-            $planName = 'WebMyDrive Plan';
+        $rawPlanName = trim((string) ($row['planName'] ?? ''));
+        if ($rawPlanName === '') {
+            $rawPlanName = 'WebMyDrive Plan';
         }
+        $planName = class_exists('ZohoFlowHelper')
+            ? ZohoFlowHelper::formatPlanNameWithStorage($rawPlanName, (int) ($row['storageGB'] ?? 0))
+            : $rawPlanName;
 
         $rawRenewal = (string) ($row['renewalDate'] ?? '');
         $renewalTs  = $rawRenewal !== '' ? strtotime($rawRenewal) : false;
@@ -174,53 +316,76 @@ class WhatsappAutomationService
             $renewalFmt  = $dtRenewal->format('d M Y');
             $today       = new DateTimeImmutable('today', new DateTimeZone('Asia/Kolkata'));
             $cycleDay    = new DateTimeImmutable($dtRenewal->format('Y-m-d'), new DateTimeZone('Asia/Kolkata'));
-            $daysLeft    = max(0, (int) $today->diff($cycleDay)->format('%r%a'));
+            $daysLeft    = (int) $today->diff($cycleDay)->format('%r%a');
         } else {
             $renewalFmt = 'Upcoming';
             $daysLeft   = 0;
+        }
+
+        if ($daysLeft < 0) {
+            $overdueDays = abs($daysLeft);
+            $daysPhrase  = $overdueDays === 1 ? 'expired 1 day ago (T+1)' : "expired {$overdueDays} days ago";
+        } elseif ($daysLeft === 0) {
+            $daysPhrase = 'due today';
+        } elseif ($daysLeft === 1) {
+            $daysPhrase = '1 day away';
+        } else {
+            $daysPhrase = "{$daysLeft} days away";
         }
 
         $storageUsed = self::formatStorageBytes($row['storageUsed'] ?? 0);
 
         $storageGB = (int) ($row['storageGB'] ?? 0);
         if ($storageGB > 0) {
-            $totalStorage = $storageGB . ' GB';
+            $totalStorage = class_exists('ZohoFlowHelper')
+                ? ZohoFlowHelper::formatStorageLabel($storageGB)
+                : ($storageGB . ' GB');
         } elseif (!empty($row['storageLimit'])) {
             $totalStorage = self::formatStorageBytes($row['storageLimit']);
         } else {
             $totalStorage = '100 GB';
         }
 
-        $sharedDrives = (string) ((int) ($row['sharedDrivesCount'] ?? 0));
-
-        $email    = (string) ($row['email'] ?? '');
-        $sig      = hash_hmac('sha256', "renew:{$userId}:{$email}", JWT_SECRET);
-        $baseUrl  = (defined('SITE_URL') && SITE_URL !== '') ? rtrim(SITE_URL, '/') : 'https://webmydrive.com';
-        $renewUrl = $baseUrl . '/renew?user=' . $userId . '&sig=' . $sig;
+        $email          = (string) ($row['email'] ?? '');
+        $baseUrl        = (defined('SITE_URL') && SITE_URL !== '') ? rtrim(SITE_URL, '/') : 'https://webmydrive.com';
+        if ($userId > 0 && class_exists('PublicShortLinkService')) {
+            try {
+                $renewUrl = PublicShortLinkService::buildShortUrl($userId, false, $baseUrl);
+            } catch (Throwable $e) {
+                $sig      = hash_hmac('sha256', "renew:{$userId}:{$email}", JWT_SECRET);
+                $renewUrl = $baseUrl . '/renew?user=' . $userId . '&sig=' . $sig;
+            }
+        } else {
+            $sig      = hash_hmac('sha256', "renew:{$userId}:{$email}", JWT_SECRET);
+            $renewUrl = $baseUrl . '/renew?user=' . $userId . '&sig=' . $sig;
+        }
+        $supportDetails = self::getSupportDetails();
 
         return [
-            $name,
-            $planName,
-            $renewalFmt,
-            (string) $daysLeft,
-            $storageUsed,
-            $totalStorage,
-            $sharedDrives,
-            $renewUrl,
+            $name,           // {{1}}
+            $planName,       // {{2}}
+            $storageUsed . ' out of ' . $totalStorage, // {{3}}
+            $email,          // {{4}}
+            $daysPhrase,     // {{5}}
+            $renewalFmt,     // {{6}}
+            $renewUrl,       // {{7}}
+            $supportDetails, // {{8}}
         ];
     }
 
     public static function renderPreviewText(array $params): string
     {
         $p = array_pad(array_map('strval', $params), 8, '');
-        return "Hello {$p[0]}! 👋\n\n"
-            . "This is WebMyDrive Support regarding your {$p[1]} plan.\n\n"
-            . "Your subscription is due for renewal on {$p[2]} (in {$p[3]} days).\n\n"
-            . "📦 Current Storage: {$p[4]} / {$p[5]}\n\n"
-            . "🚀 Shared Drives: {$p[6]} Active\n\n"
-            . "Renew or upgrade your plan here:\n\n"
-            . "{$p[7]}\n\n"
-            . "If you have any questions, please contact our support team.\n\n"
+        $firstName = explode(' ', trim($p[0]))[0] ?: $p[0];
+        return "Hi {$firstName},\n\n"
+            . "This is a renewal reminder from WebMyDrive:\n\n"
+            . "• Email ID: {$p[3]}\n"
+            . "• Plan: {$p[1]}\n"
+            . "• Current Storage (Including Shared Drives): {$p[2]}\n"
+            . "• Renewal: {$p[4]}\n"
+            . "• Expiry Date: {$p[5]}\n\n"
+            . "Link for Renewal: {$p[6]}\n"
+            . "Need Help? Call / Whatsapp us on {$p[7]}\n"
             . "Thank you for choosing WebMyDrive!";
     }
 
@@ -464,7 +629,7 @@ class WhatsappAutomationService
                     $cycleDate = new DateTimeImmutable($cycleDateStr, new DateTimeZone('Asia/Kolkata'));
                     $daysDiff  = (int) $today->diff($cycleDate)->format('%r%a');
 
-                    if ($daysDiff < 0 || !in_array($daysDiff, $scheduleSet, true)) {
+                    if (!in_array($daysDiff, $scheduleSet, true)) {
                         continue;
                     }
 
@@ -673,6 +838,7 @@ class WhatsappAutomationService
     public static function getDashboardStats(): array
     {
         self::ensureTimezone();
+        self::ensureTables();
 
         $totalCustomers = (int) (Database::queryOne(
             "SELECT COUNT(DISTINCT w.userId) AS cnt

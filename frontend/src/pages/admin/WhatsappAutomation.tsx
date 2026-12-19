@@ -55,6 +55,8 @@ interface WhatsappSettings {
   scheduleDays: number[];
   dailySendTime: string;
   timezone: string;
+  supportDetails?: string;
+  reactivationFee?: number;
   updatedAt: string | null;
 }
 
@@ -120,8 +122,10 @@ export default function WhatsappAutomation() {
   const [formDryRun, setFormDryRun] = useState(true);
   const [formCampaign, setFormCampaign] = useState("webmydrive_renewal_campaign");
   const [formTemplate, setFormTemplate] = useState("webmydrive_renewal_reminder");
-  const [formDaysStr, setFormDaysStr] = useState("30, 15, 7, 3, 0");
+  const [formDaysStr, setFormDaysStr] = useState("30, 15, 7, 3, -1");
   const [formSendTime, setFormSendTime] = useState("09:00");
+  const [formSupportDetails, setFormSupportDetails] = useState("support@webmydrive.com & +91 9825027360");
+  const [formReactivationFee, setFormReactivationFee] = useState("500");
   const [savingSettings, setSavingSettings] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [runningScheduler, setRunningScheduler] = useState(false);
@@ -162,7 +166,7 @@ export default function WhatsappAutomation() {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [sendingManual, setSendingManual] = useState(false);
   const [renewalTemplates, setRenewalTemplates] = useState<RenewalTemplate[]>(DEFAULT_RENEWAL_TEMPLATES);
-  const [selectedTemplateCode, setSelectedTemplateCode] = useState<RenewalTemplateCode>("R1");
+  const [selectedTemplateCode, setSelectedTemplateCode] = useState<RenewalTemplateCode>("T1");
   const [editablePreview, setEditablePreview] = useState("");
 
   useEffect(() => {
@@ -192,6 +196,8 @@ export default function WhatsappAutomation() {
         setFormTemplate(s.templateName);
         setFormDaysStr(s.scheduleDays.join(", "));
         setFormSendTime(s.dailySendTime);
+        if (s.supportDetails) setFormSupportDetails(s.supportDetails);
+        if (s.reactivationFee !== undefined) setFormReactivationFee(String(s.reactivationFee));
       }
       if (setRes?.connection) setConnection(setRes.connection);
     } catch (err: any) {
@@ -272,7 +278,7 @@ export default function WhatsappAutomation() {
       const parsedDays = formDaysStr
         .split(",")
         .map((s) => parseInt(s.trim(), 10))
-        .filter((n) => !Number.isNaN(n) && n >= 0 && n <= 365);
+        .filter((n) => !Number.isNaN(n) && n >= -30 && n <= 365);
 
       const res = await api.post("/admin/whatsapp/settings", {
         isEnabled: formEnabled,
@@ -281,6 +287,8 @@ export default function WhatsappAutomation() {
         templateName: formTemplate.trim(),
         scheduleDays: parsedDays,
         dailySendTime: formSendTime,
+        supportDetails: formSupportDetails.trim(),
+        reactivationFee: Math.max(0, Number(formReactivationFee || 0)),
       });
       if (res?.settings) {
         setSettings(res.settings);
@@ -349,6 +357,10 @@ export default function WhatsappAutomation() {
     storageUsedText: item?.storageUsed || undefined,
     storageLimitText: item?.storageTotal || undefined,
     sharedDrivesCount: item?.sharedDrivesCount ?? 0,
+    renewLink: previewRes?.renewLink || previewRes?.params?.[6] || undefined,
+    reactivateLink: previewRes?.reactivateLink || undefined,
+    reactivationCharges: Number(formReactivationFee || settings?.reactivationFee || 500),
+    supportDetails: formSupportDetails.trim() || settings?.supportDetails || undefined,
   });
 
   const applyTemplateForCustomer = (
@@ -671,13 +683,32 @@ export default function WhatsappAutomation() {
                   <Input
                     value={formDaysStr}
                     onChange={(e) => setFormDaysStr(e.target.value)}
-                    placeholder="30, 15, 7, 3, 0"
+                    placeholder="30, 15, 7, 3, -1"
                   />
-                  <p className="text-xs text-muted-foreground">Comma-separated integers (0 = renewal day)</p>
+                  <p className="text-xs text-muted-foreground">Comma-separated integers (0 = renewal day, -1 = T+1 day after expiry)</p>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-sm font-medium">Daily Send Time (IST / Asia/Kolkata)</label>
                   <Input type="time" value={formSendTime} onChange={(e) => setFormSendTime(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Support Details (Shown at Bottom of Reminder Templates)</label>
+                  <Input
+                    value={formSupportDetails}
+                    onChange={(e) => setFormSupportDetails(e.target.value)}
+                    placeholder="+91 9825027360"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Reactivation Charges (₹ Excl. GST, used in T4 &amp; T5)</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={formReactivationFee}
+                    onChange={(e) => setFormReactivationFee(e.target.value)}
+                    placeholder="500"
+                  />
                 </div>
               </div>
 
@@ -1045,16 +1076,16 @@ export default function WhatsappAutomation() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-sm font-medium">Renewal Template (R1–R6)</label>
+                    <label className="text-sm font-medium">Renewal Template (R0–R6)</label>
                     <button
                       type="button"
                       onClick={() => setActiveTab("settings")}
                       className="text-xs text-primary hover:underline cursor-pointer"
                     >
-                      Configure R1–R6
+                      Configure R0–R6
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
                     {renewalTemplates.map((tpl) => {
                       const isSel = tpl.code === selectedTemplateCode;
                       return (

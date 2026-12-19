@@ -593,42 +593,106 @@ class ConfigService
 
     public static function defaultRenewalWhatsappTemplates(): array
     {
+        $t1t2Body = "Hi {{firstName}},\n\n"
+            . "A friendly reminder that your WebMyDrive subscription is due for renewal in *{{daysLeft}} days*:\n\n"
+            . "• Email ID: {{email}}\n"
+            . "• Plan: *{{plan}}*\n"
+            . "• Current Storage (Including Shared Drives): {{storageUsed}} out of {{storageLimit}}\n"
+            . "• Renewal: {{days}}\n"
+            . "• Expiry Date: *{{renewalDate}}*\n\n"
+            . "*Renew Online:* {{renewLink}}\n\n"
+            . "Need Help? Call / Whatsapp us on {{supportDetails}}";
+
+        $t3t4Body = "Hi {{firstName}},\n\n"
+            . "Your WebMyDrive subscription is due for renewal in *{{daysLeft}} days*.\n\n"
+            . "• Email ID: {{email}}\n"
+            . "• Plan: *{{plan}}*\n"
+            . "• Current Storage (Including Shared Drives): {{storageUsed}} out of {{storageLimit}}\n"
+            . "• Renewal: {{days}}\n"
+            . "• Expiry Date: *{{renewalDate}}*\n\n"
+            . "⚠️ *Important:* A reactivation fee of *{{reactivationCharges}}* will apply after expiry.\n\n"
+            . "*Renew Online:* {{renewLink}}\n\n"
+            . "Need Help? Call / WhatsApp us on {{supportDetails}}";
+
         return [
             [
-                'code' => 'R1',
-                'label' => 'Early Heads-Up',
-                'daysBefore' => 90,
-                'body' => "Hello {{name}}! 👋\nThis is WebMyDrive Support with an early heads-up regarding your *{{plan}}* plan ({{email}}).\n\nYour plan is scheduled for renewal on *{{renewalDate}}* ({{days}}).\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\n🔐 Login to your account: {{loginLink}}\n💳 Payment / Renewal link: {{paymentLink}}\n⬆️ Upgrade your plan: {{upgradeLink}}\n\nLet us know if you need any changes to your storage before renewal!",
-            ],
-            [
-                'code' => 'R2',
-                'label' => 'Friendly Reminder',
-                'daysBefore' => 60,
-                'body' => "Hello {{name}}! 👋\nFriendly reminder from WebMyDrive Support: your *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nReply here if you'd like us to share a renewal quote!",
-            ],
-            [
-                'code' => 'R3',
-                'label' => 'Plan & Storage Review',
-                'daysBefore' => 45,
-                'body' => "Hello {{name}}, 👋\nYour WebMyDrive *{{plan}}* subscription ({{email}}) will renew on *{{renewalDate}}* ({{days}}).\n\n📊 Storage Used: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nIf you're planning to renew or upgrade your storage capacity for the next term:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nHappy to help if you have any questions!",
-            ],
-            [
-                'code' => 'R4',
-                'label' => '1-Month Notice',
-                'daysBefore' => 30,
-                'body' => "Hello {{name}}, 👋\nRenewal Notice from WebMyDrive Support!\n\nYour *{{plan}}* plan ({{email}}) is due for renewal on *{{renewalDate}}* ({{days}}).\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal to avoid any last-minute interruption:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nLet us know if you need an invoice or assistance!",
-            ],
-            [
-                'code' => 'R5',
-                'label' => 'Urgent Reminder',
-                'daysBefore' => 15,
-                'body' => "⚠️ Urgent Renewal Reminder — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) is expiring soon on *{{renewalDate}}* ({{days}}).\n\n📊 Current Storage: {{storageUsed}} / {{storageLimit}}\n📁 Active Shared Drives: {{sharedDrives}}\n\nPlease renew at your earliest convenience to ensure uninterrupted access to your data and Shared Drives:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nReply to this message if you need immediate assistance!",
-            ],
-            [
-                'code' => 'R6',
-                'label' => 'Suspended / Expired',
+                'code' => 'T0',
+                'label' => 'Account Overview',
                 'daysBefore' => 0,
-                'body' => "🚨 Account Suspended Notice — WebMyDrive\n\nHello {{name}},\nYour *{{plan}}* plan ({{email}}) expired on *{{renewalDate}}* ({{days}}) and your account is currently *suspended*.\n\n📊 Storage Usage: {{storageUsed}} / {{storageLimit}}\n📁 Shared Drives: {{sharedDrives}} Active\n\nPlease complete your renewal immediately to reactivate your account and restore access to your data and Shared Drives:\n🔐 Login: {{loginLink}}\n💳 Payment / Renewal: {{paymentLink}}\n⬆️ Upgrade Plan: {{upgradeLink}}\n\nNeed help completing payment? Reply here and our team will assist right away.",
+                'body' => "Hi {{firstName}},\n\n"
+                    . "We're excited to introduce the *WebMyDrive Customer Portal* — a simpler way to manage your WebMyDrive subscription, all in one place!\n\n"
+                    . "*Your Current Subscription:*\n"
+                    . "• Email ID: {{email}}\n"
+                    . "• Plan: *{{plan}}*\n"
+                    . "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n"
+                    . "• Expiry Date: *{{renewalDate}}*\n\n"
+                    . "*What you can do on the portal:*\n"
+                    . "• Track real-time storage usage\n"
+                    . "• Renew, upgrade or downgrade your plan\n"
+                    . "• View & download GST invoices\n"
+                    . "• Refer friends & earn wallet credits\n"
+                    . "• Manage your account and subscription\n\n"
+                    . "*Login Details:*\n"
+                    . "• Username: {{email}}\n"
+                    . "• Password: {{passwordInstructions}}\n\n"
+                    . "*Login & Explore:* {{loginLink}}\n\n"
+                    . "Need help? Call / WhatsApp us on {{supportDetails}}\n\n"
+                    . "Thank you for being a part of WebMyDrive!",
+            ],
+            [
+                'code' => 'T1',
+                'label' => '30 Days Notice',
+                'daysBefore' => 30,
+                'body' => $t1t2Body,
+            ],
+            [
+                'code' => 'T2',
+                'label' => '15 Days Reminder',
+                'daysBefore' => 15,
+                'body' => $t1t2Body,
+            ],
+            [
+                'code' => 'T3',
+                'label' => '7 Days Reminder',
+                'daysBefore' => 7,
+                'body' => $t3t4Body,
+            ],
+            [
+                'code' => 'T4',
+                'label' => '3 Days Urgent',
+                'daysBefore' => 3,
+                'body' => $t3t4Body,
+            ],
+            [
+                'code' => 'T5',
+                'label' => 'T+1 Reactivation',
+                'daysBefore' => -1,
+                'body' => "Hi {{firstName}},\n\n"
+                    . "Your WebMyDrive subscription has *expired* and requires *reactivation*.\n\n"
+                    . "• Email ID: {{email}}\n"
+                    . "• Plan: *{{plan}}*\n"
+                    . "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n"
+                    . "• Expiry Date: {{renewalDate}}\n\n"
+                    . "⚠️ *Important:* A reactivation fee of *{{reactivationCharges}}* has been added to your renewal amount.\n\n"
+                    . "*Reactivate Online:* {{reactivateLink}}\n\n"
+                    . "Need help? Call / WhatsApp us on {{supportDetails}}",
+            ],
+            [
+                'code' => 'T6',
+                'label' => 'Successfully Payment',
+                'daysBefore' => 0,
+                'body' => "Hi {{firstName}},\n\n"
+                    . "Your WebMyDrive subscription payment is confirmed. Please find your updated subscription details below:\n\n"
+                    . "• Email ID: {{email}}\n"
+                    . "• Plan: {{plan}}\n"
+                    . "• Storage Used (My Drive + Shared Drives): {{storageUsed}} out of {{storageLimit}}\n"
+                    . "• Expiry Date: {{renewalDate}}\n"
+                    . "• Amount Paid: ₹{{amountPaid}}\n"
+                    . "• Payment Date: {{paymentDate}}\n\n"
+                    . "📎 Your GST invoice is attached to this message.\n\n"
+                    . "Manage Your Account: {{loginLink}}\n\n"
+                    . "Need help? Call / WhatsApp us on {{supportDetails}}\n\n"
+                    . "Thank you for choosing WebMyDrive!",
             ],
         ];
     }
@@ -648,29 +712,28 @@ class ConfigService
 
         $changed = false;
         foreach ($templates as &$t) {
-            $code = strtoupper((string) ($t['code'] ?? ''));
-            // Upgrade legacy R6 (7d Final Notice) default to 0d Suspended / Expired if untouched
-            if ($code === 'R6' && ($t['label'] ?? '') === 'Final Notice' && (int) ($t['daysBefore'] ?? -1) === 7 && isset($defaultByCode['R6'])) {
-                $t = $defaultByCode['R6'];
-                $changed = true;
-                continue;
-            }
-            // Upgrade templates still using legacy {{renewLink}} without the new login/payment/upgrade links
-            $body = (string) ($t['body'] ?? '');
-            if (
-                isset($defaultByCode[$code]) &&
-                strpos($body, '{{renewLink}}') !== false &&
-                strpos($body, '{{loginLink}}') === false &&
-                strpos($body, '{{paymentLink}}') === false &&
-                strpos($body, '{{upgradeLink}}') === false
-            ) {
-                $t['body'] = $defaultByCode[$code]['body'];
+            $rawCode = strtoupper((string) ($t['code'] ?? ''));
+            if (strlen($rawCode) === 2 && $rawCode[0] === 'R' && ctype_digit($rawCode[1])) {
+                $t['code'] = 'T' . $rawCode[1];
                 $changed = true;
             }
         }
         unset($t);
 
         if ($changed) {
+            self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $templates]);
+        }
+
+        // Ensure T0 (Account Overview) exists even when T1-T6 were previously saved
+        $hasT0 = false;
+        foreach ($templates as $t) {
+            if (strtoupper((string) ($t['code'] ?? '')) === 'T0') {
+                $hasT0 = true;
+                break;
+            }
+        }
+        if (!$hasT0 && isset($defaultByCode['T0'])) {
+            array_unshift($templates, $defaultByCode['T0']);
             self::setConfig('RENEWAL_WHATSAPP_TEMPLATES', ['templates' => $templates]);
         }
         return $templates;
@@ -685,10 +748,12 @@ class ConfigService
         }
 
         $clean = [];
-        foreach (['R1', 'R2', 'R3', 'R4', 'R5', 'R6'] as $code) {
+        foreach (['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'] as $code) {
+            $legacyCode = 'R' . substr($code, 1);
             $found = null;
             foreach ($templates as $item) {
-                if (is_array($item) && strtoupper((string) ($item['code'] ?? '')) === $code) {
+                $itemCode = is_array($item) ? strtoupper((string) ($item['code'] ?? '')) : '';
+                if ($itemCode === $code || $itemCode === $legacyCode) {
                     $found = $item;
                     break;
                 }
