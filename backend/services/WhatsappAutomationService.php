@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 class WhatsappAutomationService
 {
-    public const DEFAULT_TEMPLATE_NAME   = 'webmydrive_renewal_reminder';
+    public const DEFAULT_TEMPLATE_NAME   = 'webmydrive_renewal_30_15_day_reminder_utility';
     public const DEFAULT_SUPPORT_DETAILS = '+91 9825027360';
     public const DEFAULT_REACTIVATION_FEE = 500.0;
 
@@ -361,32 +361,34 @@ class WhatsappAutomationService
         }
         $supportDetails = self::getSupportDetails();
 
+        $firstName = explode(' ', trim($name))[0] ?: $name;
+
         return [
-            $name,           // {{1}}
-            $planName,       // {{2}}
-            $storageUsed . ' out of ' . $totalStorage, // {{3}}
-            $email,          // {{4}}
-            $daysPhrase,     // {{5}}
-            $renewalFmt,     // {{6}}
-            $renewUrl,       // {{7}}
-            $supportDetails, // {{8}}
+            $firstName,                    // {{1}} firstName
+            (string) max(0, $daysLeft),    // {{2}} daysLeft
+            $email,                        // {{3}} email
+            $planName,                     // {{4}} plan
+            $storageUsed,                  // {{5}} storageUsed
+            $totalStorage,                 // {{6}} storageLimit
+            $daysPhrase,                   // {{7}} days
+            $renewalFmt,                   // {{8}} renewalDate
+            $renewUrl,                     // {{9}} renewLink
+            $supportDetails,               // {{10}} supportDetails
         ];
     }
 
     public static function renderPreviewText(array $params): string
     {
-        $p = array_pad(array_map('strval', $params), 8, '');
-        $firstName = explode(' ', trim($p[0]))[0] ?: $p[0];
-        return "Hi {$firstName},\n\n"
-            . "This is a renewal reminder from WebMyDrive:\n\n"
-            . "• Email ID: {$p[3]}\n"
-            . "• Plan: {$p[1]}\n"
-            . "• Current Storage (Including Shared Drives): {$p[2]}\n"
-            . "• Renewal: {$p[4]}\n"
-            . "• Expiry Date: {$p[5]}\n\n"
-            . "Link for Renewal: {$p[6]}\n"
-            . "Need Help? Call / Whatsapp us on {$p[7]}\n"
-            . "Thank you for choosing WebMyDrive!";
+        $p = array_pad(array_map('strval', $params), 10, '');
+        return "Hi {$p[0]},\n\n"
+            . "A friendly reminder that your WebMyDrive subscription is due for renewal in *{$p[1]} days*:\n\n"
+            . "• Email ID: {$p[2]}\n"
+            . "• Plan: *{$p[3]}*\n"
+            . "• Current Storage (Including Shared Drives): {$p[4]} out of {$p[5]}\n"
+            . "• Renewal: {$p[6]}\n"
+            . "• Expiry Date: *{$p[7]}*\n\n"
+            . "*Renew Online:* {$p[8]}\n\n"
+            . "Need Help? Call / Whatsapp us on {$p[9]}";
     }
 
     /**

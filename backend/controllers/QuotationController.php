@@ -470,7 +470,7 @@ class QuotationController
             'email'       => $customerDetails['email'],
             'customerDetails' => $customerDetails,
             'nextRenewalPricing' => $nextRenewalPricing,
-            'planName'    => $q['planName'],
+            'planName'    => ZohoFlowHelper::formatPlanNameWithStorage((string) ($q['planName'] ?? '')),
             'quantity'    => $q['quantity'],
             'rate'        => $q['rate'],
             'discountPercent' => $q['discountPercent'],
@@ -494,7 +494,9 @@ class QuotationController
                     $desc = str_ireplace($billingEmail, $wsEmail, $desc);
                 }
                 return [
-                    'planName' => $i['planName'] ?? $q['planName'],
+                    'planName' => ZohoFlowHelper::formatPlanNameWithStorage(
+                        trim((string) ($i['planName'] ?? $q['planName'] ?? ''))
+                    ),
                     'description' => $desc, 'periodYear' => $i['periodYear'],
                     'nextRenewalDate' => $itemNextRenewal,
                     'quantity' => $i['quantity'], 'rate' => $i['rate'],

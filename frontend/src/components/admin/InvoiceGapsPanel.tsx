@@ -165,7 +165,8 @@ function formatStorageLabel(storageGB?: number | string | null): string {
   const gb = Number(storageGB || 0);
   if (!Number.isFinite(gb) || gb <= 0) return "";
   if (gb >= 1000) {
-    const tb = gb / 1000;
+    const divisor = gb % 1024 === 0 ? 1024 : 1000;
+    const tb = gb / divisor;
     return `${Number(tb.toFixed(2)).toString()}TB`;
   }
   return `${Math.round(gb)}GB`;

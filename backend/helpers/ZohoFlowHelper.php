@@ -284,11 +284,8 @@ class ZohoFlowHelper
         if ($label === '') {
             return $clean;
         }
-        if (preg_match('/(?:^|[\s\-–—])' . preg_quote($label, '/') . '(?:$|[\s\-–—])/i', str_replace(' ', '', $clean)) === 1
-            || preg_match('/\b\d+(?:\.\d+)?\s*(?:GB|TB)\s*$/i', $clean) === 1
-        ) {
-            return $clean;
-        }
-        return $clean . ' - ' . $label;
+        $base = self::stripStorageSuffix($clean);
+
+        return $base . ' - ' . $label;
     }
 }
